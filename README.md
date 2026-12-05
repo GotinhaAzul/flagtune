@@ -21,13 +21,14 @@ than you allowed.
 | preset | KV cache | context | VRAM headroom | optimizes |
 |---|---|---|---|---|
 | `fastest` | q8_0 or q4_0 | 8K | 256 MiB | decode, 80/20 |
-| `balanced` | q8_0 | 32K | 512 MiB | decode and prefill equally |
+| `balanced` | q8_0 | aim for 64K, step down to fit | 512 MiB | decode and prefill equally |
 | `quality` | q8_0 | largest that fits (128K when a MoE needs expert offload) | 1 GiB | prefill, 70/30 |
 
 * **fastest** — everything for tokens per second: KV precision may drop to q4_0, context is kept
   small, and partial offload is allowed when the model does not fit.
-* **balanced** — 8-bit KV, 32K context, half a gigabyte of headroom, speed and prompt processing
-  weighed the same.
+* **balanced** — 8-bit KV, target 64K context, half a gigabyte of headroom, speed and prompt
+  processing weighed the same. It aims for 64K first and only steps the context down when the
+  model or the compute buffers do not fit.
 * **quality** — 8-bit KV, the largest context that fits with a full gigabyte of headroom, prefill
   weighted higher because long prompts are what hurt at that size. No partial dense offload: if
   the model does not fit, flagtune says so instead of silently streaming layers over PCIe. On a

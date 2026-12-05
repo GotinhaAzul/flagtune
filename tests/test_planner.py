@@ -84,6 +84,14 @@ def test_quality_context_is_the_largest_that_fits():
     assert 70000 < ctx <= 131072
 
 
+def test_balanced_aims_for_64k_and_steps_down_when_it_does_not_fit():
+    roomy = make_model(ctx=131072)
+    assert fit_context(roomy, HW, get("balanced"), None) == 65536
+    tight = make_model(ctx=131072, size_gib=13)
+    ctx = fit_context(tight, HW, get("balanced"), None)
+    assert 2048 <= ctx < 65536
+
+
 def test_moe_quality_context_stays_at_the_long_context_tier():
     m = make_model(layers=40, size_gib=30, moe=True)
     ctx = fit_context(m, HW, get("quality"), None)

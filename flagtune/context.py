@@ -173,8 +173,14 @@ def validate(
             return res, c, context
 
     ctx = context
-    for _ in range(2):
-        ctx = max(2048, int(ctx * 0.8) // 256 * 256)
+    ladder = []
+    for frac in (1.0, 0.75, 0.5, 0.25):
+        c = max(2048, int(context * frac) // 256 * 256)
+        if c not in ladder:
+            ladder.append(c)
+    if 2048 not in ladder:
+        ladder.append(2048)
+    for ctx in ladder:
         res = probe(model_path, cand, ctx, timeout=timeout, bin_dir=bin_dir, server_args=server_args)
         if res.ok:
             return res, cand, ctx

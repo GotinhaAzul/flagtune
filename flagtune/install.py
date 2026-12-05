@@ -256,16 +256,27 @@ def plan_install(
     quant: Optional[str] = None,
     context: int = 0,
     repo: Optional[str] = None,
+    preset: Optional[str] = None,
 ) -> Plan:
     """Choose model/quant/context exactly like `flagtune install` does."""
     from . import catalog as catalog_mod
+    from .presets import get as get_preset
+
+    preset_obj = get_preset(preset) if preset else None
+
+    def target_context(model, fallback: int = 32768) -> int:
+        if not preset_obj:
+            return fallback
+        if preset_obj.context is not None:
+            return min(preset_obj.context, model.native_ctx)
+        return model.practical_ctx or model.native_ctx
 
     kind = rung = None
     if model_id:
         model = next((m for m in models if m.id == model_id), None)
         if model is None:
             raise InstallError("unknown catalog model %s" % model_id)
-        context = context or 32768
+        context = context or target_context(model)
         if quant and quant not in model.quants:
             raise InstallError("%s has quants: %s" % (model.id, ", ".join(sorted(model.quants))))
         if not quant:
@@ -281,9 +292,8 @@ def plan_install(
         if fit is None:
             raise InstallError("nothing in the catalog fits this machine")
         model, quant = fit.model, fit.quant
-        if context:
-            fit = catalog_mod.fit_model(model, quant, vram_mib, ram_mib, context, unified)
-        context = context or fit.context
+        context = context or target_context(model, fit.context)
+        fit = catalog_mod.fit_model(model, quant, vram_mib, ram_mib, context, unified)
     repo = repo or model.repo
     if not repo:
         raise InstallError("%s has no Hugging Face repo" % model.id)

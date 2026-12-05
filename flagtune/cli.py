@@ -377,6 +377,7 @@ def _install(args) -> int:
         plan = install_mod.plan_install(
             models, vram, ram, unified,
             model_id=args.model, quant=args.quant, context=args.context, repo=args.repo,
+            preset=args.preset,
         )
         model, quant, context, repo, fit = plan.model, plan.quant, plan.context, plan.repo, plan.fit
         tree = install_mod.fetch_tree(repo)

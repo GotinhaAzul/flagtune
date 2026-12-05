@@ -99,6 +99,19 @@
   .steps .sep { width: 14px; height: 1px; background: var(--line2); flex: none; }
   .steps .compact { display: none; font-size: 13px; color: var(--mut); }
   @media (max-width: 719px) { .steps .st, .steps .sep { display: none; } .steps .compact { display: block; } }
+  .pgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .pgrid .preset { display: flex; flex-direction: column; gap: 6px; text-align: left; background: var(--raised);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; color: var(--fg); min-width: 0; }
+  .pgrid .preset.on { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
+  .pgrid .phead { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .pgrid .phead b { font-weight: 500; font-size: 13.5px; }
+  .pgrid .ctx { font: 12px var(--mono); color: var(--mut); }
+  .pgrid .trade { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+  .pgrid .trade .up { color: var(--ok); }
+  .pgrid .trade .down { color: var(--bad); }
+  .pgrid .trade .same { color: var(--mut); }
+  .pgrid .sub { font-size: 11.5px; line-height: 1.35; color: var(--mut); }
+  @media (max-width: 720px) { .pgrid { grid-template-columns: minmax(0, 1fr); } }
   .wiz-body { flex: 1; width: 100%; max-width: 720px; margin: 0 auto; padding: 24px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
   .wiz-body h1 { font-size: clamp(22px, 4.6vw, 32px); }
   .wiz-body .lead { color: var(--mut); margin: 0; }
@@ -294,9 +307,12 @@ const tok = (n) => n == null ? '–' : nf1.format(n);
 const eta = (s) => !isFinite(s) || s < 0 ? '…' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : nf1.format(s / 3600) + ' h';
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const PRESETS = [
-  { id: 'speed', api: 'fastest', label: 'Speed', desc: 'Tudo pela velocidade: 8K de contexto e o KV pode cair para Q4.' },
-  { id: 'balanced', api: 'balanced', label: 'Balanced', desc: '32K de contexto e KV em 8 bits; equilíbrio entre gerar e ler o prompt.' },
-  { id: 'quality', api: 'quality', label: 'Quality', desc: 'O maior contexto que couber, KV em 8 bits e 1 GiB de folga.' },
+  { id: 'speed', api: 'fastest', label: 'Speed', desc: 'Tudo pela velocidade: 8K de contexto e o KV pode cair para Q4.',
+    trade: [['up', 'velocidade'], ['down', 'contexto'], ['down', 'KV']] },
+  { id: 'balanced', api: 'balanced', label: 'Balanced', desc: '64K de contexto e KV em 8 bits; se não couber, o flagtune desce até caber.',
+    trade: [['up', 'contexto 64K'], ['same', 'velocidade'], ['same', 'qualidade']] },
+  { id: 'quality', api: 'quality', label: 'Quality', desc: 'O maior contexto que couber, KV em 8 bits e 1 GiB de folga.',
+    trade: [['down', 'velocidade'], ['up', 'contexto'], ['up', 'folga']] },
 ];
 const presetDef = (id) => PRESETS.find(p => p.id === id) || PRESETS[1];
 const presetApi = (id) => presetDef(id).api;
@@ -304,7 +320,7 @@ const presetContext = (choice, id) => {
   const p = presetDef(id || W?.preset);
   const native = choice?.native_ctx || choice?.practical_ctx || 32768;
   if (p.id === 'speed') return Math.min(8192, native);
-  if (p.id === 'balanced') return Math.min(32768, native);
+  if (p.id === 'balanced') return Math.min(65536, native);
   return Math.min(choice?.practical_ctx || native, native);
 };
 
@@ -615,8 +631,10 @@ function wModel() {
       <details class="disc" ${isRec ? '' : 'open'}><summary>Escolher outro modelo</summary><div class="pick" style="margin-top:8px">${list}</div></details>
     </div>
     <div class="card"><div class="card-h"><h2>Como medir</h2><span class="sub">dá para trocar aqui</span></div>
-      <div class="seg">${PRESETS.map(p => `<button data-preset="${p.id}" class="${p.id === (W?.preset || 'balanced') ? 'on' : ''}">${p.label}</button>`).join('')}</div>
-      <p class="why">${esc(presetDef(W?.preset).desc)} · contexto alvo ${kctx(choice.context)}</p></div>`;
+      <div class="pgrid">${PRESETS.map(p => `<button class="preset ${p.id === (W?.preset || 'balanced') ? 'on' : ''}" data-preset="${p.id}">
+        <span class="phead"><b>${p.label}</b><span class="ctx">${kctx(presetContext(choice, p.id))}</span></span>
+        <span class="trade">${p.trade.map(([cls, text]) => `<span class="${cls}">${cls === 'up' ? '↑' : cls === 'down' ? '↓' : '→'} ${text}</span>`).join('')}</span>
+        <span class="sub">${esc(p.desc)}</span></button>`).join('')}</div></div>`;
 
   return { body, bar: bar(`<button class="pri lg" data-w="use">Usar ${esc(shortName(choice.name))}</button>`, `<button class="ghost" data-w="back">Voltar</button>`) };
 }

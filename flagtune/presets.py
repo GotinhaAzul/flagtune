@@ -43,9 +43,9 @@ PRESETS = {
     ),
     "balanced": Preset(
         name="balanced",
-        tagline="q8_0 KV, 32K context, speed and prefill weighed equally",
+        tagline="q8_0 KV, aim for 64K context, step down only if it does not fit",
         kv_types=("q8_0",),
-        context=32768,
+        context=65536,
         headroom_mib=512,
         weight_tg=0.5,
         weight_pp=0.5,

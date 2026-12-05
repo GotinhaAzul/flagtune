@@ -79,7 +79,22 @@ def fit_context(
     if override:
         return max(MIN_CONTEXT, min(override, native))
     if preset.context is not None:
-        return max(MIN_CONTEXT, min(preset.context, native))
+        target = max(MIN_CONTEXT, min(preset.context, native))
+        if not hw.has_gpu:
+            return target
+        kv_tok = model.kv_bytes_per_token("q8_0") / (1024.0 * 1024.0)
+        if kv_tok <= 0:
+            return target
+        usable = usable_vram_mib(hw, preset)
+        weights = max(0.0, model.weights_mib - model.overridden_mib(override_tensor))
+        if model.is_moe and weights > usable:
+            # Experts move to the host; the KV cache still gets the card.
+            return target
+        room = usable - weights
+        if room <= 0:
+            return MIN_CONTEXT
+        fitting = max(MIN_CONTEXT, int(room / kv_tok) // 1024 * 1024)
+        return min(target, fitting)
     if not hw.has_gpu:
         return min(native, 8192)
     kv_tok = model.kv_bytes_per_token("q8_0") / (1024.0 * 1024.0)
