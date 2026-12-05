@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from fasttune.engine import FakeEngine
-from fasttune.planner import Candidate
-from fasttune.presets import get
-from fasttune.search import tune
+from flagtune.engine import FakeEngine
+from flagtune.planner import Candidate
+from flagtune.presets import get
+from flagtune.search import tune
 
 
 def cand(ub, ncmoe=0):

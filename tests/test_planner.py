@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from fasttune.gguf import ModelInfo
-from fasttune.hardware import Hardware
-from fasttune.planner import PlanError, build, fit_context
-from fasttune.presets import get
+from flagtune.gguf import ModelInfo
+from flagtune.hardware import Hardware
+from flagtune.planner import PlanError, build, fit_context
+from flagtune.presets import get
 
 
 def make_model(layers=32, size_gib=8.0, moe=False, ctx=131072):

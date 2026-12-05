@@ -6,8 +6,8 @@ import stat
 
 import pytest
 
-from fasttune import cli
-from fasttune.hardware import Hardware
+from flagtune import cli
+from flagtune.hardware import Hardware
 
 from helpers import FAKE_BENCH, llama_gguf
 
@@ -62,7 +62,7 @@ def test_json_profile_has_command_and_flags(tmp_path, fake_bin, cpu, capsys):
     ])
     assert rc == 0
     data = json.loads(out_json.read_text())
-    assert data["tool"] == "fasttune"
+    assert data["tool"] == "flagtune"
     assert data["result"]["command"][0] == "llama-server"
     assert data["result"]["flags"]["ctk"] == "q8_0"
     assert data["result"]["decode_tok_s"] > 0

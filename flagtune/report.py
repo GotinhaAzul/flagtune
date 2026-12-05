@@ -57,7 +57,7 @@ def report(
     final_context: Optional[int] = None,
 ) -> str:
     lines: List[str] = []
-    lines.append("fasttune %s — %s" % (VERSION, os.path.basename(model.path)))
+    lines.append("flagtune %s — %s" % (VERSION, os.path.basename(model.path)))
     lines.append("preset   %s: %s" % (preset.name, preset.tagline))
     lines.append("hardware %s" % hw.summary())
     lines.append("model    %s" % model.summary())
@@ -166,7 +166,7 @@ def as_json(
     cand = final_cand or (best.cand if best else plan.candidates[0])
     ctx = final_context if final_context is not None else plan.context
     return {
-        "tool": "fasttune",
+        "tool": "flagtune",
         "version": VERSION,
         "model": {
             "path": model.path,

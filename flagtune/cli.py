@@ -59,7 +59,7 @@ def _print_info(model, hw) -> None:
 
 
 def _dry_run(model, hw, preset, plan, engine: BenchEngine, budget: int) -> None:
-    print("fasttune %s — dry run" % VERSION)
+    print("flagtune %s — dry run" % VERSION)
     print("model    %s" % model.summary())
     print("hardware %s" % hw.summary())
     print("preset   %s" % preset.name)
@@ -80,10 +80,10 @@ def _dry_run(model, hw, preset, plan, engine: BenchEngine, budget: int) -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(
-        prog="fasttune",
+        prog="flagtune",
         description="Find the fastest llama.cpp flags for one model on one machine, in minutes.",
     )
-    ap.add_argument("--version", action="version", version="fasttune " + VERSION)
+    ap.add_argument("--version", action="version", version="flagtune " + VERSION)
     sub = ap.add_subparsers(dest="command", required=True)
 
     for name, help_text in (
@@ -110,7 +110,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         model = read_model(args.model)
     except (GGUFError, OSError) as e:
-        print("fasttune: %s" % e, file=sys.stderr)
+        print("flagtune: %s" % e, file=sys.stderr)
         return 2
 
     hw = detect(args.vram_mib)
@@ -125,14 +125,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         plan = build(model, hw, preset, ctx, kv_types=kv,
                      max_candidates=max(1, args.max_candidates))
     except PlanError as e:
-        print("fasttune: %s" % e, file=sys.stderr)
+        print("flagtune: %s" % e, file=sys.stderr)
         return 3
 
     if args.dry_run:
         try:
             engine = BenchEngine(args.llama_bin)
         except EngineError as e:
-            print("fasttune: %s" % e, file=sys.stderr)
+            print("flagtune: %s" % e, file=sys.stderr)
             return 2
         _dry_run(model, hw, preset, plan, engine, args.max_seconds)
         return 0
@@ -142,7 +142,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         engine = BenchEngine(args.llama_bin)
         engine.capabilities()
     except EngineError as e:
-        print("fasttune: %s" % e, file=sys.stderr)
+        print("flagtune: %s" % e, file=sys.stderr)
         return 2
 
     def progress(msg: str) -> None:

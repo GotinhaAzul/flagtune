@@ -1,6 +1,6 @@
 """Minimal, dependency-free GGUF metadata reader.
 
-Only the fields fasttune needs to budget memory are parsed. Tensor data is never
+Only the fields flagtune needs to budget memory are parsed. Tensor data is never
 read, so this costs one header read per model (a few hundred KB at most).
 """
 

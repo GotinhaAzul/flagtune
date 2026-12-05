@@ -1,7 +1,7 @@
-# fasttune
+# flagtune
 
 Your GPU is not someone else's GPU. "Best llama.cpp flags" from a blog post were measured on a
-different card, driver and model file, so they do not transfer. fasttune measures **your** machine
+different card, driver and model file, so they do not transfer. flagtune measures **your** machine
 and returns a ready `llama-server` command with the numbers behind it.
 
 Point it at one GGUF and one llama.cpp build. It decides the offload placement from the model's own
@@ -9,7 +9,7 @@ metadata, screens a handful of configurations, confirms the two best, and stops 
 candidates stop paying for themselves.
 
 ```
-fasttune tune model.gguf --llama-bin /path/to/llama.cpp/build/bin --preset fastest
+flagtune tune model.gguf --llama-bin /path/to/llama.cpp/build/bin --preset fastest
 ```
 
 ## Presets
@@ -29,9 +29,9 @@ than you allowed.
   weighed the same.
 * **quality** — 8-bit KV, the largest context that fits with a full gigabyte of headroom, prefill
   weighted higher because long prompts are what hurt at that size. No partial dense offload: if
-  the model does not fit, fasttune says so instead of silently streaming layers over PCIe.
+  the model does not fit, flagtune says so instead of silently streaming layers over PCIe.
 
-`quality` here means "the trades the owner of the machine chose", not a quality score. fasttune
+`quality` here means "the trades the owner of the machine chose", not a quality score. flagtune
 never touches the weights and never quantizes anything.
 
 ## Why it is fast
@@ -60,7 +60,7 @@ No dependencies, Python 3.9+.
 ```
 pip install .
 # or, without installing:
-python -m fasttune --help
+python -m flagtune --help
 ```
 
 You also need a llama.cpp build with `llama-bench` (`llama-server` for the context check). Pass its
@@ -69,9 +69,9 @@ directory with `--llama-bin` or set `LLAMA_BIN`.
 ## Commands
 
 ```
-fasttune info model.gguf                 # metadata, KV cost per token, fit per preset
-fasttune tune model.gguf [options]       # search and print the command
-fasttune tune model.gguf --dry-run       # show the plan and exact commands, load nothing
+flagtune info model.gguf                 # metadata, KV cost per token, fit per preset
+flagtune tune model.gguf [options]       # search and print the command
+flagtune tune model.gguf --dry-run       # show the plan and exact commands, load nothing
 ```
 
 Options for `tune`:

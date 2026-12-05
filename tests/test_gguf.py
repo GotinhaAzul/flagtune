@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from fasttune.gguf import GGUFError, read_model
+from flagtune.gguf import GGUFError, read_model
 
 from helpers import llama_gguf, write_gguf
 

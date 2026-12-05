@@ -83,7 +83,7 @@ def probe(
         cmd += ["-ncmoe", str(cand.ncmoe)]
 
     log = tempfile.NamedTemporaryFile(
-        mode="w+", prefix="fasttune-server-", suffix=".log", delete=False
+        mode="w+", prefix="flagtune-server-", suffix=".log", delete=False
     )
     t0 = time.monotonic()
     proc = None
