@@ -15,6 +15,8 @@ from . import placement
 from . import presets as presets_mod
 from . import catalog as catalog_mod
 from . import install as install_mod
+from . import local as local_mod
+from . import serve as serve_mod
 from .context import ProbeResult, validate
 from .engines import format_of, recommend
 from .engine import BenchEngine, EngineError, find_binary
@@ -321,6 +323,24 @@ def _tune_command(model, model_path: Path, context: int, args, profile: Path) ->
     return cmd
 
 
+def _serve(args) -> int:
+    try:
+        return serve_mod.run(
+            model=args.model,
+            profile_path=args.profile,
+            bin_dir=args.llama_bin,
+            host=args.host,
+            port=args.port,
+            backend_port=args.backend_port,
+            context=args.context or None,
+            startup_timeout=args.startup_timeout,
+            dry_run=args.dry_run,
+        )
+    except (serve_mod.ServeError, EngineError) as e:
+        print("flagtune: serve: %s" % e, file=sys.stderr)
+        return 2
+
+
 def _install(args) -> int:
     try:
         models = catalog_mod.load()
@@ -531,12 +551,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name, help_text in (
         ("tune", "search flags and print a ready llama-server command"),
         ("info", "read model metadata and show the memory arithmetic"),
+        ("local", "tune weights already on disk (file or folder; no download)"),
     ):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("model", help="path to a .gguf file (first shard if split)")
+        if name == "local":
+            p.add_argument(
+                "model", nargs="?", default=str(local_mod.DEFAULT_WEIGHTS),
+                help="GGUF file or folder of weights (default ~/Base/ether/inbox/weights)",
+            )
+        else:
+            p.add_argument("model", help="path to a .gguf file (first shard if split)")
         p.add_argument("--llama-bin", help="directory with llama-bench/llama-server (or LLAMA_BIN)")
         p.add_argument("--vram-mib", type=int, default=0, help="override detected VRAM")
-        if name == "tune":
+        if name in ("tune", "local"):
             p.add_argument("--preset", choices=sorted(presets_mod.PRESETS), default="balanced")
             p.add_argument("--context", type=int, help="context to target, overriding the preset")
             p.add_argument("--kv", help="comma list of cache types, e.g. q8_0,q4_0")
@@ -614,7 +641,35 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--vram-mib", type=int, default=0)
     p.add_argument("--ram-mib", type=int, default=0)
 
+    p = sub.add_parser("serve", help="start llama-server and the chat gateway")
+    p.add_argument("model", nargs="?", help="GGUF or folder (default: newest installed model)")
+    p.add_argument("--profile", help="profile.json from tune/install")
+    p.add_argument("--llama-bin", help="directory with llama-server")
+    p.add_argument("--host", default="127.0.0.1", help="gateway bind address (or 'tailscale')")
+    p.add_argument("--port", type=int, default=serve_mod.DEFAULT_PORT)
+    p.add_argument("--backend-port", type=int, default=serve_mod.DEFAULT_BACKEND_PORT)
+    p.add_argument("--context", type=int, default=0, help="override context when no profile")
+    p.add_argument("--startup-timeout", type=int, default=240)
+    p.add_argument("--dry-run", action="store_true", help="print the commands, start nothing")
+
     args = ap.parse_args(argv)
+
+    if args.command == "local":
+        try:
+            args.model = local_mod.resolve_model_path(args.model)
+        except local_mod.WeightsError as e:
+            print("flagtune: local: %s" % e, file=sys.stderr)
+            return 2
+        args.command = "tune"
+    elif args.command in ("tune", "info") and os.path.isdir(os.path.expanduser(args.model)):
+        try:
+            args.model = local_mod.resolve_model_path(args.model)
+        except local_mod.WeightsError as e:
+            print("flagtune: local: %s" % e, file=sys.stderr)
+            return 2
+
+    if args.command == "serve":
+        return _serve(args)
 
     if args.command == "install":
         return _install(args)

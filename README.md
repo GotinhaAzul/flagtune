@@ -65,6 +65,8 @@ and write a profile.
 flagtune pick
 flagtune tiers
 flagtune install
+flagtune local
+flagtune serve
 ```
 
 `install` resolves the file set from the Hugging Face tree, checks split shards, downloads with
@@ -72,6 +74,17 @@ resume and size/SHA verification, then runs the normal tune. `--dry-run` shows t
 tune command without downloading; `--no-tune` stops after the download; `--vision` adds the mmproj;
 `--dir` changes the cache (default `~/.local/share/flagtune/models`). If `llama-bench` is not
 installed it keeps the download and prints the exact tune command.
+
+If the weights are already on disk, skip all of that: `flagtune local FILE_OR_DIR` tunes them
+directly. A folder is searched for one model (mmproj and MTP siblings ignored, split shards resolved
+to the first one); two real models in the same folder are an explicit error rather than a guess. It
+defaults to `~/Base/ether/inbox/weights`.
+
+`serve` is the last step: it reads the profile written by `install` or `local`, starts
+`llama-server` with those flags, waits for `/health`, and puts a chat UI plus an
+OpenAI-compatible `/v1` gateway in front. With no argument it finds the newest installed profile.
+Use `--host tailscale` to expose the chat only on your tailnet, and `--dry-run` to print the
+backend command without starting anything.
 
 Each rung is the best model judged worth running at that memory budget, not the largest thing that
 loads. Above the VRAM-only tiers the model is expected to keep experts on the host: a 16 GB card

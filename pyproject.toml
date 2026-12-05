@@ -28,5 +28,8 @@ flagtune = "flagtune.cli:main"
 [tool.setuptools.packages.find]
 include = ["flagtune*"]
 
+[tool.setuptools.package-data]
+flagtune = ["web/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
