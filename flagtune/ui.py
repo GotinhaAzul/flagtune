@@ -597,7 +597,7 @@ class App:
                 "evidence": model.evidence,
                 "manual_rank": manual["rank"] if manual else None,
                 "manual_noted": bool(manual and manual.get("noted")),
-                "manual_note": (manual or {}).get("note", ""),
+                "manual_note": (manual or {}).get("note_pt") or (manual or {}).get("note", ""),
                 "installed": installed.get(model.id),
             })
         manual = data["manual"]

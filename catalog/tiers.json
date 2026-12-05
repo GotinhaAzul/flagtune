@@ -42,7 +42,8 @@
       {"model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
       {"model": "qwen38-27b", "quant": "IQ3_S", "context": 32768},
       {"model": "inkling2-mini", "quant": "UD-IQ3_XXS", "context": 65536, "noted": true,
-       "note": "Long context: 1M native; 64K fits fully on a 16 GB card."}
+       "note": "Long context: 1M native; 64K fits fully on a 16 GB card.",
+       "note_pt": "Contexto longo: 1M nativo; 64K cabe inteiro numa placa de 16 GB."}
     ]}
   ]
 }

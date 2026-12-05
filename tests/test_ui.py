@@ -611,7 +611,7 @@ def test_models_endpoint_has_badges_recommended_and_manual_order(app_server):
     assert "dense" in by["qwen38-27b"]["badges"] and by["qwen38-27b"]["manual_rank"] == 2
     ink = by["inkling2-mini"]
     assert {"moe", "looped"} <= set(ink["badges"]) and ink["loop"]["passes"] == 48
-    assert ink["manual_noted"] and "context" in ink["manual_note"].lower()
+    assert ink["manual_noted"] and "contexto longo" in ink["manual_note"].lower()
     for m in models:  # fit/architecture badges only
         assert set(m["badges"]) <= {"recommended", "tight", "nofit", "moe", "dense", "looped"}
         assert "personality" not in m
