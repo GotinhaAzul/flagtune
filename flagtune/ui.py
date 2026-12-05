@@ -40,6 +40,9 @@ from .engine import EngineError, find_binary
 from .hardware import detect
 
 UI_FILE = Path(__file__).resolve().parent / "web" / "ui.html"
+LIVELY_DIR = Path(__file__).resolve().parent / "web" / "lively"
+STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                ".woff2": "font/woff2"}
 DEFAULT_PORT = 8090
 # Far from 8080-8099 (localai gateway on 8099) and 8787 (tier-picker).
 DEFAULT_BACKEND_PORT = 18091
@@ -165,6 +168,10 @@ def installed_models(models_dir: Path) -> List[dict]:
             "decode_tok_s": result.get("decode_tok_s"),
             "prefill_tok_s": result.get("prefill_tok_s"),
             "command": result.get("command"),
+            "flags": result.get("flags"),
+            "validated": result.get("validated"),
+            "tune_elapsed_s": result.get("elapsed_s"),
+            "stopped": result.get("stopped"),
         })
     return out
 
@@ -348,6 +355,176 @@ def _terminate(proc: subprocess.Popen, grace: float = 8.0) -> None:
 # install jobs
 
 
+class TuneTracker:
+    """Turn `flagtune tune` stdout into structured progress for the UI.
+
+    It reads the lines the pipeline already prints (placement.py, search.py,
+    cli.py and the final report), so the UI shows real stages: placement probe,
+    screen, confirm, context validation, plus the best flags and tok/s so far.
+    """
+
+    PROBE = re.compile(r"^probe\s+ncmoe=(\d+)\s+ub=(\d+)")
+    FITS = re.compile(r"^\s+-> fits, (\d+) MiB free \(([\d.]+)s\)")
+    ARROW = re.compile(r"^\s+-> (.*)")
+    PRELOAD = re.compile(r"^preload\s+(.+)")
+    SCREEN = re.compile(r"^screen (\d+)/(\d+)\s+(.+)")
+    CONFIRM = re.compile(r"^confirm\s+(.+)")
+    MEASURE = re.compile(r"^\s+-> tg ([\d.]+)(?: ± ([\d.]+))?\s+pp ([\d.]+)")
+    REJECT = re.compile(r"^\s+rejected: (.*)")
+    VALIDATE = re.compile(r"^validate context (\d+)")
+    REPORT = re.compile(r"^flagtune \d+\.\d+")
+    BEST = re.compile(r"^best\s+(\S.*)")
+    DECODE = re.compile(r"^\s+decode\s+([\d.]+)(?: ± ([\d.]+))? tok/s\s+prefill\s+([\d.]+)")
+    STOPPED = re.compile(r"^\s+stopped: (.*)")
+    CTX_OK = re.compile(r"^context\s+(\d+) validated in ([\d.]+)s, (\d+) MiB")
+    CTX_BAD = re.compile(r"^context\s+NOT validated \((.*)\)")
+
+    def __init__(self) -> None:
+        self.data = {
+            "phase": "starting",  # starting, placement, screen, confirm, validate, report
+            "seen": [],
+            "step": 0,
+            "total": 0,
+            "current": "",
+            "best": None,  # {"flags": label, "tg": , "tg_std": , "pp": , "stage": }
+            "rows": [],    # [{"stage", "label", "tg", "pp", "tg_std", "ok", "error"}]
+            "probes": [],  # [{"ncmoe", "ubatch", "ok", "free_mib", "error"}]
+            "context": None,
+            "validated": None,
+            "stopped": "",
+        }
+        self.in_report = False
+
+    def _phase(self, phase: str) -> None:
+        self.data["phase"] = phase
+        if phase not in self.data["seen"]:
+            self.data["seen"].append(phase)
+
+    @staticmethod
+    def _flags(label: str) -> dict:
+        out = {}
+        for part in label.split():
+            if "=" in part:
+                k, v = part.split("=", 1)
+                out[k] = v
+        return out
+
+    def _rebest(self) -> None:
+        rows = [r for r in self.data["rows"] if r.get("ok") and r.get("tg") is not None]
+        confirmed = [r for r in rows if r["stage"] == "confirm"]
+        pool = confirmed or rows
+        if pool:
+            top = max(pool, key=lambda r: r["tg"])
+            self.data["best"] = {"flags": top["label"], "flag_map": self._flags(top["label"]),
+                                 "tg": top["tg"], "tg_std": top.get("tg_std"), "pp": top["pp"],
+                                 "stage": top["stage"], "final": False}
+
+    def feed(self, line: str) -> bool:
+        line = line.rstrip("\n")
+        d = self.data
+        if self.in_report:
+            m = self.BEST.match(line)
+            if m:
+                label = m.group(1).strip()
+                d["best"] = dict(d["best"] or {}, flags=label, flag_map=self._flags(label), final=True)
+                return True
+            m = self.DECODE.match(line)
+            if m and d["best"] is not None:
+                d["best"].update(tg=float(m.group(1)), tg_std=float(m.group(2)) if m.group(2) else None,
+                                 pp=float(m.group(3)))
+                return True
+            m = self.STOPPED.match(line)
+            if m:
+                d["stopped"] = m.group(1).strip()
+                return True
+            m = self.CTX_OK.match(line)
+            if m:
+                d["context"], d["validated"] = int(m.group(1)), True
+                d["validated_free_mib"] = int(m.group(3))
+                return True
+            m = self.CTX_BAD.match(line)
+            if m:
+                d["validated"] = False
+                d["validation_error"] = m.group(1)
+                return True
+            return False
+        if self.REPORT.match(line):
+            self.in_report = True
+            self._phase("report")
+            d["current"] = ""
+            return True
+        m = self.PROBE.match(line)
+        if m:
+            self._phase("placement")
+            d["current"] = "ncmoe=%s ub=%s" % (m.group(1), m.group(2))
+            d["probes"].append({"ncmoe": int(m.group(1)), "ubatch": int(m.group(2)), "ok": None})
+            return True
+        if d["phase"] == "placement" and d["probes"] and d["probes"][-1]["ok"] is None:
+            m = self.FITS.match(line)
+            if m:
+                d["probes"][-1].update(ok=True, free_mib=int(m.group(1)), load_s=float(m.group(2)))
+                return True
+            m = self.ARROW.match(line)
+            if m:
+                d["probes"][-1].update(ok=False, error=m.group(1).strip())
+                return True
+        m = self.PRELOAD.match(line)
+        if m:
+            self._phase("screen")
+            d["current"] = m.group(1).strip()
+            return True
+        m = self.SCREEN.match(line)
+        if m:
+            self._phase("screen")
+            d["step"], d["total"] = int(m.group(1)), int(m.group(2))
+            d["current"] = m.group(3).strip()
+            d["rows"].append({"stage": "screen", "label": d["current"], "ok": None})
+            return True
+        m = self.CONFIRM.match(line)
+        if m:
+            if d["phase"] != "confirm":
+                d["step"] = 0
+            self._phase("confirm")
+            d["step"] += 1
+            d["total"] = max(d["total"] if d["phase"] == "confirm" else 0, 2, d["step"])
+            d["current"] = m.group(1).strip()
+            d["rows"].append({"stage": "confirm", "label": d["current"], "ok": None})
+            return True
+        m = self.MEASURE.match(line)
+        if m and d["rows"] and d["rows"][-1]["ok"] is None:
+            d["rows"][-1].update(ok=True, tg=float(m.group(1)),
+                                 tg_std=float(m.group(2)) if m.group(2) else None, pp=float(m.group(3)))
+            self._rebest()
+            return True
+        m = self.REJECT.match(line)
+        if m and d["rows"] and d["rows"][-1]["ok"] is None:
+            d["rows"][-1].update(ok=False, error=m.group(1).strip())
+            return True
+        m = self.VALIDATE.match(line)
+        if m:
+            self._phase("validate")
+            d["context"] = int(m.group(1))
+            d["current"] = "contexto %s" % m.group(1)
+            return True
+        if line.startswith("context validated by placement probe"):
+            self._phase("validate")
+            d["validated"] = True
+            return True
+        if "context not validated" in line:
+            d["validated"] = False
+            return True
+        return False
+
+    def snapshot(self) -> dict:
+        snap = dict(self.data)
+        snap["rows"] = [dict(r) for r in self.data["rows"]][-24:]
+        snap["probes"] = [dict(p) for p in self.data["probes"]]
+        snap["seen"] = list(self.data["seen"])
+        if self.data["best"] is not None:
+            snap["best"] = dict(self.data["best"])
+        return snap
+
+
 class Job:
     _ids = itertools.count(1)
 
@@ -379,6 +556,7 @@ class Job:
             "percent": 0.0,
             "dest": "",
             "tune_command": [],
+            "tune": None,
             "created": time.time(),
             "finished": None,
         }
@@ -411,6 +589,8 @@ class Job:
         with self.cond:
             snap = dict(self.data)
             snap["files"] = [dict(f) for f in self.data["files"]]
+            if self.data.get("tune") is not None:
+                snap["tune"] = dict(self.data["tune"])
             snap["log_tail"] = list(self.log)[-tail:]
             snap["version"] = self.version
             return snap
@@ -807,12 +987,17 @@ class App:
             raise install_mod.InstallError("não consegui iniciar o tune: %s" % e)
         job.proc = proc
         tail = collections.deque(maxlen=60)
+        tracker = TuneTracker()
+        job.update(tune=tracker.snapshot())
         assert proc.stdout is not None
         for line in proc.stdout:
             tail.append(line.rstrip())
             job.add_log(line)
-            if line.strip():
-                job.update(message=line.strip()[:160])
+            changed = tracker.feed(line)
+            if line.strip() and not tracker.in_report:
+                job.update(message=line.strip()[:160], tune=tracker.snapshot())
+            elif changed:
+                job.update(tune=tracker.snapshot())
         code = proc.wait()
         job.proc = None
         self._check_cancel(job)
@@ -885,6 +1070,14 @@ class UIHandler(serve_mod.GatewayHandler):
                 self._send_bytes(UI_FILE.read_bytes(), "text/html; charset=utf-8")
             except OSError as e:
                 self._json({"error": "ui.html ausente: %s" % e}, 500)
+            return
+        if path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            return
+        if path.startswith("/lively/"):
+            self._static(path[len("/lively/"):])
             return
         if path == "/api/state":
             if "refresh=1" in query:
@@ -1006,6 +1199,22 @@ class UIHandler(serve_mod.GatewayHandler):
             self._json({"ok": True, "running": self.app.runner.status()})
             return
         self._json({"error": "não encontrado"}, 404)
+
+    def _static(self, rel: str) -> None:
+        """Serve the bundled Lively UI kit (css/js/fonts) and nothing else."""
+        target = (LIVELY_DIR / rel).resolve()
+        ctype = STATIC_TYPES.get(target.suffix)
+        if ctype is None or LIVELY_DIR.resolve() not in target.parents or not target.is_file():
+            self._json({"error": "não encontrado"}, 404)
+            return
+        body = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _events(self, job: Job) -> None:
         self.send_response(200)

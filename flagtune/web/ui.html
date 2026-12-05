@@ -3,326 +3,302 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d1015">
+<meta name="theme-color" content="#f5f7fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d14" media="(prefers-color-scheme: dark)">
 <title>flagtune</title>
+<link rel="stylesheet" href="lively/kit.css">
 <style>
-  :root {
-    color-scheme: dark;
-    --bg: #0d1015; --panel: #151a22; --panel2: #1b2230; --line: #28303d;
-    --text: #e8ecf3; --muted: #98a3b3; --accent: #6ee7b7; --accent2: #93c5fd;
-    --warn: #fbbf24; --err: #f87171; --user: #1d3a4f; --assistant: #171d27;
-  }
-  * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    display: flex; flex-direction: column; -webkit-text-size-adjust: 100%;
+  body { overflow-x: hidden; }
+  .app { display: flex; min-height: 100dvh; }
+  .sidebar { width: 216px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 0; height: 100dvh; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px; padding: 2px 6px; }
+  .brand .tent svg { display: block; }
+  .sidebar .readout { margin-top: auto; font: 12px/1.7 var(--mono); color: var(--faint); padding: 0 6px; font-variant-numeric: tabular-nums; }
+  .sidebar .readout b { color: var(--mut); font-weight: 500; }
+  main { flex: 1; min-width: 0; overflow-x: clip; }
+  .page { max-width: 980px; margin: 0 auto; padding: 24px 24px 64px; display: flex; flex-direction: column; gap: 16px; }
+  .topbar, .tabbar { display: none; }
+  .topbar .grow { flex: 1; }
+  .status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mut); min-width: 0; }
+  .status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 899px) {
+    .sidebar { display: none; }
+    .topbar { display: flex; }
+    .tabbar { display: flex; }
+    .page { padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); gap: 12px; }
+    body.typing .tabbar { display: none; }
   }
-  a { color: var(--accent2); }
-  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  header.top {
-    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-    padding: 10px 16px; border-bottom: 1px solid var(--line); background: #11151c;
-    position: sticky; top: 0; z-index: 5;
+  body.wizard .sidebar, body.wizard .topbar, body.wizard .tabbar { display: none !important; }
+  body.wizard .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  @media (max-width: 899px) { body:not(.wizard):not(.typing) .toast { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+
+  /* hero: a quiet pixel scene with the live status over it */
+  .hero { position: relative; height: 112px; border-radius: var(--radius); overflow: hidden; background: #0b1120; border: 1px solid var(--line); }
+  .hero canvas { width: 100%; height: 100%; }
+  .hero .over { position: absolute; left: 14px; top: 10px; right: 14px; display: flex; gap: 10px; align-items: center; color: #e8ecf4; font-size: 13px; }
+  .hero .over .dot:not(.ok):not(.working):not(.bad) { background: #7a8296; }
+  @media (max-height: 520px) { .hero { height: 64px; } }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+  .tile { padding: 10px 14px; min-width: 0; border-left: 1px solid var(--line); }
+  .tile:first-child { border-left: 0; }
+  .tile small { display: block; font-size: 12px; color: var(--faint); }
+  .tile b { font-weight: 500; font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .tile b small { display: inline; font-size: 12px; }
+  @media (max-width: 599px) { .tiles { grid-template-columns: 1fr 1fr; } .tile:nth-child(3) { border-left: 0; } .tile:nth-child(n+3) { border-top: 1px solid var(--line); } }
+
+  /* model identity, tags, facts */
+  .face { --mc: var(--acc); }
+  .face .ps { width: 22px; height: 22px; }
+  .face.lg { width: 44px; height: 44px; border-radius: 12px; }
+  .face.lg .ps { width: 30px; height: 30px; }
+  .tags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; background: var(--raised); color: var(--mut); white-space: nowrap; cursor: help; }
+  .tag.rec { background: var(--acc-soft); color: var(--acc); }
+  .tag.tight { color: var(--warn); } .tag.nofit { color: var(--bad); } .tag.loop { color: var(--info); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px 16px; margin: 12px 0 4px; }
+  .facts small { display: block; font-size: 12px; color: var(--faint); }
+  .facts b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .why { color: var(--mut); font-size: 13.5px; margin: 6px 0 0; }
+  .path { font: 12.5px/1.5 var(--mono); color: var(--mut); word-break: break-all; }
+  .note { border-radius: 12px; padding: 10px 14px; font-size: 13.5px; border: 1px solid var(--line2); background: var(--raised); }
+  .note.warn { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+  .note.bad { border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: color-mix(in srgb, var(--bad) 9%, transparent); }
+  .note.ok { border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+  .note b { font-weight: 500; }
+  .note code, .mono-in { font: 12.5px var(--mono); }
+  details.disc { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+  details.disc summary { cursor: pointer; color: var(--mut); font-size: 13.5px; list-style: none; display: flex; align-items: center; gap: 6px; }
+  details.disc summary::-webkit-details-marker { display: none; }
+  details.disc summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s var(--ease); margin-right: 2px; }
+  details.disc[open] summary::before { transform: rotate(45deg); }
+  pre.log { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: 12px/1.5 var(--mono); color: var(--mut); max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  button.lg { height: 40px; padding: 0 18px; font-size: 14.5px; border-radius: 10px; }
+  .meter { height: 6px; background: var(--raised); border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--acc); border-radius: 3px; transition: width .4s var(--ease); }
+  .meter.indet i { width: 28%; animation: slide 1.4s var(--ease) infinite; }
+  @keyframes slide { from { margin-left: -28%; } to { margin-left: 100%; } }
+  .bignum { font: 500 34px/1.1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .bignum small { font-size: 14px; color: var(--faint); font-weight: 400; letter-spacing: 0; }
+  .stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--mut); margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .table { width: 100%; border-collapse: collapse; font: 12px/1.5 var(--mono); }
+  .table td, .table th { text-align: left; padding: 4px 8px 4px 0; border-top: 1px solid var(--line); white-space: nowrap; }
+  .table th { color: var(--faint); font-weight: 400; border-top: 0; }
+  .scrollbox { overflow-x: auto; max-width: 100%; }
+
+  /* the wizard: a page with a sticky action bar, never a modal */
+  .wiz { min-height: 100dvh; display: flex; flex-direction: column; }
+  .wiz-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: max(10px, env(safe-area-inset-top)) 20px 10px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  .steps { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; justify-content: center; }
+  .steps .st { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--faint); white-space: nowrap; }
+  .steps .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); flex: none; }
+  .steps .st.done i { background: var(--ok); }
+  .steps .st.on { color: var(--fg); }
+  .steps .st.on i { background: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
+  .steps .sep { width: 14px; height: 1px; background: var(--line2); flex: none; }
+  .steps .compact { display: none; font-size: 13px; color: var(--mut); }
+  @media (max-width: 719px) { .steps .st, .steps .sep { display: none; } .steps .compact { display: block; } }
+  .wiz-body { flex: 1; width: 100%; max-width: 720px; margin: 0 auto; padding: 24px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .wiz-body h1 { font-size: clamp(22px, 4.6vw, 32px); }
+  .wiz-body .lead { color: var(--mut); margin: 0; }
+  .wiz-bar { position: sticky; bottom: 0; z-index: 10; display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 10px 20px calc(10px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
+  .wiz-bar .grow { flex: 1; min-width: 0; font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-height: 520px) {
+    .wiz-body { padding-top: 12px; gap: 10px; }
+    .hello .ps { width: 44px; height: 44px; }
+    .wiz-body h1 { font-size: 21px; }
   }
-  header.top h1 { font-size: 16px; margin: 0; letter-spacing: -0.01em; cursor: pointer; }
-  header.top h1 span { color: var(--accent); }
-  nav { display: flex; gap: 4px; }
-  nav a {
-    color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; font-size: 14px;
-  }
-  nav a.on { color: var(--text); background: var(--panel2); }
-  .spacer { flex: 1; }
-  .chip {
-    font-size: 12px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap;
-    border-radius: 999px; padding: 3px 9px; background: var(--panel); display: inline-flex; align-items: center;
-  }
-  .chip.good { color: var(--accent); border-color: #245a49; }
-  .chip.warn { color: var(--warn); border-color: #5c4a1a; }
-  .chip.bad { color: var(--err); border-color: #5c2626; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 6px; flex: none; }
-  .dot.ok { background: var(--accent); box-shadow: 0 0 8px #34d39988; }
-  .dot.busy { background: var(--warn); animation: pulse 1.2s infinite; }
-  .dot.err { background: var(--err); }
-  @keyframes pulse { 50% { opacity: .35; } }
-  button {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 9px; padding: 8px 12px; font: inherit; font-size: 14px; cursor: pointer;
-    min-height: 38px;
-  }
-  button:hover { border-color: #3a4556; }
-  button.primary { background: #1f6f57; border-color: #2d8f72; color: #eafff7; font-weight: 600; }
-  button.primary:hover { background: #237c61; }
-  button.big { font-size: 17px; padding: 13px 22px; border-radius: 12px; min-height: 50px; }
-  button.danger { color: #ffd4d4; border-color: #6b2c2c; background: #2a1719; }
-  button.link { background: none; border: none; color: var(--accent2); padding: 4px 0; min-height: 0; font-size: 13px; }
-  button:disabled { opacity: .45; cursor: default; }
-  .view { flex: 1; display: none; min-height: 0; }
-  .view.on { display: flex; flex-direction: column; }
-  .page { width: 100%; max-width: 920px; margin: 0 auto; padding: 18px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
-  .hw { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-  .hw div { background: var(--panel2); border-radius: 10px; padding: 9px 11px; min-width: 0; }
-  .hw b { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hw small { color: var(--muted); font-size: 12px; }
-  .rec .name { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; margin: 2px 0 6px; line-height: 1.2; }
-  .rec .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; margin: 12px 0; }
-  .facts div small { display: block; color: var(--muted); font-size: 12px; }
-  .facts div b { font-size: 15px; }
-  .why { color: var(--muted); font-size: 13.5px; margin: 6px 0 14px; }
-  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .note { border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin-top: 12px; }
-  .note.warn { background: #241d0c; border: 1px solid #5c4a1a; color: #fde7a7; }
-  .note.err { background: #2a1517; border: 1px solid #6b2c2c; color: #ffd4d4; }
-  .note.ok { background: #0f241d; border: 1px solid #245a49; color: #c9f7e6; }
-  .note code { background: #0006; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
-  .list { display: flex; flex-direction: column; gap: 8px; }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--panel2); border-radius: 10px; padding: 10px 12px; }
-  .row .grow { flex: 1; min-width: 180px; }
-  .row .grow b { display: block; }
-  .row .grow small { color: var(--muted); font-size: 12.5px; }
-  .row .btns { display: flex; gap: 6px; flex-wrap: wrap; }
-  .empty-list { color: var(--muted); font-size: 14px; }
-  details.adv summary { cursor: pointer; color: var(--muted); font-size: 14px; }
-  pre.box {
-    background: #0b0f14; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
-    font-size: 12px; line-height: 1.45; overflow: auto; max-height: 340px; white-space: pre-wrap; word-break: break-word; margin: 10px 0 0;
-  }
-  /* install job */
-  .steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 14px; }
-  .step { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-  .step.on { color: #0d1015; background: var(--accent); border-color: var(--accent); font-weight: 600; }
-  .step.done { color: var(--accent); border-color: #245a49; }
-  .step.bad { color: #ffd4d4; background: #3a1a1c; border-color: #6b2c2c; }
-  .bar { height: 14px; border-radius: 999px; background: var(--panel2); overflow: hidden; border: 1px solid var(--line); }
-  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, #2d8f72, var(--accent)); transition: width .4s ease; }
-  .bar.indet > div { width: 30% !important; animation: slide 1.4s infinite ease-in-out; }
-  @keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
-  .stats { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); margin-top: 7px; }
-  .stats b { color: var(--text); }
-  .jobmsg { font-size: 15px; margin: 0 0 10px; }
-  .files { font-size: 13px; color: var(--muted); margin-top: 10px; }
-  .files div { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
-  .files div span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  @media (max-width: 420px) { .wiz-bar .grow { display: none; } .wiz-bar button.pri { flex: 1; } }
+  .check .row { padding: 10px 0; }
+  .check .row .v { font-size: 13px; color: var(--mut); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+  .pick { display: flex; flex-direction: column; gap: 0; }
+  .pick .opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 10px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; text-align: left; background: none; box-shadow: none; height: auto; white-space: normal; width: 100%; justify-content: flex-start; font-weight: 400; }
+  .pick .opt + .opt { border-top-color: var(--line); border-radius: 0; }
+  .pick .opt.sel { border-color: color-mix(in srgb, var(--acc) 55%, transparent); background: var(--acc-soft); border-radius: 10px; }
+  .pick .opt[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+  .pick .opt .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .pick .opt .t { font-weight: 500; }
+  .phases .row { padding: 9px 0; align-items: flex-start; }
+  .phases .row .dot { margin-top: 6px; }
+  .phases .row .sub { white-space: normal; }
+  .phases .row .r { font: 12.5px var(--mono); color: var(--mut); white-space: nowrap; }
+  .flagchips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+  .flagchips .chip { font-family: var(--mono); cursor: help; }
+  .bestbox { display: flex; gap: 14px; align-items: center; }
+  .bestbox .paintbox { width: 56px; flex: none; }
+  .bestbox .paintbox canvas { border-radius: 8px; }
+
+  /* model browser */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+  .mcard { display: flex; flex-direction: column; gap: 8px; }
+  .mcard.recd { border-color: color-mix(in srgb, var(--acc) 50%, transparent); }
+  .mcard.nofit { opacity: .66; }
+  .mcard .head { display: flex; gap: 10px; align-items: center; }
+  .mcard .head .main { flex: 1; min-width: 0; }
+  .mcard .rank { font-size: 11.5px; color: var(--faint); }
+  .mcard h3 { margin: 0; font-size: 15.5px; font-weight: 500; line-height: 1.25; }
+  .mcard .facts { margin: 4px 0 0; }
+  .mcard select { width: 100%; }
+  .mcard .actions { margin-top: auto; padding-top: 4px; }
+  .legend { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+
   /* chat */
-  #view-chat { min-height: 0; }
-  .chatbar {
-    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 16px;
-    border-bottom: 1px solid var(--line); background: #10141a; font-size: 13px;
-  }
-  .chatbar details { flex-basis: 100%; }
-  .chatbar summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-  #chatMain { flex: 1; overflow-y: auto; padding: 18px 16px 10px; min-height: 0; }
-  .wrap { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .chat { display: flex; flex-direction: column; height: 100dvh; }
+  @media (max-width: 899px) { .chat { height: calc(100dvh - 49px); } }
+  .chathead { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .chathead .main { flex: 1; min-width: 0; }
+  .chathead .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msgs { flex: 1; overflow-y: auto; padding: 18px 16px 8px; min-height: 0; }
+  .msgs .wrap { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
   .msg { display: flex; gap: 10px; align-items: flex-start; }
-  .msg .who { flex: 0 0 60px; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; padding-top: 8px; text-align: right; }
-  .bubble { flex: 1; min-width: 0; background: var(--assistant); border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px; overflow-wrap: anywhere; }
-  .msg.user .bubble { background: var(--user); border-color: #27506b; }
-  .bubble pre { background: #0b0f14; border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 13px; }
-  .bubble code { background: #0b0f14; padding: 1px 4px; border-radius: 4px; font-size: 13px; }
-  .bubble pre code { background: none; padding: 0; }
-  .bubble .meta { color: var(--muted); font-size: 11px; margin-top: 7px; }
-  .chat-empty { color: var(--muted); text-align: center; padding: 40px 10px; font-size: 14px; }
-  .chat-empty b { color: var(--text); }
-  .chat-off { max-width: 520px; margin: 40px auto; text-align: center; }
-  footer.composer-wrap { border-top: 1px solid var(--line); background: #11151c; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
-  .composer { max-width: 900px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
-  textarea, input[type=text], input[type=number] {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px;
-  }
-  textarea { flex: 1; resize: none; min-height: 46px; max-height: 180px; }
-  textarea:focus, input:focus { outline: 2px solid #2f6f5e; outline-offset: 1px; }
-  .settings { max-width: 900px; margin: 0 auto 8px; }
-  .settings summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-  .settings .grid { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 8px; margin-top: 8px; }
-  .settings label { color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
-  .settings input { padding: 7px 9px; font-size: 14px; }
-  /* browse */
-  .badges { display: flex; gap: 5px; flex-wrap: wrap; }
-  .badge {
-    font-size: 12px; border-radius: 999px; padding: 2px 9px 2px 7px; border: 1px solid var(--line);
-    background: var(--panel2); color: var(--muted); white-space: nowrap; cursor: help;
-  }
-  .badge i { font-style: normal; margin-right: 4px; }
-  .badge.good { color: #0d1015; background: var(--accent); border-color: var(--accent); font-weight: 600; }
-  .badge.warn { color: var(--warn); border-color: #5c4a1a; background: #241d0c; }
-  .badge.bad { color: var(--err); border-color: #6b2c2c; background: #2a1517; }
-  .badge.loop { color: var(--accent2); border-color: #2b4a6b; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
-  .mcard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 9px; }
-  .mcard.rec { border-color: #2d8f72; box-shadow: 0 0 0 1px #2d8f7255; }
-  .mcard.nofit { opacity: .62; }
-  .mcard h3 { margin: 0; font-size: 17px; line-height: 1.25; }
-  .mcard .rank { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .mcard .mnote { font-size: 12.5px; color: var(--muted); }
-  .mcard .facts { grid-template-columns: 1fr 1fr; margin: 0; }
-  .mcard select {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px;
-    padding: 7px 9px; font: inherit; font-size: 14px; width: 100%;
-  }
-  .mcard .actions { margin-top: auto; }
-  .mcard label.chk { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-  .legend { display: flex; gap: 8px 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
-  @media (max-width: 680px) {
-    .hw { grid-template-columns: 1fr 1fr; }
-    .facts { grid-template-columns: 1fr 1fr; }
-    .rec .name { font-size: 21px; }
-    .msg .who { display: none; }
-    .settings .grid { grid-template-columns: 1fr 1fr; }
-    .settings .grid label.wide { grid-column: 1 / -1; }
-    button.big { width: 100%; }
-    header.top { padding: 8px 12px; }
-  }
+  .msg .bubble { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.55; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .bubble { flex: 0 1 auto; max-width: 86%; background: var(--raised); border-radius: 14px 14px 4px 14px; padding: 8px 12px; }
+  .msg .bubble pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-x: auto; font: 12.5px/1.5 var(--mono); }
+  .msg .bubble code { font: 12.5px var(--mono); background: var(--raised); padding: 1px 4px; border-radius: 4px; }
+  .msg .bubble pre code { background: none; padding: 0; }
+  .msg .meta { color: var(--faint); font-size: 11.5px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .chatfoot { padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); }
+  @media (max-width: 899px) { .chatfoot { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } body.typing .chatfoot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); } }
+  .chatfoot .inner { max-width: 820px; margin: 0 auto; }
+  .settings { margin-bottom: 8px; }
+  .settings summary { cursor: pointer; color: var(--faint); font-size: 12.5px; }
+  .settings .grid3 { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 8px; margin-top: 8px; }
+  .settings label { font-size: 12px; color: var(--faint); display: flex; flex-direction: column; gap: 4px; }
+  .settings input { width: 100%; }
+  @media (max-width: 599px) { .settings .grid3 { grid-template-columns: 1fr 1fr; } .settings .grid3 .wide { grid-column: 1 / -1; } }
+  input[type=number] { background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; padding: 8px 12px; font-size: 14.5px; outline: none; }
+  @media (max-width: 720px) { input[type=number] { font-size: 16px; } }
+  @media (max-height: 520px) { .chathead details, .settings { display: none; } .msgs { padding-top: 10px; } }
 </style>
 </head>
 <body>
-<header class="top">
-  <h1 id="brand">flag<span>tune</span></h1>
-  <nav>
-    <a href="#/" data-nav="home">Início</a>
-    <a href="#/models" data-nav="models">Modelos</a>
-    <a href="#/chat" data-nav="chat">Conversa</a>
-  </nav>
-  <span class="spacer"></span>
-  <span class="chip" id="runChip"><span class="dot" id="runDot"></span><span id="runText">carregando…</span></span>
-</header>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="tent" id="brandArt"></span>flagtune</div>
+    <nav class="side-nav" id="sideNav">
+      <a href="#/" data-nav="home"><svg class="icon" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Início</a>
+      <a href="#/models" data-nav="models"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Modelos</a>
+      <a href="#/chat" data-nav="chat"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 0 16c-1.4 0-2.7-.35-3.8-1L4 20l1-4.2A8 8 0 0 1 12 4z"/></svg>Conversa</a>
+    </nav>
+    <div class="readout" id="readout"></div>
+    <button class="ghost" id="reviewSide" style="justify-content:flex-start">Rever onboarding</button>
+  </aside>
 
-<!-- HOME -->
-<section class="view" id="view-home">
-  <div class="page">
-    <div class="card">
-      <h2>Seu computador</h2>
-      <div class="hw" id="hw"><div><small>detectando…</small></div></div>
-      <div id="llamaNote"></div>
-    </div>
+  <main>
+    <header class="topbar">
+      <span class="brand" style="padding:0"><span class="tent" id="brandArt2"></span>flagtune</span>
+      <span class="grow"></span>
+      <span class="status" id="topStatus"><span class="dot"></span><span>…</span></span>
+    </header>
 
-    <div class="card rec" id="recCard">
-      <h2>Recomendado para você</h2>
-      <div id="rec"><small class="empty-list">calculando…</small></div>
-    </div>
+    <!-- first-run wizard -->
+    <section class="view wiz" id="v-onboard" hidden>
+      <div class="wiz-top">
+        <span class="brand" style="padding:0"><span class="tent" id="brandArt3"></span></span>
+        <div class="steps" id="wizSteps"></div>
+        <button class="ghost" id="wizSkip">Pular tour</button>
+      </div>
+      <div class="wiz-body" id="wizBody"></div>
+      <div class="wiz-bar" id="wizBar"></div>
+    </section>
 
-    <div class="card">
-      <h2>Modelos instalados</h2>
-      <div class="list" id="installed"><div class="empty-list">nenhum ainda</div></div>
-    </div>
-
-    <div class="card">
-      <details class="adv" id="adv">
-        <summary>Avançado</summary>
-        <p style="color:var(--muted);font-size:13.5px">
-          O flagtune escolhe <b>um</b> modelo pela escada de qualidade abaixo (VRAM, RAM ou os dois).
-          A API compatível com OpenAI fica em <code id="apiUrl">/v1</code> enquanto um modelo roda.
-          Pasta dos modelos: <code id="modelsDir">…</code>
-        </p>
-        <div class="actions">
-          <button id="dryRun">Simular instalação (não baixa nada)</button>
-          <button id="refreshHw">Detectar hardware de novo</button>
+    <!-- home -->
+    <section class="view" id="v-home" hidden>
+      <div class="page">
+        <div class="hero"><canvas class="px" id="scene"></canvas><div class="over" id="heroOver"></div></div>
+        <div id="homeJob"></div>
+        <div class="card" id="homeModel"></div>
+        <div class="tiles" id="tiles"></div>
+        <div class="card" id="homeInstalled"></div>
+        <div class="card">
+          <details class="disc" style="border:0;margin:0;padding:0" id="adv">
+            <summary>Avançado</summary>
+            <p class="mut" style="font-size:13.5px">A API compatível com OpenAI fica em <span class="mono" id="apiUrl">/v1</span> enquanto um modelo roda. Modelos em <span class="path" id="modelsDir"></span>.</p>
+            <div class="actions" style="margin-top:4px">
+              <button id="dryRun">Simular instalação</button>
+              <button id="refreshHw">Detectar hardware de novo</button>
+              <button id="reviewHome">Rever onboarding</button>
+            </div>
+            <pre class="log" id="tiers">…</pre>
+          </details>
         </div>
-        <pre class="box" id="tiers">carregando a escada…</pre>
-      </details>
-    </div>
-  </div>
-</section>
-
-<!-- BROWSE MODELS -->
-<section class="view" id="view-models">
-  <div class="page">
-    <div class="card">
-      <h2>Escolher outro modelo</h2>
-      <p style="margin:0 0 10px;color:var(--muted);font-size:14px">
-        O recomendado é a escolha segura. Aqui você pode trocar: cada cartão mostra se o modelo cabe
-        nesta máquina, pela mesma conta de memória. Os que não cabem ficam visíveis, mas bloqueados.
-      </p>
-      <div class="legend" id="legend"></div>
-      <div id="manualNote"></div>
-    </div>
-    <div class="cards" id="cards"><div class="empty-list">carregando…</div></div>
-  </div>
-</section>
-
-<!-- INSTALL JOB -->
-<section class="view" id="view-job">
-  <div class="page">
-    <div class="card">
-      <h2 id="jobTitle">Instalação</h2>
-      <div class="steps" id="steps"></div>
-      <p class="jobmsg" id="jobMsg">…</p>
-      <div class="bar" id="bar"><div></div></div>
-      <div class="stats">
-        <span id="jobBytes">&nbsp;</span>
-        <span id="jobSpeed"></span>
       </div>
-      <div class="files" id="jobFiles"></div>
-      <div id="jobNote"></div>
-      <div class="actions" style="margin-top:14px">
-        <button class="danger" id="jobCancel">Cancelar</button>
-        <button class="primary" id="jobRetry" hidden>Tentar de novo</button>
-        <button class="primary" id="jobChat" hidden>Conversar</button>
-        <button id="jobBack">Voltar ao início</button>
-      </div>
-      <details class="adv" style="margin-top:14px" open>
-        <summary>Log</summary>
-        <pre class="box" id="jobLog"></pre>
-      </details>
-    </div>
-  </div>
-</section>
+    </section>
 
-<!-- CHAT -->
-<section class="view" id="view-chat">
-  <div class="chatbar" id="chatBar">
-    <span class="chip"><span class="dot" id="chatDot"></span><span id="chatStatus">…</span></span>
-    <span class="chip" id="chatModel">sem modelo</span>
-    <span class="chip" id="chatCtx" hidden></span>
-    <span class="spacer"></span>
-    <button id="clear">Nova conversa</button>
-    <button class="danger" id="stopModel">Desligar modelo</button>
-    <details id="profileBox">
-      <summary>Perfil em uso</summary>
-      <pre class="box" id="profileCmd"></pre>
-    </details>
-  </div>
-  <main id="chatMain">
-    <div class="wrap" id="messages"></div>
+    <!-- model browser -->
+    <section class="view" id="v-models" hidden>
+      <div class="page">
+        <div>
+          <h1 style="font-size:24px">Escolher outro modelo</h1>
+          <p class="mut" style="margin:6px 0 0">O recomendado é a escolha segura. Cada cartão mostra se o modelo cabe nesta máquina, pela mesma conta de memória.</p>
+          <div class="legend" id="legend"></div>
+        </div>
+        <div class="cards stagger" id="cards"></div>
+      </div>
+    </section>
+
+    <!-- one job: install + tune -->
+    <section class="view" id="v-job" hidden>
+      <div class="page" id="jobPage"></div>
+    </section>
+
+    <!-- chat -->
+    <section class="view chat" id="v-chat" hidden>
+      <div class="chathead" id="chatHead"></div>
+      <div class="msgs" id="msgs"><div class="wrap" id="msgWrap"></div></div>
+      <div class="chatfoot">
+        <div class="inner">
+          <details class="settings">
+            <summary>Ajustes</summary>
+            <div class="grid3">
+              <label>temperatura <input id="temp" type="number" value="0.7" min="0" max="2" step="0.05"></label>
+              <label>máx. tokens <input id="max" type="number" value="2048" min="32" max="32768" step="32"></label>
+              <label class="wide">system prompt <input id="system" type="text" value="Você é um assistente local, direto e útil. Responda no idioma do usuário."></label>
+            </div>
+          </details>
+          <div class="composer">
+            <textarea id="input" rows="1" placeholder="Mensagem"></textarea>
+            <div class="bar"><button class="ghost" id="clear">Nova conversa</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Enviar"></button></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
-  <footer class="composer-wrap">
-    <details class="settings">
-      <summary>ajustes</summary>
-      <div class="grid">
-        <label>temperatura <input id="temp" type="number" value="0.7" min="0" max="2" step="0.05"></label>
-        <label>máx. tokens <input id="max" type="number" value="2048" min="32" max="32768" step="32"></label>
-        <label class="wide">system prompt <input id="system" type="text" value="Você é um assistente local, direto e útil. Responda no idioma do usuário."></label>
-      </div>
-    </details>
-    <div class="composer">
-      <textarea id="input" rows="1" placeholder="Mensagem… (Enter envia, Shift+Enter quebra linha)"></textarea>
-      <button id="send" class="primary">Enviar</button>
-      <button id="stop" class="danger" hidden>Parar</button>
-    </div>
-  </footer>
-</section>
 
-<script>
-'use strict';
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const gb = (bytes) => bytes == null ? '?' : (bytes / 1e9).toFixed(bytes >= 1e10 ? 1 : 2) + ' GB';
-const mib2gb = (mib) => (mib / 1024).toFixed(mib >= 10240 ? 0 : 1) + ' GB';
-const kctx = (n) => n ? (n >= 1024 ? Math.round(n / 1024) + 'K' : String(n)) : '?';
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-};
+  <nav class="tabbar" id="tabbar">
+    <a href="#/" data-nav="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Início</a>
+    <a href="#/models" data-nav="models"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Modelos</a>
+    <a href="#/chat" data-nav="chat"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 0 16c-1.4 0-2.7-.35-3.8-1L4 20l1-4.2A8 8 0 0 1 12 4z"/></svg>Conversa</a>
+  </nav>
+</div>
+<div class="toast" id="toast" role="status"></div>
 
-let S = null;          // last /api/state
-let jobId = null;      // job shown in the job view
-let jobSource = null;  // EventSource
-let jobSnap = null;
-let lastJobOpts = null;
+<script src="lively/sprites.js"></script>
+<script src="lively/kit.js"></script>
+<script type="module">
+// kit.js provides $, $$, esc, patch, store (JSON), toast, buzz, phaseHtml, emptyArt, stagger,
+// every, autosize, sendOnEnter, pxPaint, pxCanvas, rng; sprites.js provides SPRITES,
+// SPRITE_COLORS, spriteSvg, PXI. This module never redeclares them.
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TERMINAL = ['done', 'error', 'cancelled'];
+const KEY_W = 'flagtune.onboarding', KEY_STATE = 'flagtune.state', KEY_CHAT = 'flagtune.chat';
+const nf1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+const gb = (bytes) => bytes == null ? '?' : bytes < 1e9 ? nf0.format(bytes / 1e6) + ' MB' : nf1.format(bytes / 1e9) + ' GB';
+const gbn = (n) => n == null ? '?' : nf1.format(n) + ' GB';
+const mib = (m) => nf1.format(m / 1024) + ' GB';
+const kctx = (n) => !n ? '?' : n >= 1048576 ? Math.round(n / 1048576) + 'M' : n >= 1024 ? Math.round(n / 1024) + 'K' : String(n);
+const tok = (n) => n == null ? '–' : nf1.format(n);
+const eta = (s) => !isFinite(s) || s < 0 ? '…' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : nf1.format(s / 3600) + ' h';
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+let S = store.get(KEY_STATE, null);   // last /api/state (painted from cache first)
+let MODELS = null;                    // /api/models
+let W = store.get(KEY_W, null);       // wizard: {step, done, skipped, choice, jobId}
+let JOB = null, JOB_ID = null, ES = null;
+const saveW = () => store.set(KEY_W, W);
 
 async function api(path, body) {
   const opt = body === undefined ? { cache: 'no-store' }
@@ -333,573 +309,859 @@ async function api(path, body) {
   if (!r.ok) { const e = new Error(d.error?.message || d.error || ('HTTP ' + r.status)); e.data = d; e.status = r.status; throw e; }
   return d;
 }
+async function act(path, body, ok) {
+  try { const d = await api(path, body); if (ok) toast(ok); return d; }
+  catch (e) { if (e.status !== 409 || !e.data?.job_id) toast('Não deu certo: ' + e.message, 6000); throw e; }
+}
 
-/* ---------------- routing ---------------- */
-function route() {
+/* ---------- identity: every model gets a sprite and a colour ---------- */
+const FACES = { 'qwen4-35b-a3b': ['owl', '#e8925a'], 'qwen38-27b': ['swift', '#7aa7ff'], 'inkling2-mini': ['octo', '#c08cff'],
+  'qwen36-35b': ['owl', '#f2c14e'], 'gemma4-12b': ['crystal', '#4fb3e8'], 'lfm3-17b': ['bolt', '#6cc070'] };
+function faceOf(id) {
+  if (FACES[id]) return FACES[id];
+  let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const names = Object.keys(SPRITES);
+  return [names[h % names.length], SPRITE_COLORS[h % SPRITE_COLORS.length]];
+}
+function face(id, cls = '', live = false) {
+  const [sprite, color] = faceOf(id);
+  return `<span class="face ${cls}" style="--mc:${color}">${spriteSvg({ sprite, color }, live ? 'ps-live' : '')}</span>`;
+}
+
+/* ---------- badges ---------- */
+const TAGS = {
+  recommended: ['Recomendado', 'rec', 'A escolha da escada de qualidade para esta máquina.'],
+  tight: ['Encaixe justo', 'tight', 'Carrega pela conta, mas com pouca folga: menos de 1 GB livre na GPU, especialistas usando mais de 60% da RAM, ou CPU usando mais de 80% da RAM.'],
+  nofit: ['Não cabe', 'nofit', 'Pela conta de memória (pesos + cache + margem) não carrega aqui.'],
+  moe: ['MoE', '', 'Mistura de especialistas: só parte dos pesos trabalha em cada token; os especialistas podem ficar na RAM.'],
+  dense: ['Denso', '', 'Todos os pesos trabalham em cada token; precisa caber na GPU para ser rápido.'],
+  looped: ['Loop', 'loop', 'Arquitetura em loop: roda o mesmo bloco de pesos mais de uma vez por token.'],
+};
+const tagHtml = (keys, loop) => keys.map(k => {
+  const [label, cls, title] = TAGS[k];
+  const t = k === 'looped' && loop?.blocks ? `${title} (${loop.blocks} blocos, ${loop.passes} passadas)` : title;
+  return `<span class="tag ${cls}" title="${esc(t)}">${label}</span>`;
+}).join('');
+function badgesFor(m, q) {
+  const out = [];
+  if (m.recommended && q.quant === m.quant) out.push('recommended');
+  if (q.grade === 'tight') out.push('tight');
+  if (q.grade === 'no') out.push('nofit');
+  out.push(m.moe ? 'moe' : 'dense');
+  if (m.looped) out.push('looped');
+  return out;
+}
+function ptReason(r) {
+  r = String(r || '');
+  let m;
+  if ((m = r.match(/needs ([\d.]+) GiB VRAM \+ KV; no safe offload/))) return `precisa de ${nf1.format(+m[1])} GB de VRAM mais o cache, e não dá para dividir com a RAM com segurança`;
+  if (r === 'does not fit in RAM') return 'não cabe na RAM';
+  if (r.startsWith('CPU only')) return 'só na CPU; espere poucos tokens por segundo';
+  if (r === 'fully resident' || r === 'experts on the host') return '';
+  return r;
+}
+function reasonFor(q) {
+  if (q.grade === 'no') return 'Não cabe: ' + ptReason(q.reason);
+  if (q.grade === 'tight') return 'Cabe com pouca folga: ' + (q.status === 'partial' ? `${nf1.format(q.host_gib)} GB de especialistas na RAM` : `${nf1.format(q.headroom_gib)} GB livres na GPU`);
+  return q.fit_text;
+}
+
+/* ---------- flags explained ---------- */
+const FLAG_HELP = {
+  ngl: 'camadas na GPU', ncmoe: 'camadas de especialistas na RAM', ub: 'tamanho do lote de prompt',
+  kv: 'precisão do cache de contexto', fa: 'flash attention', t: 'threads da CPU',
+};
+const flagChips = (map) => Object.entries(map || {}).map(([k, v]) =>
+  `<span class="chip" title="${esc(FLAG_HELP[k] || k)}">${esc(k)}=${esc(v)}</span>`).join('');
+function profileFlags(flags) {
+  if (!flags) return {};
+  const out = { ngl: flags.ngl };
+  if (flags.ncmoe) out.ncmoe = flags.ncmoe;
+  out.ub = flags.ubatch; out.kv = flags.ctk; if (flags.fa) out.fa = flags.fa;
+  return out;
+}
+
+/* ---------- routing ---------- */
+function view() {
   const h = location.hash || '#/';
-  let view = 'home';
-  const m = h.match(/^#\/job\/([\w-]+)/);
-  if (m) { view = 'job'; openJob(m[1]); }
-  else if (h.startsWith('#/chat')) view = 'chat';
-  else if (h.startsWith('#/models')) { view = 'models'; loadModels(); }
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + view));
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === view));
-  if (view === 'chat') { renderChatBar(); setTimeout(() => input.focus(), 50); }
-  if (view !== 'job' && jobSource) { jobSource.close(); jobSource = null; }
+  if (h.startsWith('#/onboarding')) return 'onboard';
+  if (h.startsWith('#/models')) return 'models';
+  if (h.startsWith('#/chat')) return 'chat';
+  if (h.startsWith('#/job/')) return 'job';
+  return 'home';
 }
-window.addEventListener('hashchange', route);
-$('#brand').onclick = () => { location.hash = '#/'; };
+function route() {
+  const v = view();
+  document.body.classList.toggle('wizard', v === 'onboard');
+  $$('.view').forEach(el => { el.hidden = el.id !== 'v-' + v; });
+  $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === v));
+  if (v === 'job') { const id = location.hash.slice(6); if (id) attachJob(id); }
+  if (v === 'models' || v === 'onboard') loadModels();
+  if (v === 'chat') setTimeout(() => !matchMedia('(pointer:coarse)').matches && $('#input').focus(), 60);
+  render();
+}
+addEventListener('hashchange', route);
 
-/* ---------------- state ---------------- */
+/* ---------- state ---------- */
 async function refresh(force) {
+  try { S = await api('/api/state' + (force ? '?refresh=1' : '')); store.set(KEY_STATE, S); }
+  catch { patch('#topStatus', `<span class="dot bad"></span><span>flagtune sem resposta</span>`); return; }
+  const active = (S.jobs || [])[0];
+  if (active && active.id !== JOB_ID && (view() === 'onboard' || !JOB_ID || TERMINAL.includes(JOB?.stage))) attachJob(active.id);
+  render();
+}
+async function loadModels(force) {
+  if (MODELS && !force) return;
+  try { MODELS = await api('/api/models'); render(); } catch (e) { MODELS = { error: e.message, models: [] }; render(); }
+}
+
+/* ---------- jobs: one SSE stream shared by the wizard and the job page ---------- */
+function attachJob(id) {
+  if (JOB_ID === id && (ES || TERMINAL.includes(JOB?.stage))) return;
+  ES?.close(); ES = null; JOB_ID = id; JOB = null;
+  ES = new EventSource('/api/jobs/' + encodeURIComponent(id) + '/events');
+  ES.addEventListener('progress', e => { JOB = JSON.parse(e.data); onJob(); });
+  ES.addEventListener('end', () => { ES?.close(); ES = null; refresh(); });
+  ES.onerror = () => {
+    if (JOB && TERMINAL.includes(JOB.stage)) { ES?.close(); ES = null; return; }
+    api('/api/jobs/' + encodeURIComponent(id)).then(j => { JOB = j; onJob(); })
+      .catch(() => { ES?.close(); ES = null; JOB = null; JOB_ID = null; if (W?.jobId === id) { W.jobId = null; saveW(); } render(); });
+  };
+}
+let lastStage = null;
+function onJob() {
+  const j = JOB;
+  if (W && W.jobId === j.id && !W.done && !j.dry_run) {
+    if (j.stage === 'tuning' && W.step === 'install') W.step = 'tune';
+    if ((j.stage === 'starting' || j.stage === 'done') && (W.step === 'install' || W.step === 'tune')) W.step = 'ready';
+    saveW();
+  }
+  if (j.stage !== lastStage) {
+    if (j.stage === 'tuning' && lastStage) toast('Download completo. Medindo os flags');
+    if (j.stage === 'done' && lastStage && !j.dry_run) toast(j.start ? 'Pronto: o modelo está rodando' : 'Instalado e medido');
+    if (j.stage === 'cancelled' && lastStage) toast('Cancelado. O que já baixou ficou guardado');
+    if (j.stage === 'error' && lastStage) toast('Parou com erro: ' + (j.error || '').slice(0, 80), 6000);
+    lastStage = j.stage;
+  }
+  if (TERMINAL.includes(j.stage)) refresh();
+  render();
+}
+
+async function startInstall(choice, extra = {}) {
+  const body = { model: choice.id, quant: choice.quant, context: choice.context, start: choice.grade === 'ok', ...extra };
   try {
-    S = await api('/api/state' + (force ? '?refresh=1' : ''));
+    const d = await act('/api/install', body);
+    buzz();
+    toast(body.dry_run ? 'Simulando: nada será baixado' : `Download começou: ${choice.name}`);
+    lastStage = null; attachJob(d.job_id);
+    return d.job_id;
   } catch (e) {
-    $('#runText').textContent = 'sem resposta do flagtune';
-    $('#runDot').className = 'dot err';
-    return;
-  }
-  renderTop(); renderHome(); renderChatBar();
-  if (location.hash.startsWith('#/models')) {
-    const key = JSON.stringify([(S.installed || []).map(m => [m.id, m.quant, m.complete]), S.running.state, S.running.model_id]);
-    if (key !== cardsKey) renderCards();
+    if (e.status === 409 && e.data?.job_id) { attachJob(e.data.job_id); toast('Já existe uma instalação em andamento'); return e.data.job_id; }
+    return null;
   }
 }
-
-function renderTop() {
-  const r = S.running;
-  const dot = $('#runDot'), txt = $('#runText');
-  const job = (S.jobs || [])[0];
-  if (r.state === 'running') { dot.className = 'dot ok'; txt.textContent = (r.name || r.served_name) + ' rodando'; }
-  else if (r.state === 'starting') { dot.className = 'dot busy'; txt.textContent = 'carregando ' + (r.name || ''); }
-  else if (job) { dot.className = 'dot busy'; txt.textContent = stageName(job.stage) + (job.percent ? ' ' + Math.floor(job.percent) + '%' : ''); }
-  else if (r.state === 'error') { dot.className = 'dot err'; txt.textContent = 'erro ao iniciar'; }
-  else { dot.className = 'dot'; txt.textContent = 'nenhum modelo rodando'; }
-  $('#runChip').onclick = job ? () => { location.hash = '#/job/' + job.id; } : (r.state === 'running' ? () => { location.hash = '#/chat'; } : null);
-  $('#runChip').style.cursor = $('#runChip').onclick ? 'pointer' : '';
+async function cancelJob() {
+  if (!JOB_ID) return;
+  await act('/api/jobs/' + JOB_ID + '/cancel', {}).catch(() => {});
 }
-
-function renderHome() {
-  const h = S.hardware;
-  const gpu = h.has_gpu ? (h.gpu_name || h.gpu_vendor) : 'Sem GPU';
-  const vram = h.vram_total_mib ? `${mib2gb(h.vram_total_mib)} <small>(${mib2gb(h.vram_free_mib)} livres)</small>` : '—';
-  const backends = (h.backends && h.backends.length) ? h.backends.join(', ') : (h.backend || 'cpu');
-  $('#hw').innerHTML = `
-    <div><small>GPU</small><b title="${esc(gpu)}">${esc(gpu)}</b></div>
-    <div><small>VRAM</small><b>${vram}</b></div>
-    <div><small>RAM</small><b>${mib2gb(h.ram_total_mib)}</b></div>
-    <div><small>Backend</small><b>${esc(backends)}</b></div>`;
-  $('#llamaNote').innerHTML = S.llama.ok ? '' :
-    `<div class="note warn"><b>llama.cpp não encontrado.</b> ${esc(S.llama.hint).replace(/`([^`]+)`/g, '<code>$1</code>')}</div>`;
-  $('#modelsDir').textContent = S.models_dir;
-  $('#apiUrl').textContent = location.origin + '/v1';
-
-  const rec = S.recommendation;
-  if (rec.error) {
-    $('#rec').innerHTML = `<div class="note err">Não achei um modelo que caiba aqui: ${esc(rec.error)}</div>`;
-  } else {
-    const inst = rec.installed;
-    const running = S.running.state === 'running' && S.running.model_id === rec.id;
-    const job = (S.jobs || [])[0];
-    let label = 'Instalar e conversar', act = 'install';
-    if (running) { label = 'Conversar'; act = 'chat'; }
-    else if (inst && inst.complete && inst.tuned) { label = 'Iniciar e conversar'; act = 'start'; }
-    else if (inst && !inst.complete) { label = 'Retomar instalação'; act = 'install'; }
-    else if (inst && inst.complete && !inst.tuned) { label = 'Ajustar e conversar'; act = 'install'; }
-    if (job) { label = 'Ver instalação em andamento'; act = 'job'; }
-    const fitCls = rec.fit === 'full' ? 'good' : rec.fit === 'cpu' ? 'warn' : rec.fit === 'no' ? 'bad' : '';
-    const partial = inst && !inst.complete && inst.bytes_total ? ` · ${gb(inst.bytes_done)} de ${gb(inst.bytes_total)} já baixados` : '';
-    $('#rec').innerHTML = `
-      <div class="name">${esc(rec.name)}</div>
-      <div class="badges" style="margin-bottom:8px">${badgeHtml(['recommended', rec.moe ? 'moe' : 'dense'].concat(rec.looped ? ['looped'] : []))}</div>
-      <div class="chips">
-        <span class="chip">${esc(rec.quant)}</span>
-        <span class="chip ${fitCls}">${esc(rec.fit_label)}</span>
-        <span class="chip">nível ${esc(rec.tier)}</span>
-        ${rec.moe ? `<span class="chip">MoE ${rec.params_total_b}B / ${rec.params_active_b}B ativos</span>` : `<span class="chip">${rec.params_total_b}B</span>`}
-        ${(rec.modalities || []).map(m => `<span class="chip">${esc({text:'texto',vision:'visão',image:'imagem',audio:'áudio'}[m] || m)}</span>`).join('')}
-      </div>
-      <div class="facts">
-        <div><small>Download</small><b>${rec.download_gb != null ? rec.download_gb.toFixed(1) + ' GB' : '?'}</b></div>
-        <div><small>Contexto usado</small><b>${kctx(rec.context)}</b></div>
-        <div><small>Nativo / prático</small><b>${kctx(rec.native_ctx)} / ${kctx(rec.practical_ctx)}</b></div>
-        <div><small>Onde roda</small><b>${esc(rec.fit_label)}</b></div>
-        <div><small>Memória total</small><b>${rec.total_gib} GB${rec.host_gib ? ` <small>(${rec.host_gib} na RAM)</small>` : ''}</b></div>
-        <div><small>Licença</small><b>${esc(rec.license)}</b></div>
-      </div>
-      <div class="why">${esc(rec.fit_text)}. ${esc(rec.reason || '')}${rec.evidence ? ' · medido: ' + esc(rec.evidence) : ''}${partial}</div>
-      <div class="actions">
-        <button class="primary big" id="recGo">${label}</button>
-        <a href="#/models" style="font-size:14px">Escolher outro modelo</a>
-        ${inst ? '' : `<span style="color:var(--muted);font-size:13px">Baixa um arquivo de ${rec.download_gb?.toFixed(1)} GB, mede os melhores flags para esta máquina e abre o chat.</span>`}
-      </div>`;
-    $('#recGo').onclick = () => {
-      if (act === 'chat') location.hash = '#/chat';
-      else if (act === 'job') location.hash = '#/job/' + job.id;
-      else if (act === 'start') startModel(rec.id);
-      else beginInstall({ model: rec.id, quant: rec.quant, context: rec.context, start: true }, rec, inst);
-    };
-  }
-
-  const list = S.installed || [];
-  if (!list.length) {
-    $('#installed').innerHTML = '<div class="empty-list">Nenhum modelo instalado ainda. O botão acima baixa o recomendado.</div>';
-  } else {
-    $('#installed').innerHTML = list.map(m => {
-      const isRun = S.running.model_id === m.id;
-      const st = isRun ? S.running.state : null;
-      let chip;
-      if (st === 'running') chip = '<span class="chip good"><span class="dot ok"></span>rodando</span>';
-      else if (st === 'starting') chip = '<span class="chip warn"><span class="dot busy"></span>carregando</span>';
-      else if (st === 'error') chip = '<span class="chip bad">erro</span>';
-      else if (!m.complete) chip = `<span class="chip warn">incompleto ${m.bytes_total ? Math.floor(m.bytes_done * 100 / m.bytes_total) + '%' : ''}</span>`;
-      else if (!m.tuned) chip = '<span class="chip warn">sem ajuste</span>';
-      else chip = '<span class="chip good">pronto</span>';
-      const speed = m.decode_tok_s ? ` · ${m.decode_tok_s} tok/s` : '';
-      let btns = '';
-      if (st === 'running') btns = `<button class="primary" data-chat>Conversar</button><button data-stop>Parar</button>`;
-      else if (st === 'starting') btns = `<button data-stop>Parar</button>`;
-      else if (!m.complete) btns = `<button class="primary" data-resume="${esc(m.id)}">Retomar</button>`;
-      else btns = `<button class="primary" data-start="${esc(m.id)}">Iniciar</button>` + (m.tuned ? '' : `<button data-resume="${esc(m.id)}">Ajustar</button>`);
-      return `<div class="row">
-        <div class="grow"><b>${esc(m.name)}</b><small>${esc(m.quant)} · contexto ${kctx(m.context)}${speed} · ${gb(m.bytes_total || 0)}</small></div>
-        ${chip}<div class="btns">${btns}</div></div>`;
-    }).join('');
-    if (S.running.state === 'error' && S.running.error) {
-      $('#installed').insertAdjacentHTML('beforeend',
-        `<div class="note err"><b>${esc(S.running.error)}</b><br>${esc(S.running.hint)}${S.running.log_tail ? `<pre class="box">${esc(S.running.log_tail)}</pre>` : ''}</div>`);
-    }
-    $('#installed').querySelectorAll('[data-start]').forEach(b => b.onclick = () => {
-      const m = list.find(x => x.id === b.dataset.start);
-      guardedStart(m.id, m.grade, m.name);
-    });
-    $('#installed').querySelectorAll('[data-stop]').forEach(b => b.onclick = stopModel);
-    $('#installed').querySelectorAll('[data-chat]').forEach(b => b.onclick = () => { location.hash = '#/chat'; });
-    $('#installed').querySelectorAll('[data-resume]').forEach(b => b.onclick = () => {
-      const m = list.find(x => x.id === b.dataset.resume);
-      beginInstall({ model: m.catalog_id, quant: m.quant, context: m.context, start: true }, null, m);
-    });
-  }
-}
-
-/* ---------------- actions ---------------- */
-async function beginInstall(opts, rec, inst) {
-  if (!opts.dry_run) {
-    const size = rec?.download_gb ? rec.download_gb.toFixed(1) + ' GB' : 'os arquivos que faltam';
-    const left = inst && inst.bytes_total ? gb(Math.max(0, inst.bytes_total - inst.bytes_done)) : size;
-    const msg = inst && inst.complete
-      ? 'O download já está completo. Verificar os arquivos, ajustar os flags e iniciar?'
-      : `Baixar ${left} para ${S.models_dir}?\n\nVocê pode cancelar a qualquer momento; o que já baixou fica guardado.`;
-    if (!confirm(msg)) return;
-  }
-  lastJobOpts = opts;
-  try {
-    const d = await api('/api/install', opts);
-    location.hash = '#/job/' + d.job_id;
-  } catch (e) {
-    if (e.status === 409 && e.data?.job_id) location.hash = '#/job/' + e.data.job_id;
-    else alert('Não consegui começar: ' + e.message);
-  }
-}
-
-function guardedStart(id, grade, name) {
-  if (grade === 'no') {
-    if (!confirm(`${name} NÃO cabe nesta máquina pela conta de memória. Tentar iniciar mesmo assim? Pode falhar por falta de memória ou deixar o computador lento.`)) return;
-    return startModel(id, true);
-  }
-  if (grade === 'tight' && !confirm(`${name} cabe com pouca folga. Pode falhar ao carregar se outro programa estiver usando a GPU/RAM. Iniciar?`)) return;
-  return startModel(id);
-}
-
 async function startModel(id, force) {
-  try { await api('/api/models/' + encodeURIComponent(id) + '/start', force ? { force: true } : {}); } catch (e) { alert(e.message); }
+  try { await act('/api/models/' + encodeURIComponent(id) + '/start', force ? { force: true } : {}); buzz(); }
+  catch { return; }
+  const name = (S?.installed || []).find(m => m.id === id)?.name || id;
+  toast(`Acordando ${name} (a primeira carga leva até um minuto)`);
   await refresh();
-  pollStart();
-}
-
-function pollStart() {
   const t = setInterval(async () => {
     await refresh();
     const st = S?.running?.state;
-    if (st === 'running') { clearInterval(t); location.hash = '#/chat'; }
+    if (st === 'running') { clearInterval(t); toast(`${name} está rodando`); if (view() !== 'onboard') location.hash = '#/chat'; }
     else if (st !== 'starting') clearInterval(t);
   }, 1500);
 }
+function guardedStart(m) {
+  if (m.grade === 'no') {
+    if (!confirm(`${m.name} não cabe nesta máquina pela conta de memória. Tentar iniciar mesmo assim? Pode falhar por falta de memória.`)) return;
+    return startModel(m.id, true);
+  }
+  if (m.grade === 'tight' && !confirm(`${m.name} cabe com pouca folga. Pode falhar se outro programa estiver usando a GPU. Iniciar?`)) return;
+  return startModel(m.id);
+}
+async function stopModel() { await act('/api/stop', {}, 'Modelo desligado; a memória da GPU está livre').catch(() => {}); refresh(); }
 
-async function stopModel() {
-  try { await api('/api/stop', {}); } catch (e) { alert(e.message); }
-  refresh();
+/* ---------- wizard ---------- */
+const STEPS = [['welcome', 'Boas-vindas'], ['model', 'Modelo'], ['install', 'Baixar'], ['tune', 'Medir'], ['ready', 'Pronto']];
+const stepIdx = (s) => STEPS.findIndex(x => x[0] === s);
+function openWizard(fromStart) {
+  W = W || {};
+  if (fromStart) { W.step = 'welcome'; W.review = true; }
+  W.step = W.step || 'welcome';
+  saveW();
+  location.hash = '#/onboarding';
+}
+function goStep(step) { W.step = step; saveW(); render(); $('#wizBody')?.scrollTo?.(0, 0); scrollTo(0, 0); }
+function finishWizard(to = '#/') { W.done = true; W.review = false; saveW(); location.hash = to; }
+
+function recChoice() {
+  const r = S?.recommendation;
+  if (!r || r.error) return null;
+  return { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb };
+}
+function currentChoice() { return W?.choice || recChoice(); }
+function installedFor(choice) { return choice && (S?.installed || []).find(m => m.catalog_id === choice.id && (!m.quant || m.quant === choice.quant)); }
+function wizardJob() { return JOB && W?.jobId && JOB.id === W.jobId ? JOB : null; }
+
+function hwChecks() {
+  const h = S.hardware, r = S.recommendation || {};
+  const rows = [];
+  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', 'nenhuma', 'Roda no processador, mais devagar.']);
+  if (h.vram_total_mib) rows.push([h.vram_total_mib >= 6000 ? 'ok' : 'warn', 'VRAM', `${mib(h.vram_total_mib)} (${mib(h.vram_free_mib)} livres)`,
+    h.vram_free_mib < h.vram_total_mib * 0.5 ? 'Outro programa está usando metade ou mais da GPU agora.' : '']);
+  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? 'Pouca RAM limita o tamanho do modelo.' : '']);
+  const needGiB = (r.download_gb || 0) * 0.932 + 1;
+  rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', 'Disco', `${nf0.format(h.disk_free_gib)} GB livres`,
+    r.download_gb && h.disk_free_gib < needGiB ? `O modelo recomendado precisa de ${gbn(r.download_gb)}.` : '']);
+  rows.push([S.llama.ok ? 'ok' : 'bad', 'llama.cpp', S.llama.ok ? (h.backends?.join(', ') || h.backend) : 'não encontrado', S.llama.ok ? '' : S.llama.hint]);
+  return rows;
+}
+const md2 = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+function renderWizard() {
+  if (!S) { patch('#wizBody', LOADING); patch('#wizBar', ''); return; }
+  const step = W?.step || 'welcome';
+  const i = stepIdx(step);
+  patch('#wizSteps', STEPS.map(([k, label], n) => `${n ? '<span class="sep"></span>' : ''}<span class="st ${n < i ? 'done' : n === i ? 'on' : ''}"><i></i>${label}</span>`).join('')
+    + `<span class="compact">Passo ${i + 1} de 5 · ${STEPS[i][1]}</span>`);
+  $('#wizSkip').hidden = step === 'ready';
+  const fn = { welcome: wWelcome, model: wModel, install: wInstall, tune: wTune, ready: wReady }[step] || wWelcome;
+  const { body, bar } = fn();
+  patch('#wizBody', body);
+  patch('#wizBar', bar);
+  paintTune();
 }
 
-$('#dryRun').onclick = () => {
-  const r = S?.recommendation;
-  beginInstall({ model: r?.id, quant: r?.quant, context: r?.context, dry_run: true });
+function bar(primary, secondary = '', note = '') {
+  return `${secondary}<span class="grow">${esc(note)}</span>${primary}`;
+}
+
+function wWelcome() {
+  const checks = hwChecks();
+  const bad = checks.filter(c => c[0] === 'bad').length, warn = checks.filter(c => c[0] === 'warn').length;
+  const chip = bad ? `<span class="chip bad">${plural(bad, 'item pede ação', 'itens pedem ação')}</span>`
+    : warn ? `<span class="chip warn">${plural(warn, 'ponto de atenção', 'pontos de atenção')}</span>` : '<span class="chip ok">tudo certo</span>';
+  const hour = new Date().getHours();
+  const hi = hour < 5 ? 'Boa noite' : hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+  const body = `
+    <div class="hello">${spriteSvg({ sprite: 'robot', color: '#e8925a' }, 'ps-live')}
+      <h1>${hi}. Vamos deixar um modelo rodando nesta máquina.</h1>
+      <p class="lead">São três passos: escolher o modelo, baixar e medir os flags mais rápidos para o seu hardware.</p></div>
+    <div class="note"><b>Fica tudo aqui.</b> O modelo roda neste computador e as conversas não saem dele. A internet só é usada para baixar o modelo.</div>
+    <div class="card check"><div class="card-h"><h2>Sua máquina</h2>${chip}</div>
+      ${checks.map(([st, k, v, note]) => `<div class="row"><span class="dot ${st}"></span><div class="main"><div class="t">${k}</div>${note ? `<div class="sub" style="white-space:normal">${md2(note)}</div>` : ''}</div><span class="v" title="${esc(v)}">${esc(v)}</span></div>`).join('')}
+    </div>`;
+  return { body, bar: bar(`<button class="pri lg" data-w="next">Continuar</button>`, '', 'Nada é baixado antes do passo 3.') };
+}
+
+function wModel() {
+  const choice = currentChoice();
+  const r = S.recommendation;
+  if (!r || r.error) return { body: `<h1>Nenhum modelo cabe aqui</h1><div class="note bad">${esc(r?.error || 'sem recomendação')}</div>`, bar: bar(`<button class="pri lg" data-w="recheck">Verificar de novo</button>`, `<button class="ghost" data-w="back">Voltar</button>`) };
+  const isRec = choice.id === r.id && choice.quant === r.quant;
+  const recTags = tagHtml(['recommended', r.moe ? 'moe' : 'dense'].concat(r.looped ? ['looped'] : []));
+  const models = (MODELS?.models || []);
+  const list = models.length ? models.map(m => {
+    const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
+    const sel = choice.id === m.id;
+    const dis = q.grade === 'no';
+    return `<button class="opt ${sel ? 'sel' : ''}" data-pick="${esc(m.id)}" aria-disabled="${dis}" ${dis ? 'tabindex="-1"' : ''}>
+      ${face(m.id)}<span class="main"><span class="t">${esc(m.name)} <span class="faint" style="font-weight:400">· ${esc(q.quant)} · ${gbn(q.download_gb)}</span></span>
+      <span class="tags">${tagHtml(badgesFor(m, q), m.loop)}</span><span class="sub" style="white-space:normal">${esc(reasonFor(q))}${m.manual_note ? ' · ' + esc(m.manual_note) : ''}</span></span></button>`;
+  }).join('') : LOADING;
+  const chosen = models.find(m => m.id === choice.id);
+  const cq = chosen?.quants.find(x => x.quant === choice.quant);
+  const body = `
+    <div><h1>${isRec ? 'Este é o modelo para a sua máquina' : 'Modelo escolhido por você'}</h1>
+      <p class="lead" style="margin-top:6px">${isRec ? 'Escolhido pela escada de qualidade: o melhor que roda bem com esta GPU e esta RAM.' : 'Você trocou a recomendação. Dá para voltar a ela abaixo.'}</p></div>
+    <div class="card">
+      <div style="display:flex;gap:12px;align-items:center">${face(isRec ? r.id : choice.id, 'lg', true)}
+        <div style="min-width:0"><div style="font-weight:500;font-size:17px">${esc(choice.name)}</div>
+        <div class="tags" style="margin-top:4px">${isRec ? recTags : (chosen && cq ? tagHtml(badgesFor(chosen, cq), chosen.loop) : '')}</div></div></div>
+      <p class="why">${esc(isRec ? [r.fit_text, ptReason(r.reason)].filter(Boolean).join('. ') : (cq ? reasonFor(cq) : ''))}</p>
+      <div class="facts">
+        <div><small>Download</small><b>${gbn(choice.download_gb)}</b></div>
+        <div><small>Contexto</small><b>${kctx(choice.context)}</b></div>
+        <div><small>Onde roda</small><b>${esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div>
+        ${isRec ? `<div><small>Licença</small><b>${esc(r.license)}</b></div>` : ''}
+      </div>
+      ${cq && cq.grade === 'tight' ? `<div class="note warn" style="margin-top:10px">Encaixe justo: vai baixar e medir, mas não inicia sozinho no fim.</div>` : ''}
+      <details class="disc" ${isRec ? '' : 'open'}><summary>Escolher outro modelo</summary><div class="pick" style="margin-top:8px">${list}</div></details>
+    </div>`;
+  return { body, bar: bar(`<button class="pri lg" data-w="use">Usar ${esc(shortName(choice.name))}</button>`, `<button class="ghost" data-w="back">Voltar</button>`) };
+}
+const shortName = (n) => String(n).split(' / ').pop();
+
+function wInstall() {
+  const choice = currentChoice();
+  const job = wizardJob();
+  const inst = installedFor(choice);
+  if (job && !TERMINAL.includes(job.stage) && job.stage !== 'tuning') {
+    return { body: `<div><h1>Baixando ${esc(shortName(choice.name))}</h1></div>${jobDownloadHtml(job)}`,
+      bar: bar(`<button class="danger lg" data-w="cancel">Cancelar</button>`, '', 'Pode fechar esta página: o download continua.') };
+  }
+  let head = '', note = '', primary;
+  const dest = `${S.models_dir}/${choice.id}`;
+  if (job && job.stage === 'error') {
+    note = `<div class="note bad"><b>${esc(job.error)}</b><br>${md2(job.hint)}</div>`;
+    primary = `<button class="pri lg" data-w="install">Tentar de novo</button>`;
+  } else if (job && job.stage === 'cancelled') {
+    note = `<div class="note warn">Cancelado. ${gb(job.bytes_done)} de ${gb(job.bytes_total)} ficaram guardados; continua de onde parou.</div>`;
+    primary = `<button class="pri lg" data-w="install">Continuar download</button>`;
+  }
+  if (!S.llama.ok) {
+    note += `<div class="note bad"><b>Falta o llama.cpp.</b> ${md2(S.llama.hint)}</div>`;
+    primary = `<button class="pri lg" data-w="recheck">Verificar de novo</button>`;
+  }
+  const left = inst && inst.bytes_total ? Math.max(0, inst.bytes_total - inst.bytes_done) : null;
+  if (!primary) {
+    if (inst && inst.complete) primary = `<button class="pri lg" data-w="install">Verificar e medir</button>`;
+    else if (inst && inst.bytes_done) primary = `<button class="pri lg" data-w="install">Continuar download (${gb(left)})</button>`;
+    else primary = `<button class="pri lg" data-w="install">Baixar ${gbn(choice.download_gb)}</button>`;
+  }
+  head = `<div><h1>${inst && inst.complete ? 'Já está baixado' : `Baixar ${esc(shortName(choice.name))}`}</h1>
+    <p class="lead" style="margin-top:6px">${inst && inst.complete ? 'Os arquivos serão conferidos (tamanho e SHA-256) e reaproveitados, sem baixar de novo.'
+      : 'Um modelo, em um ou mais arquivos GGUF. Dá para cancelar a qualquer momento: o que já baixou fica guardado.'}</p></div>`;
+  const body = `${head}
+    <div class="card"><div class="facts" style="margin-top:0">
+      <div><small>Tamanho</small><b>${gbn(choice.download_gb)}</b></div>
+      <div><small>Já no disco</small><b>${inst ? gb(inst.bytes_done) : '0 GB'}</b></div>
+      <div><small>Disco livre</small><b>${nf0.format(S.hardware.disk_free_gib)} GB</b></div></div>
+      <div style="margin-top:10px"><small class="faint">Vai para</small><div class="path">${esc(dest)}</div></div>
+      <p class="why">Depois do download o flagtune mede os flags (alguns minutos) e ${choice.grade === 'ok' ? 'abre o modelo' : 'para, sem iniciar'}.</p></div>
+    ${note}`;
+  return { body, bar: bar(primary, `<button class="ghost" data-w="back">Voltar</button>`) };
+}
+
+function jobDownloadHtml(j) {
+  const verifying = j.stage === 'verifying', resolving = j.stage === 'resolving' || j.stage === 'queued';
+  const indet = resolving || verifying || !j.bytes_total;
+  const speed = j.stage === 'downloading' && j.bps > 0 ? `${nf1.format(j.bps / 1e6)} MB/s · faltam ${eta((j.bytes_total - j.bytes_done) / j.bps)}` : '';
+  return `<div class="card">
+    ${phaseHtml(j.message || 'Começando…')}
+    <div class="bignum" style="margin-top:10px">${indet ? '' : `${Math.floor(j.percent || 0)}<small>%</small>`}</div>
+    <div class="meter ${indet ? 'indet' : ''}" style="margin-top:8px"><i style="width:${j.percent || 0}%"></i></div>
+    <div class="stats">${j.bytes_total ? `<span>${gb(j.bytes_done)} de ${gb(j.bytes_total)}</span>` : ''}${speed ? `<span>${speed}</span>` : ''}${j.file_count ? `<span>arquivo ${j.file_index || 0} de ${j.file_count}</span>` : ''}</div>
+    ${j.dest ? `<div style="margin-top:10px"><small class="faint">Indo para</small><div class="path">${esc(j.dest)}</div></div>` : ''}
+    <details class="disc"><summary>Arquivos e log</summary>
+      ${(j.files || []).map(f => `<div class="row" style="padding:6px 0"><div class="main"><div class="t mono">${esc(f.path)}</div></div><span class="chip">${esc(f.state)} · ${gb(f.size)}</span></div>`).join('')}
+      <pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
+}
+
+const PHASES = [
+  ['placement', 'Posicionamento', 'Carrega o modelo com diferentes divisões entre GPU e RAM e vê qual cabe com folga. Só acontece quando o modelo não cabe inteiro na GPU.'],
+  ['screen', 'Triagem', 'Roda cada configuração rapidinho (128 tokens de prompt, 32 gerados) para ranquear.'],
+  ['confirm', 'Confirmação', 'Repete as duas melhores com carga normal (512/128, três vezes) para medir com margem de erro.'],
+  ['validate', 'Validação do contexto', 'Abre o vencedor no contexto completo para garantir que ele carrega de verdade.'],
+];
+function tunePhasesHtml(t, jobStage) {
+  const order = PHASES.map(p => p[0]);
+  const curIdx = t.phase === 'report' ? 99 : order.indexOf(t.phase);
+  return PHASES.map(([k, label, help]) => {
+    const seen = t.seen.includes(k), idx = order.indexOf(k);
+    let dot = '', right = '', sub = '';
+    if (k === t.phase && jobStage === 'tuning') { dot = 'working'; sub = help; }
+    else if (seen || idx < curIdx) dot = 'ok';
+    if (k === 'placement') {
+      const ok = t.probes.filter(p => p.ok).length;
+      if (t.probes.length) right = `${ok}/${t.probes.length} cabem`;
+      else if (curIdx > 0 && curIdx < 99 || t.phase === 'report') { right = 'não precisou'; dot = ''; }
+    }
+    if (k === 'screen' && seen) { const n = t.rows.filter(r => r.stage === 'screen').length; right = t.phase === 'screen' && t.total ? `${t.step}/${t.total}` : plural(n, 'config', 'configs'); }
+    if (k === 'confirm' && seen) right = `${t.rows.filter(r => r.stage === 'confirm' && r.ok).length}/2`;
+    if (k === 'validate') {
+      if (t.validated === true) { right = `${kctx(t.context)} ok`; dot = 'ok'; }
+      else if (t.validated === false) { right = 'não validado'; dot = 'warn'; }
+      else if (t.phase === 'report') { right = 'pulado'; }
+    }
+    return `<div class="row"><span class="dot ${dot}"></span><div class="main"><div class="t">${label}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><span class="r">${esc(right)}</span></div>`;
+  }).join('');
+}
+function jobTuneHtml(j) {
+  const t = j.tune || { phase: 'starting', seen: [], rows: [], probes: [], best: null };
+  const b = t.best;
+  const bestHtml = b ? `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>
+      <div style="min-width:0"><small class="faint">${b.final ? 'Vencedor' : 'Melhor até agora'}</small>
+      <div class="bignum">${tok(b.tg)} <small>tok/s gerando</small></div>
+      <div class="stats" style="margin-top:2px"><span>${nf0.format(b.pp)} tok/s lendo o prompt</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
+      <div class="flagchips">${flagChips(b.flag_map)}</div>`
+    : `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>${phaseHtml(t.phase === 'starting' ? 'Lendo o modelo e planejando…' : 'Primeira medida a caminho…')}</div>`;
+  const rows = (t.rows || []).filter(r => r.ok !== null);
+  return `<div class="card phases"><div class="card-h"><h2>Etapas</h2>${t.current && j.stage === 'tuning' ? `<span class="sub mono" title="${esc(t.current)}">testando ${esc(t.current)}</span>` : ''}</div>${tunePhasesHtml(t, j.stage)}</div>
+    <div class="card">${bestHtml}
+      <details class="disc"><summary>Medidas e log</summary>
+        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>etapa</th><th>flags</th><th>gera</th><th>prompt</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? 'triagem' : 'confirm.'}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : 'falhou'}</td><td>${r.ok ? nf0.format(r.pp) : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
+        <pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
+}
+let painter = null, paintedFor = null;
+function paintTune() {
+  const cv = $('#tunePaint');
+  const live = JOB && JOB.stage === 'tuning';
+  if (!cv) { painter?.stop(); painter = null; paintedFor = null; return; }
+  if (cv === paintedFor) { if (!live) { painter?.stop(); painter = null; } return; }
+  painter?.stop(); painter = null; paintedFor = cv;
+  if (REDUCED || !live) { const g = cv.getContext('2d'); cv.width = cv.height = 16; g.fillStyle = '#e8925a'; for (let i = 0; i < 256; i += 3) g.fillRect(i % 16, i >> 4, 1, 1); return; }
+  painter = pxPaint(cv, { color: faceOf(JOB.model?.id || '')[1], expected: 240, bar: $('#tuneBar'), started: JOB.created || Date.now() / 1000 });
+}
+
+function wTune() {
+  const job = wizardJob();
+  const choice = currentChoice();
+  if (!job) return { body: `<h1>Medindo os melhores flags</h1>${phaseHtml('Reconectando à instalação…')}`, bar: bar(`<button class="pri lg" data-w="toinstall">Ver instalação</button>`) };
+  let note = '', primary = `<button class="danger lg" data-w="cancel">Cancelar</button>`;
+  if (job.stage === 'error') {
+    note = `<div class="note bad"><b>${esc(job.error)}</b><br>${md2(job.hint)}</div>`;
+    primary = `<button class="pri lg" data-w="install">Tentar de novo</button>`;
+  } else if (job.stage === 'cancelled') {
+    note = `<div class="note warn">Medição cancelada. O download está guardado; medir de novo leva alguns minutos.</div>`;
+    primary = `<button class="pri lg" data-w="install">Medir de novo</button>`;
+  }
+  const body = `<div><h1>Medindo os melhores flags</h1>
+      <p class="lead" style="margin-top:6px">O flagtune testa configurações reais do llama.cpp na sua GPU e fica com a mais rápida que cabe. Leva alguns minutos; nada de chute.</p></div>
+    ${note}${jobTuneHtml(job)}`;
+  const secondary = TERMINAL.includes(job.stage) ? `<button class="ghost" data-w="tomodel">Escolher outro modelo</button>` : '';
+  return { body, bar: bar(primary, secondary, TERMINAL.includes(job.stage) ? '' : `${shortName(choice.name)} · contexto ${kctx(choice.context)}`) };
+}
+
+function readySummary(inst, run) {
+  const flags = profileFlags(inst?.flags);
+  return `<div class="card"><div style="display:flex;gap:12px;align-items:center">${face(inst?.catalog_id || run?.model_id, 'lg', run?.state === 'running')}
+      <div style="min-width:0"><div style="font-weight:500;font-size:17px">${esc(inst?.name || run?.name || '')}</div><div class="sub">${esc(inst?.quant || '')}</div></div></div>
+    <div class="facts">
+      <div><small>Gerando</small><b>${tok(inst?.decode_tok_s)} tok/s</b></div>
+      <div><small>Lendo o prompt</small><b>${inst?.prefill_tok_s ? nf0.format(inst.prefill_tok_s) : '–'} tok/s</b></div>
+      <div><small>Contexto</small><b>${kctx(inst?.context || run?.context)}</b></div>
+      <div><small>Contexto validado</small><b>${inst?.validated ? 'sim' : 'não'}</b></div></div>
+    <div class="flagchips">${flagChips(flags)}</div>
+    <details class="disc"><summary>Detalhes</summary>
+      ${run?.command?.length ? `<div style="margin-top:8px"><small class="faint">Comando em uso</small><div class="path">${esc(run.command.join(' '))}</div></div>` : ''}
+      ${inst?.profile_path ? `<div style="margin-top:8px"><small class="faint">Perfil</small><div class="path">${esc(inst.profile_path)}</div></div>` : ''}
+      <div style="margin-top:8px"><small class="faint">API compatível com OpenAI</small><div class="path">${esc(location.origin)}/v1</div></div>
+    </details></div>`;
+}
+function wReady() {
+  const choice = currentChoice();
+  const job = wizardJob();
+  const inst = installedFor(choice);
+  const run = S.running;
+  const isRun = run.state === 'running' && inst && run.model_id === inst.id;
+  if ((job && job.stage === 'starting') || (run.state === 'starting' && inst && run.model_id === inst.id)) {
+    return { body: `<div class="hello">${spriteSvg({ sprite: faceOf(choice.id)[0], color: faceOf(choice.id)[1] }, 'ps-live')}<h1>Acordando ${esc(shortName(choice.name))}</h1></div>${phaseHtml('Carregando na GPU com os flags medidos (a primeira carga leva até um minuto)…')}${inst ? readySummary(inst, run) : ''}`,
+      bar: bar(`<button class="pri lg" disabled>Carregando…</button>`) };
+  }
+  if (isRun) {
+    return { body: `<div><h1>Pronto. ${esc(shortName(choice.name))} está rodando.</h1><p class="lead" style="margin-top:6px">Estes são os números medidos nesta máquina.</p></div>${readySummary(inst, run)}`,
+      bar: bar(`<button class="pri lg" data-w="chat">Abrir conversa</button>`, `<button class="ghost" data-w="home">Ir para o início</button>`) };
+  }
+  if (inst && inst.complete) {
+    const warn = inst.grade === 'tight' ? `<div class="note warn">Encaixe justo: pode falhar se outro programa estiver usando a GPU.</div>` : inst.grade === 'no' ? `<div class="note bad">Este modelo não cabe pela conta de memória.</div>` : '';
+    const err = run.state === 'error' ? `<div class="note bad"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '';
+    return { body: `<div><h1>${inst.tuned ? 'Medido e pronto para iniciar' : 'Baixado'}</h1></div>${err}${warn}${readySummary(inst, run)}`,
+      bar: bar(`<button class="pri lg" data-w="start">Iniciar ${esc(shortName(inst.name))}</button>`, `<button class="ghost" data-w="home">Ir para o início</button>`) };
+  }
+  return { body: `<h1>Quase lá</h1><p class="lead">O modelo ainda não terminou de instalar.</p>`, bar: bar(`<button class="pri lg" data-w="toinstall">Voltar para o download</button>`) };
+}
+
+async function wizAction(a, el) {
+  const choice = currentChoice();
+  if (a === 'next') { buzz(); goStep('model'); }
+  else if (a === 'back') goStep(STEPS[Math.max(0, stepIdx(W.step) - 1)][0]);
+  else if (a === 'recheck') { await refresh(true); toast(S?.llama?.ok ? 'llama.cpp encontrado' : 'Ainda não encontrei o llama.cpp'); }
+  else if (a === 'use') { W.choice = choice; saveW(); goStep('install'); }
+  else if (a === 'tomodel') goStep('model');
+  else if (a === 'toinstall') goStep('install');
+  else if (a === 'install') {
+    el.disabled = true;
+    const id = await startInstall(choice);
+    if (id) { W.jobId = id; saveW(); }
+    el.disabled = false; render();
+  }
+  else if (a === 'cancel') { el.disabled = true; await cancelJob(); }
+  else if (a === 'start') { const inst = installedFor(choice); if (inst) guardedStart(inst); }
+  else if (a === 'chat') finishWizard('#/chat');
+  else if (a === 'home') finishWizard('#/');
+}
+$('#v-onboard').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-w]');
+  if (b && !b.disabled) { wizAction(b.dataset.w, b); return; }
+  const p = e.target.closest('[data-pick]');
+  if (p) {
+    if (p.getAttribute('aria-disabled') === 'true') { toast('Esse não cabe nesta máquina; escolha outro'); return; }
+    const m = MODELS.models.find(x => x.id === p.dataset.pick);
+    const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
+    W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb };
+    saveW(); render();
+  }
+});
+$('#wizSkip').onclick = () => { W = W || {}; W.skipped = true; W.review = false; saveW(); location.hash = '#/'; toast('Tour pulado. O botão de instalar fica aqui no início'); };
+$('#reviewSide').onclick = $('#reviewHome').onclick = () => openWizard(true);
+
+/* ---------- home ---------- */
+function renderHome() {
+  if (!S) { patch('#homeModel', LOADING); return; }
+  const r = S.recommendation, run = S.running, h = S.hardware;
+  const active = JOB && !TERMINAL.includes(JOB.stage) ? JOB : null;
+  // hero status
+  let st;
+  if (run.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(run.name))} rodando · contexto ${kctx(run.context)}</span>`;
+  else if (run.state === 'starting') st = `<span class="dot working"></span><span>Acordando ${esc(shortName(run.name))}…</span>`;
+  else if (active) st = `<span class="dot working"></span><span>${active.stage === 'tuning' ? 'Medindo flags' : 'Baixando'} ${esc(shortName(active.model?.name || ''))}${active.stage !== 'tuning' && active.percent ? ' · ' + Math.floor(active.percent) + '%' : ''}</span>`;
+  else if (run.state === 'error') st = `<span class="dot bad"></span><span>O modelo não abriu</span>`;
+  else st = `<span class="dot"></span><span>Nenhum modelo rodando</span>`;
+  patch('#heroOver', st);
+  drawScene();
+  // active job
+  patch('#homeJob', active ? `<a class="card row press" href="#/job/${esc(active.id)}" style="border-top:1px solid var(--line);padding:14px 20px">
+      <span class="dot working"></span><div class="main"><div class="t">${active.stage === 'tuning' ? 'Medindo os flags de' : 'Instalando'} ${esc(active.model?.name || '')}</div>
+      <div class="meter" style="margin-top:8px"><i style="width:${active.stage === 'tuning' ? 100 : active.percent || 0}%"></i></div></div><span class="chip acc">ver</span></a>` : '');
+  // the model card: one primary action
+  let body;
+  if (r.error) body = `<div class="note bad">Não achei um modelo que caiba aqui: ${esc(r.error)}</div>`;
+  else {
+    const inst = r.installed;
+    const isRun = run.state === 'running' && inst && run.model_id === inst.id;
+    let label = 'Instalar e conversar', a = 'install';
+    if (isRun) { label = 'Conversar'; a = 'chat'; }
+    else if (run.state === 'running') { label = `Conversar com ${shortName(run.name)}`; a = 'chat'; }
+    else if (inst && inst.complete && inst.tuned) { label = 'Iniciar e conversar'; a = 'start'; }
+    else if (inst && !inst.complete) { label = 'Continuar instalação'; a = 'install'; }
+    if (active) { label = 'Ver instalação'; a = 'job'; }
+    body = `<div class="card-h"><h2>${isRun ? 'Rodando agora' : 'Recomendado para esta máquina'}</h2><a href="#/models" class="sub" style="color:var(--acc)">Escolher outro</a></div>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:4px">${face(r.id, 'lg', isRun)}<div style="min-width:0">
+        <div style="font-weight:500;font-size:17px">${esc(r.name)}</div><div class="tags" style="margin-top:4px">${tagHtml(['recommended', r.moe ? 'moe' : 'dense'].concat(r.looped ? ['looped'] : []))}</div></div></div>
+      <p class="why">${esc(r.fit_text)} · ${gbn(r.download_gb)} · contexto ${kctx(r.context)}${inst?.decode_tok_s ? ` · ${tok(inst.decode_tok_s)} tok/s medidos` : ''}</p>
+      <div class="actions"><button class="pri lg" data-h="${a}">${esc(label)}</button></div>`;
+  }
+  patch('#homeModel', body);
+  patch('#tiles', `
+    <div class="tile"><small>GPU</small><b title="${esc(h.gpu_name)}">${esc(h.has_gpu ? (h.gpu_name || h.gpu_vendor).replace(/^NVIDIA (GeForce )?/, '') : 'nenhuma')}</b></div>
+    <div class="tile"><small>VRAM</small><b>${h.vram_total_mib ? nf1.format(h.vram_free_mib / 1024) + `<small> / ${nf0.format(h.vram_total_mib / 1024)} GB livres</small>` : '–'}</b></div>
+    <div class="tile"><small>RAM</small><b>${nf0.format(h.ram_total_mib / 1024)}<small> GB</small></b></div>
+    <div class="tile"><small>Disco</small><b>${nf0.format(h.disk_free_gib)}<small> GB livres</small></b></div>`);
+  const list = S.installed || [];
+  patch('#homeInstalled', `<div class="card-h"><h2>Instalados</h2></div>` + (list.length ? list.map(m => {
+    const mine = run.model_id === m.id ? run.state : null;
+    let dot = '', chip = '';
+    if (mine === 'running') { dot = 'ok'; chip = '<span class="chip ok">rodando</span>'; }
+    else if (mine === 'starting') { dot = 'working'; chip = '<span class="chip">acordando</span>'; }
+    else if (mine === 'error') { dot = 'bad'; chip = '<span class="chip bad">erro</span>'; }
+    else if (!m.complete) { dot = 'warn'; chip = `<span class="chip warn">${m.bytes_total ? Math.floor(m.bytes_done * 100 / m.bytes_total) + '%' : 'incompleto'}</span>`; }
+    else if (!m.tuned) chip = '<span class="chip warn">sem medição</span>';
+    else if (m.grade === 'tight') chip = '<span class="chip warn">encaixe justo</span>';
+    let btn;
+    if (mine === 'running') btn = `<button data-i="chat">Conversar</button><button class="ghost" data-i="stop">Parar</button>`;
+    else if (mine === 'starting') btn = `<button class="ghost" data-i="stop">Parar</button>`;
+    else if (!m.complete) btn = `<button data-i="resume" data-id="${esc(m.id)}">Continuar</button>`;
+    else btn = `<button data-i="start" data-id="${esc(m.id)}">Iniciar</button>`;
+    return `<div class="row">${face(m.catalog_id, '', mine === 'running')}<span class="dot ${dot}"></span><div class="main"><div class="t">${esc(m.name)}</div>
+      <div class="sub">${esc(m.quant)} · contexto ${kctx(m.context)}${m.decode_tok_s ? ` · ${tok(m.decode_tok_s)} tok/s` : ''} · ${gb(m.bytes_total || 0)}</div></div>${chip}${btn}</div>`;
+  }).join('') + (run.state === 'error' && run.error ? `<div class="note bad" style="margin-top:8px"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '')
+    : emptyArt('Nada instalado ainda. O botão acima baixa o recomendado.', 'sprout')));
+  $('#modelsDir').textContent = S.models_dir;
+  $('#apiUrl').textContent = location.origin + '/v1';
+}
+$('#v-home').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-h],[data-i]');
+  if (!b) return;
+  const r = S.recommendation;
+  const a = b.dataset.h || b.dataset.i;
+  if (a === 'chat') location.hash = '#/chat';
+  else if (a === 'job') location.hash = '#/job/' + JOB_ID;
+  else if (a === 'stop') stopModel();
+  else if (a === 'start') {
+    const m = b.dataset.id ? S.installed.find(x => x.id === b.dataset.id) : r.installed;
+    if (m) guardedStart(m);
+  } else if (a === 'install' || a === 'resume') {
+    const m = b.dataset.id ? S.installed.find(x => x.id === b.dataset.id) : null;
+    const choice = m ? { id: m.catalog_id, quant: m.quant, context: m.context, name: m.name, grade: m.grade || 'ok' }
+      : { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb };
+    const left = m && m.bytes_total ? gb(m.bytes_total - m.bytes_done) : gbn(choice.download_gb);
+    if (!confirm(`Baixar ${left} para ${S.models_dir}? Dá para cancelar; o que já baixou fica guardado.`)) return;
+    const id = await startInstall(choice);
+    if (id) location.hash = '#/job/' + id;
+  }
+});
+$('#dryRun').onclick = async () => {
+  const r = S?.recommendation; if (!r) return;
+  const id = await startInstall({ id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok' }, { dry_run: true, start: false });
+  if (id) location.hash = '#/job/' + id;
 };
-$('#refreshHw').onclick = () => refresh(true);
+$('#refreshHw').onclick = async () => { await refresh(true); toast('Hardware lido de novo'); };
 $('#adv').addEventListener('toggle', async () => {
   if (!$('#adv').open || $('#tiers').dataset.loaded) return;
-  try { const d = await api('/api/tiers'); $('#tiers').textContent = d.text; $('#tiers').dataset.loaded = 1; }
-  catch (e) { $('#tiers').textContent = 'erro: ' + e.message; }
+  try { const d = await api('/api/tiers'); $('#tiers').textContent = d.text; $('#tiers').dataset.loaded = 1; } catch (e) { $('#tiers').textContent = e.message; }
 });
 
-/* ---------------- browse models ---------------- */
-const BADGES = {
-  recommended: ['★', 'Recomendado', 'good', 'A escolha da escada de qualidade para esta máquina.'],
-  tight: ['⚠', 'Encaixe justo', 'warn', 'Carrega pela conta, mas com pouca folga: menos de 1 GB de VRAM livre, ou especialistas usando mais de 60% da RAM, ou CPU usando mais de 80% da RAM.'],
-  nofit: ['⛔', 'Não cabe', 'bad', 'Pela conta de memória (pesos + cache + margem), não carrega nesta máquina.'],
-  moe: ['◇', 'MoE', '', 'Mistura de especialistas: só uma parte dos pesos trabalha em cada token; os especialistas podem ficar na RAM.'],
-  dense: ['■', 'Denso', '', 'Todos os pesos trabalham em cada token; precisa caber inteiro na GPU para ser rápido.'],
-  looped: ['↻', 'Loop', 'loop', 'Arquitetura em loop: roda o mesmo bloco de pesos mais de uma vez por token.'],
-};
-function badgeHtml(keys, extra) {
-  return keys.map(k => {
-    const [icon, label, cls, title] = BADGES[k];
-    const t = k === 'looped' && extra?.loop?.blocks ? `${title} (${extra.loop.blocks} blocos, ${extra.loop.passes} passadas)` : title;
-    return `<span class="badge ${cls}" title="${esc(t)}"><i>${icon}</i>${label}</span>`;
-  }).join('');
+/* the hero scene: banded sky, a ridge, a lantern lit while a model runs; brighter while a job works */
+function drawScene() {
+  const cv = $('#scene'); if (!cv || !cv.clientWidth) return;
+  const run = S?.running?.state === 'running', busy = !!(JOB && !TERMINAL.includes(JOB.stage)) || S?.running?.state === 'starting';
+  const key = `${cv.clientWidth}x${cv.clientHeight}:${run}:${busy}`;
+  if (cv._key === key) return; cv._key = key;
+  const { g, W: Wd, H } = pxCanvas(cv), r = rng(11), hz = Math.round(H * .74);
+  const sky = busy ? ['#0a1222', '#0f1b31', '#15263f', '#1d3350'] : ['#060912', '#0a101d', '#0f192b', '#15243b'];
+  for (let y = 0; y < hz; y++) { g.fillStyle = sky[Math.floor(y / hz * sky.length)]; g.fillRect(0, y, Wd, 1); }
+  for (let i = 0; i < Wd * hz / 120; i++) { g.fillStyle = r() < .2 ? '#e8ecf4' : '#5f6a80'; g.fillRect(Math.floor(r() * Wd), Math.floor(r() * hz * .7), 1, 1); }
+  if (busy) for (let x = 0; x < Wd; x++) { const y = Math.round(hz * .25 + 3 * Math.sin(x / 7)); g.fillStyle = '#2f6f5e'; g.fillRect(x, y, 1, 1 + (x % 3 === 0)); }
+  for (let x = 0; x < Wd; x++) { const top = hz - Math.round(3 + 5 * Math.abs(Math.sin(x / 8 + 1)) + (x % 5 === 0)); g.fillStyle = '#1f2a3c'; g.fillRect(x, top, 1, hz - top); }
+  g.fillStyle = '#0e1828'; g.fillRect(0, hz, Wd, H - hz);
+  const tx = Math.round(Wd * .78);
+  [[0, 1], [-1, 3], [-2, 5]].forEach(([dx, w], k) => { g.fillStyle = '#e39a52'; g.fillRect(tx + dx, hz - 3 + k, w, 1); });
+  g.fillStyle = run ? '#ffd9a0' : '#3a2a20'; g.fillRect(tx, hz - 1, 1, 1);
+  if (run) for (let k = 0; k < 3; k++) { g.globalAlpha = .6 - k * .18; g.fillStyle = '#e39a52'; g.fillRect(tx, hz + 2 + k * 2, 1, 1); }
+  g.globalAlpha = 1;
 }
-let MODELS = null;
-const pickQuant = {};  // model id -> chosen quant
-const autoStart = {};  // model id -> "start when done" for tight fits
-let cardsKey = '';
-async function loadModels() {
-  try { MODELS = await api('/api/models'); } catch (e) { $('#cards').innerHTML = `<div class="note err">${esc(e.message)}</div>`; return; }
-  $('#legend').innerHTML = Object.keys(BADGES).map(k => `<span>${badgeHtml([k])} ${esc(BADGES[k][3].split(':')[0].split('.')[0])}</span>`).join('');
-  const man = MODELS.manual;
-  $('#manualNote').innerHTML = man ? `<div class="note ok">Ordem manual para ${man.vram_gb} GB de VRAM + ${man.ram_gb} GB de RAM: os cartões numerados vêm primeiro.</div>` : '';
-  renderCards();
-}
-function cardState(m) {
-  const q = m.quants.find(x => x.quant === (pickQuant[m.id] || m.quant)) || m.quants[0];
-  const badges = [];
-  if (m.recommended && q.quant === m.quant) badges.push('recommended');
-  if (q.grade === 'tight') badges.push('tight');
-  if (q.grade === 'no') badges.push('nofit');
-  badges.push(m.moe ? 'moe' : 'dense');
-  if (m.looped) badges.push('looped');
-  return { q, badges };
-}
-function renderCards() {
-  if (!MODELS) return;
-  const running = S?.running || {};
-  cardsKey = S ? JSON.stringify([(S.installed || []).map(m => [m.id, m.quant, m.complete]), S.running.state, S.running.model_id]) : '';
-  $('#cards').innerHTML = MODELS.models.map(m => {
-    const { q, badges } = cardState(m);
-    const inst = (S?.installed || []).find(x => x.catalog_id === m.id) || m.installed;
-    const isRun = running.state === 'running' && running.model_id === inst?.id;
-    const rank = m.recommended ? 'Recomendado para esta máquina'
-      : m.manual_rank ? (m.manual_noted ? 'Alternativa anotada' : `Escolha manual #${m.manual_rank}`) : '';
-    const opts = m.quants.map(x => `<option value="${esc(x.quant)}" ${x.quant === q.quant ? 'selected' : ''}>${esc(x.quant)} · ${x.download_gb.toFixed(1)} GB · ${x.grade === 'no' ? 'não cabe' : x.grade === 'tight' ? 'justo' : x.fit_label}</option>`).join('');
-    let warn = '';
-    if (q.grade === 'no') warn = `<div class="note err" style="margin:0">Não cabe: ${esc(q.reason)}. Fica bloqueado; não vai iniciar sozinho.</div>`;
-    else if (q.grade === 'tight') warn = `<div class="note warn" style="margin:0">Encaixe justo: carrega com pouca folga (${q.status === 'partial' ? q.host_gib + ' GB de especialistas na RAM' : q.headroom_gib + ' GB livres na GPU'}). Não inicia sozinho.</div>`;
-    let act;
-    if (isRun) act = `<button class="primary" data-mchat>Conversar</button>`;
-    else if (inst && inst.complete && inst.quant === q.quant) act = `<button class="primary" data-mstart="${esc(inst.id)}" data-grade="${q.grade}">Iniciar</button>`;
-    else if (q.grade === 'no') act = `<button disabled>⛔ Não cabe</button><button class="link" data-mforce="${esc(m.id)}">baixar mesmo assim (sem iniciar)</button>`;
-    else if (q.grade === 'tight') act = `<label class="chk"><input type="checkbox" data-mautostart="${esc(m.id)}" ${autoStart[m.id] ? 'checked' : ''}> iniciar ao terminar</label><button class="primary" data-minstall="${esc(m.id)}">Instalar</button>`;
-    else act = `<button class="primary" data-minstall="${esc(m.id)}">${inst && !inst.complete ? 'Retomar' : 'Instalar e conversar'}</button>`;
-    return `<div class="mcard ${m.recommended ? 'rec' : ''} ${q.grade === 'no' ? 'nofit' : ''}">
-      ${rank ? `<div class="rank">${rank}</div>` : ''}
-      <h3>${esc(m.name)}</h3>
-      <div class="badges">${badgeHtml(badges, m)}</div>
-      ${m.manual_note ? `<div class="mnote">${esc(m.manual_note)}</div>` : ''}
-      <div class="facts">
-        <div><small>Download</small><b>${q.download_gb.toFixed(1)} GB</b></div>
-        <div><small>Contexto</small><b>${kctx(q.context)}</b> <small>de ${kctx(m.native_ctx)}</small></div>
-        <div><small>Onde roda</small><b>${q.grade === 'no' ? '—' : esc(q.fit_label)}</b></div>
-        <div><small>Tamanho</small><b>${m.moe ? `${m.params_total_b}B / ${m.params_active_b}B` : m.params_total_b + 'B'}</b></div>
-      </div>
-      <select data-mquant="${esc(m.id)}" aria-label="quantização">${opts}</select>
-      ${warn}
-      <div class="mnote">${esc(m.license)} · nível ${esc(m.tier)}${m.evidence ? ' · ' + esc(m.evidence) : ''}</div>
-      <div class="actions">${act}</div>
-    </div>`;
-  }).join('');
-  const byId = (id) => MODELS.models.find(x => x.id === id);
-  $('#cards').querySelectorAll('[data-mquant]').forEach(sel => sel.onchange = () => { pickQuant[sel.dataset.mquant] = sel.value; renderCards(); });
-  $('#cards').querySelectorAll('[data-mautostart]').forEach(c => c.onchange = () => { autoStart[c.dataset.mautostart] = c.checked; });
-  $('#cards').querySelectorAll('[data-mchat]').forEach(b => b.onclick = () => { location.hash = '#/chat'; });
-  $('#cards').querySelectorAll('[data-mstart]').forEach(b => b.onclick = () => {
-    const inst = (S?.installed || []).find(x => x.id === b.dataset.mstart);
-    guardedStart(b.dataset.mstart, b.dataset.grade, inst?.name || b.dataset.mstart);
-  });
-  $('#cards').querySelectorAll('[data-minstall]').forEach(b => b.onclick = () => {
-    const m = byId(b.dataset.minstall); const { q } = cardState(m);
-    const auto = $('#cards').querySelector(`[data-mautostart="${CSS.escape(m.id)}"]`);
-    const start = q.grade === 'ok' ? true : !!auto?.checked;
-    if (q.grade === 'tight' && !confirm(`${m.name} ${q.quant} cabe com pouca folga nesta máquina. Instalar mesmo assim?` + (start ? '' : ' (não vai iniciar sozinho)'))) return;
-    const inst = (S?.installed || []).find(x => x.catalog_id === m.id && x.quant === q.quant);
-    beginInstall({ model: m.id, quant: q.quant, context: q.context, start }, { download_gb: q.download_gb }, inst);
-  });
-  $('#cards').querySelectorAll('[data-mforce]').forEach(b => b.onclick = () => {
-    const m = byId(b.dataset.mforce); const { q } = cardState(m);
-    if (!confirm(`${m.name} ${q.quant} NÃO cabe nesta máquina (${q.reason}).\n\nBaixar ${q.download_gb.toFixed(1)} GB mesmo assim? Ele não será iniciado automaticamente.`)) return;
-    beginInstall({ model: m.id, quant: q.quant, context: q.context, start: false, force: true, no_tune: true }, { download_gb: q.download_gb });
-  });
-}
+new ResizeObserver(() => { const cv = $('#scene'); if (cv) { cv._key = null; drawScene(); } }).observe($('#scene'));
 
-/* ---------------- install job view ---------------- */
-const STAGES = [
-  ['resolving', 'Escolher'], ['downloading', 'Baixar'], ['tuning', 'Ajustar'], ['starting', 'Iniciar'], ['done', 'Pronto'],
-];
-function stageName(s) {
-  return ({ queued: 'na fila', resolving: 'resolvendo', downloading: 'baixando', verifying: 'verificando',
-            tuning: 'ajustando', starting: 'iniciando', done: 'pronto', error: 'erro', cancelled: 'cancelado' })[s] || s;
-}
-
-function openJob(id) {
-  if (jobId === id && jobSource) return;
-  if (jobSource) jobSource.close();
-  jobId = id; jobSnap = null;
-  $('#jobLog').textContent = '';
-  $('#jobMsg').textContent = 'conectando…';
-  speedRef = null;
-  jobSource = new EventSource('/api/jobs/' + encodeURIComponent(id) + '/events');
-  jobSource.addEventListener('progress', (ev) => { renderJob(JSON.parse(ev.data)); });
-  jobSource.addEventListener('end', () => { jobSource.close(); jobSource = null; refresh(); });
-  jobSource.onerror = () => {
-    if (jobSnap && ['done', 'error', 'cancelled'].includes(jobSnap.stage)) { jobSource?.close(); jobSource = null; return; }
-    api('/api/jobs/' + id).then(renderJob).catch(() => { $('#jobMsg').textContent = 'Job não encontrado (o flagtune foi reiniciado?).'; });
-  };
-}
-
-let speedRef = null;
-function renderJob(j) {
-  jobSnap = j;
-  const m = j.model;
-  $('#jobTitle').textContent = (j.dry_run ? 'Simulação · ' : 'Instalação · ') + (m ? `${m.name} · ${m.quant}` : '');
-  const order = STAGES.map(s => s[0]);
-  let cur = j.stage === 'verifying' ? 'downloading' : j.stage;
-  const failed = ['error', 'cancelled'].includes(j.stage);
-  const curIdx = order.indexOf(cur);
-  $('#steps').innerHTML = STAGES.filter(([k]) => !(j.dry_run && ['downloading','tuning','starting'].includes(k)) && !(k === 'starting' && !j.start)).map(([k, label]) => {
-    const i = order.indexOf(k);
-    let cls = '';
-    if (failed) cls = '';
-    else if (k === cur) cls = j.stage === 'done' ? 'done' : 'on';
-    else if (curIdx > i) cls = 'done';
-    return `<span class="step ${cls}">${label}</span>`;
-  }).join('') + (failed ? `<span class="step bad">${j.stage === 'error' ? 'Erro' : 'Cancelado'}</span>` : '');
-
-  $('#jobMsg').textContent = j.stage === 'error' ? 'Algo deu errado.' : (j.message || stageName(j.stage));
-  const bar = $('#bar');
-  const indet = ['resolving', 'queued', 'tuning', 'starting', 'verifying'].includes(j.stage) || (!j.bytes_total && !failed && j.stage !== 'done');
-  bar.classList.toggle('indet', indet);
-  bar.firstElementChild.style.width = (j.stage === 'done' ? 100 : (j.percent || 0)) + '%';
-  $('#jobBytes').innerHTML = j.bytes_total ? `<b>${Math.floor(j.percent || 0)}%</b> · ${gb(j.bytes_done)} de ${gb(j.bytes_total)}` +
-    (j.file_count ? ` · arquivo ${j.file_index || 0}/${j.file_count}` : '') : '&nbsp;';
-  if (j.stage === 'downloading' && j.bps > 0) {
-    const eta = (j.bytes_total - j.bytes_done) / j.bps;
-    $('#jobSpeed').textContent = `${(j.bps / 1e6).toFixed(1)} MB/s · faltam ${fmtEta(eta)}`;
-  } else $('#jobSpeed').textContent = '';
-
-  $('#jobFiles').innerHTML = (j.files || []).map(f =>
-    `<div><span>${esc(f.path)}</span><span>${esc(f.state)} · ${gb(f.size)}</span></div>`).join('');
-
+/* ---------- job page ---------- */
+function renderJobPage() {
+  const j = JOB;
+  if (!j) { patch('#jobPage', `<h1 style="font-size:22px">Instalação</h1>${phaseHtml('Conectando…')}`); return; }
+  const name = j.model ? `${j.model.name} · ${j.model.quant}` : '';
+  let main;
+  if (j.stage === 'tuning' || (j.tune && TERMINAL.includes(j.stage) && !j.dry_run && j.tune.seen.length)) main = jobTuneHtml(j);
+  else if (!TERMINAL.includes(j.stage)) main = jobDownloadHtml(j);
+  else main = `<div class="card">${j.dry_run ? '<div class="sub">Simulação</div>' : ''}${(j.files || []).map(f => `<div class="row" style="padding:6px 0"><div class="main"><div class="t mono">${esc(f.path)}</div></div><span class="chip">${esc(f.state)} · ${gb(f.size)}</span></div>`).join('')}
+      ${j.tune_command?.length ? `<details class="disc"><summary>Comando de medição</summary><div class="path" style="margin-top:8px">${esc(j.tune_command.join(' '))}</div></details>` : ''}
+      <details class="disc"><summary>Log</summary><pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
   let note = '';
-  if (j.stage === 'error') note = `<div class="note err"><b>${esc(j.error)}</b><br>${esc(j.hint).replace(/`([^`]+)`/g, '<code>$1</code>')}</div>`;
+  if (j.stage === 'error') note = `<div class="note bad"><b>${esc(j.error)}</b><br>${md2(j.hint)}</div>`;
   else if (j.stage === 'cancelled') note = `<div class="note warn">${esc(j.message)}</div>`;
-  else if (j.stage === 'done') note = `<div class="note ok">${esc(j.message)}${j.dry_run && j.tune_command?.length ? `<pre class="box">${esc(j.tune_command.join(' '))}</pre>` : ''}</div>`;
-  $('#jobNote').innerHTML = note;
-
-  const log = $('#jobLog');
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-  log.textContent = (j.log_tail || []).join('\n');
-  if (atBottom) log.scrollTop = log.scrollHeight;
-
-  const terminal = ['done', 'error', 'cancelled'].includes(j.stage);
-  $('#jobCancel').hidden = terminal;
-  $('#jobRetry').hidden = !(j.stage === 'error' || j.stage === 'cancelled');
-  $('#jobRetry').textContent = j.stage === 'cancelled' ? 'Retomar' : 'Tentar de novo';
-  const ready = j.stage === 'done' && j.start && !j.dry_run;
-  $('#jobChat').hidden = !ready;
-  if (ready && !j._seen) { j._seen = true; setTimeout(() => { if (location.hash.startsWith('#/job/' + j.id)) location.hash = '#/chat'; }, 900); }
+  else if (j.stage === 'done') note = `<div class="note ok">${esc(j.message)}</div>`;
+  let btns;
+  if (!TERMINAL.includes(j.stage)) btns = `<button class="danger lg" data-j="cancel">Cancelar</button>`;
+  else if (j.stage === 'done' && j.start && !j.dry_run) btns = `<button class="pri lg" data-j="chat">Conversar</button>`;
+  else if (j.stage === 'done') btns = `<button class="pri lg" data-j="home">Voltar ao início</button>`;
+  else btns = `<button class="pri lg" data-j="retry">${j.stage === 'cancelled' ? 'Continuar' : 'Tentar de novo'}</button><button class="ghost" data-j="home">Voltar ao início</button>`;
+  patch('#jobPage', `<div><h1 style="font-size:22px">${j.dry_run ? 'Simulação' : j.stage === 'tuning' ? 'Medindo os flags' : 'Instalação'}</h1><div class="sub">${esc(name)}</div></div>${note}${main}<div class="actions" style="margin-top:0">${btns}</div>`);
+  paintTune();
 }
-function fmtEta(s) {
-  if (!isFinite(s) || s < 0) return '…';
-  if (s < 90) return Math.round(s) + ' s';
-  if (s < 5400) return Math.round(s / 60) + ' min';
-  return (s / 3600).toFixed(1) + ' h';
+$('#v-job').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-j]'); if (!b) return;
+  const a = b.dataset.j;
+  if (a === 'cancel') { b.disabled = true; await cancelJob(); }
+  else if (a === 'chat') location.hash = '#/chat';
+  else if (a === 'home') location.hash = '#/';
+  else if (a === 'retry') {
+    const m = JOB.model;
+    const id = await startInstall({ id: m.id, quant: m.quant, context: m.context, name: m.name, grade: JOB.start ? 'ok' : 'tight' }, { start: JOB.start, dry_run: JOB.dry_run });
+    if (id) location.hash = '#/job/' + id;
+  }
+});
+
+/* ---------- model browser ---------- */
+const pickQuant = {}, autoStart = {};
+function renderModels() {
+  if (!MODELS) { patch('#cards', LOADING); return; }
+  if (MODELS.error) { patch('#cards', `<div class="note bad">${esc(MODELS.error)}</div>`); return; }
+  patch('#legend', Object.keys(TAGS).map(k => tagHtml([k])).join(''));
+  const run = S?.running || {};
+  const html = MODELS.models.map(m => {
+    const q = m.quants.find(x => x.quant === (pickQuant[m.id] || m.quant)) || m.quants[0];
+    const inst = (S?.installed || []).find(x => x.catalog_id === m.id);
+    const isRun = run.state === 'running' && inst && run.model_id === inst.id;
+    const rank = m.recommended ? 'Recomendado para esta máquina' : m.manual_rank ? (m.manual_noted ? 'Anotado' : `Escolha manual ${m.manual_rank}`) : '';
+    const opts = m.quants.map(x => `<option value="${esc(x.quant)}" ${x.quant === q.quant ? 'selected' : ''}>${esc(x.quant)} · ${gbn(x.download_gb)} · ${x.grade === 'no' ? 'não cabe' : x.grade === 'tight' ? 'justo' : x.fit_label}</option>`).join('');
+    let act;
+    if (isRun) act = `<button class="pri" data-m="chat">Conversar</button>`;
+    else if (inst && inst.complete && inst.quant === q.quant) act = `<button class="pri" data-m="start" data-id="${esc(inst.id)}">Iniciar</button>`;
+    else if (q.grade === 'no') act = `<button disabled>Não cabe</button><button class="ghost" data-m="force" data-id="${esc(m.id)}">baixar mesmo assim</button>`;
+    else if (q.grade === 'tight') act = `<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-auto="${esc(m.id)}" ${autoStart[m.id] ? 'checked' : ''}> iniciar ao terminar</label><button class="pri" data-m="install" data-id="${esc(m.id)}">Instalar</button>`;
+    else act = `<button class="pri" data-m="install" data-id="${esc(m.id)}">${inst && !inst.complete ? 'Continuar' : 'Instalar e conversar'}</button>`;
+    return `<div class="card mcard ${m.recommended ? 'recd' : ''} ${q.grade === 'no' ? 'nofit' : ''}">
+      <div class="head">${face(m.id, '', isRun)}<div class="main">${rank ? `<div class="rank">${rank}</div>` : ''}<h3>${esc(m.name)}</h3></div></div>
+      <div class="tags">${tagHtml(badgesFor(m, q), m.loop)}</div>
+      <div class="why" style="margin:0">${esc(reasonFor(q))}${m.manual_note ? ' · ' + esc(m.manual_note) : ''}</div>
+      <div class="facts"><div><small>Download</small><b>${gbn(q.download_gb)}</b></div><div><small>Contexto</small><b>${kctx(q.context)}</b> <small style="display:inline">de ${kctx(m.native_ctx)}</small></div>
+        <div><small>Onde roda</small><b>${q.grade === 'no' ? '–' : esc(q.fit_label)}</b></div><div><small>Tamanho</small><b>${m.moe ? `${m.params_total_b}B / ${m.params_active_b}B` : m.params_total_b + 'B'}</b></div></div>
+      <select data-q="${esc(m.id)}" aria-label="quantização">${opts}</select>
+      <div class="sub" style="white-space:normal">${esc(m.license)} · nível ${esc(m.tier)}</div>
+      <div class="actions">${act}</div></div>`;
+  }).join('');
+  if ($('#cards')._html !== html) { patch('#cards', html); stagger('#cards'); }
 }
-$('#jobCancel').onclick = async () => {
-  if (!jobId) return;
-  $('#jobCancel').disabled = true;
-  try { await api('/api/jobs/' + jobId + '/cancel', {}); } catch (e) { alert(e.message); }
-  $('#jobCancel').disabled = false;
-};
-$('#jobRetry').onclick = async () => {
-  const m = jobSnap?.model;
-  const opts = { model: m?.id, quant: m?.quant, context: m?.context, start: jobSnap?.start, dry_run: jobSnap?.dry_run };
-  try { const d = await api('/api/install', opts); location.hash = '#/job/' + d.job_id; }
-  catch (e) { if (e.status === 409 && e.data?.job_id) location.hash = '#/job/' + e.data.job_id; else alert(e.message); }
-};
-$('#jobChat').onclick = () => { location.hash = '#/chat'; };
-$('#jobBack').onclick = () => { location.hash = '#/'; refresh(); };
+$('#v-models').addEventListener('change', (e) => {
+  const s = e.target.closest('[data-q]'); if (s) { pickQuant[s.dataset.q] = s.value; renderModels(); }
+  const c = e.target.closest('[data-auto]'); if (c) autoStart[c.dataset.auto] = c.checked;
+});
+$('#v-models').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  const a = b.dataset.m;
+  if (a === 'chat') { location.hash = '#/chat'; return; }
+  if (a === 'start') { const m = S.installed.find(x => x.id === b.dataset.id); if (m) guardedStart(m); return; }
+  const m = MODELS.models.find(x => x.id === b.dataset.id);
+  const q = m.quants.find(x => x.quant === (pickQuant[m.id] || m.quant)) || m.quants[0];
+  const choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb };
+  if (a === 'force') {
+    if (!confirm(`${m.name} ${q.quant} não cabe nesta máquina (${ptReason(q.reason)}). Baixar ${gbn(q.download_gb)} mesmo assim? Ele não será iniciado.`)) return;
+    const id = await startInstall(choice, { force: true, start: false, no_tune: true });
+    if (id) location.hash = '#/job/' + id;
+    return;
+  }
+  const start = q.grade === 'ok' ? true : !!autoStart[m.id];
+  if (!confirm(`Baixar ${gbn(q.download_gb)} de ${m.name} para ${S.models_dir}?` + (q.grade === 'tight' ? ' Encaixe justo: carrega com pouca folga.' : '') + (start ? '' : ' Não vai iniciar sozinho.'))) return;
+  const id = await startInstall(choice, { start });
+  if (id) location.hash = '#/job/' + id;
+});
 
-/* ---------------- chat ---------------- */
-const messagesEl = $('#messages');
-const input = $('#input');
-const sendBtn = $('#send');
-const stopBtn = $('#stop');
-let history = [];
-let controller = null;
-let streaming = false;
-
+/* ---------- chat ---------- */
+const input = $('#input'), sendBtn = $('#send');
+let chatLog = [], controller = null, streaming = false;
 function md(text) {
   let h = esc(text);
   h = h.replace(/```([\w+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => `<pre><code>${code.replace(/\n$/, '')}</code></pre>`);
-  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  h = h.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-  h = h.replace(/\n/g, '<br>');
-  return h;
+  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  return h.replace(/\n/g, '<br>');
 }
-function chatEmpty(title, body) {
-  messagesEl.innerHTML = `<div class="chat-empty" id="chatEmpty"><b>${title}</b><br>${body}</div>`;
-}
-function renderChatBar() {
+function renderChat() {
   if (!S) return;
-  const r = S.running;
-  const on = r.state === 'running';
-  $('#chatDot').className = 'dot ' + (on ? 'ok' : r.state === 'starting' ? 'busy' : r.state === 'error' ? 'err' : '');
-  if (!streaming) $('#chatStatus').textContent = on ? 'pronto' : r.state === 'starting' ? 'carregando o modelo…' : r.state === 'error' ? 'erro' : 'desligado';
-  $('#chatModel').textContent = on || r.state === 'starting' ? `${r.name || r.served_name}${r.quant ? ' · ' + r.quant : ''}` : 'sem modelo';
-  $('#chatCtx').hidden = !r.context;
-  $('#chatCtx').textContent = 'contexto ' + kctx(r.context) + (r.tuned ? ' · flags ajustados' : ' · flags conservadores');
-  $('#stopModel').hidden = !(on || r.state === 'starting');
-  $('#profileBox').hidden = !r.command?.length;
-  $('#profileCmd').textContent = (r.profile_path ? 'perfil: ' + r.profile_path + '\n\n' : '') + (r.command || []).join(' ');
-  sendBtn.disabled = !on;
-  input.disabled = !on;
-  if (!history.length && !streaming) {
-    if (on) chatEmpty('Modelo local no ar.', 'Escreva abaixo para começar. Nada sai desta máquina.');
-    else if (r.state === 'starting') chatEmpty('Carregando o modelo…', 'Isso leva de alguns segundos a um minuto.');
+  const r = S.running, on = r.state === 'running';
+  const inst = (S.installed || []).find(m => m.id === r.model_id);
+  patch('#chatHead', on || r.state === 'starting'
+    ? `${face(inst?.catalog_id || r.model_id, '', on)}<div class="main"><div class="t">${esc(shortName(r.name || r.served_name))}</div><div class="sub">${on ? `pronto · contexto ${kctx(r.context)} · ${r.tuned ? 'flags medidos' : 'flags conservadores'}` : 'acordando…'}</div></div>
+       <button class="ghost danger" id="stopModel">Desligar</button>
+       ${r.command?.length ? `<details class="disc" style="flex-basis:100%;margin-top:4px;padding-top:6px"><summary>Perfil em uso</summary><div class="path" style="margin-top:6px">${esc(r.command.join(' '))}</div></details>` : ''}`
+    : `<span class="dot"></span><div class="main"><div class="t">Nenhum modelo rodando</div></div>`);
+  if (!chatLog.length && !streaming) {
+    let empty;
+    if (on) empty = `<div class="empty-art">${spriteSvg({ sprite: faceOf(inst?.catalog_id || '')[0], color: faceOf(inst?.catalog_id || '')[1] }, 'ps-live')}<span>${esc(shortName(r.name))} está pronto. Nada sai desta máquina.</span></div>`;
+    else if (r.state === 'starting') empty = phaseHtml(`Acordando ${shortName(r.name)} (a primeira carga leva até um minuto)…`);
     else {
       const ready = (S.installed || []).filter(m => m.complete);
-      messagesEl.innerHTML = `<div class="chat-off">
-        <p><b>Nenhum modelo rodando.</b></p>
-        ${ready.length ? ready.map(m => `<p><button class="primary" data-cstart="${esc(m.id)}">Iniciar ${esc(m.name)}</button></p>`).join('')
-          : '<p><a href="#/">Volte ao início</a> para instalar o modelo recomendado.</p>'}
-        ${r.state === 'error' ? `<div class="note err">${esc(r.error)}<br>${esc(r.hint)}</div>` : ''}
-      </div>`;
-      messagesEl.querySelectorAll('[data-cstart]').forEach(b => b.onclick = () => startModel(b.dataset.cstart));
+      empty = emptyArt('Nenhum modelo rodando.', 'ghost') + `<div class="actions" style="justify-content:center">${ready.length
+        ? ready.map(m => `<button class="pri" data-cstart="${esc(m.id)}">Iniciar ${esc(shortName(m.name))}</button>`).join('')
+        : '<a class="btn pri" href="#/">Instalar o recomendado</a>'}</div>${r.state === 'error' ? `<div class="note bad" style="max-width:520px;margin:12px auto 0"><b>${esc(r.error)}</b><br>${md2(r.hint)}</div>` : ''}`;
     }
+    patch('#msgWrap', empty);
   }
+  input.disabled = !on;
+  input.placeholder = on ? `Mensagem para ${shortName(r.name)}` : 'Inicie um modelo para conversar';
+  syncSend();
 }
-function nearBottom() { const m = $('#chatMain'); return m.scrollHeight - m.scrollTop - m.clientHeight < 120; }
-function addMessage(role, text = '') {
-  $('#chatEmpty')?.remove();
+function syncSend() {
+  if (streaming) { sendBtn.className = 'go-key ready'; sendBtn.innerHTML = PXI.stop; sendBtn.title = 'Parar'; return; }
+  const has = !!input.value.trim() && S?.running?.state === 'running';
+  sendBtn.className = has ? 'go-key ready' : 'go-key'; sendBtn.innerHTML = PXI.send; sendBtn.title = 'Enviar';
+}
+$('#v-chat').addEventListener('click', (e) => {
+  if (e.target.closest('#stopModel')) { if (confirm('Desligar o modelo? A conversa fica aqui, mas ele sai da memória.')) { controller?.abort(); stopModel(); } return; }
+  const b = e.target.closest('[data-cstart]');
+  if (b) { const m = S.installed.find(x => x.id === b.dataset.cstart); if (m) guardedStart(m); }
+});
+function addMsg(role, html) {
+  if (!chatLog.length && !streaming) $('#msgWrap').innerHTML = '';
+  $('#msgWrap')._html = null;
   const row = document.createElement('div');
   row.className = 'msg ' + role;
-  row.innerHTML = `<div class="who">${role === 'user' ? 'você' : 'modelo'}</div><div class="bubble"><div class="body"></div></div>`;
-  const bubble = row.querySelector('.bubble');
-  bubble.firstElementChild.innerHTML = md(text);
-  messagesEl.appendChild(row);
-  const m = $('#chatMain');
-  if (nearBottom() || role === 'user') m.scrollTop = m.scrollHeight;
-  return { row, bubble, body: bubble.firstElementChild };
+  row.innerHTML = `<div class="bubble">${html}</div>`;
+  $('#msgWrap').appendChild(row);
+  const box = $('#msgs');
+  box.scrollTop = box.scrollHeight;
+  return row.querySelector('.bubble');
 }
-function updateAssistant(node, text) {
-  node.body.innerHTML = md(text);
-  if (nearBottom()) $('#chatMain').scrollTop = $('#chatMain').scrollHeight;
-}
+const nearBottom = () => { const m = $('#msgs'); return m.scrollHeight - m.scrollTop - m.clientHeight < 120; };
 async function send() {
+  if (streaming) { controller?.abort(); return; }
   const text = input.value.trim();
-  if (!text || streaming || S?.running?.state !== 'running') return;
-  input.value = ''; autoresize();
-  if (!history.length) messagesEl.innerHTML = '';
-  addMessage('user', text);
-  history.push({ role: 'user', content: text });
-  const node = addMessage('assistant', '');
-  node.body.innerHTML = '<span style="color:var(--muted)">…</span>';
-  let answer = '';
-  controller = new AbortController();
-  streaming = true; sendBtn.hidden = true; stopBtn.hidden = false;
-  $('#chatStatus').textContent = 'gerando…';
+  if (!text || S?.running?.state !== 'running') return;
+  input.value = ''; autosize(input, 180); buzz();
+  addMsg('user', md(text));
+  chatLog.push({ role: 'user', content: text });
+  const bubble = addMsg('assistant', phaseHtml('Pensando…'));
+  let answer = '', n = 0;
+  controller = new AbortController(); streaming = true; syncSend();
   const sys = $('#system').value.trim();
-  const body = {
-    model: S.running.served_name,
-    messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...history],
-    stream: true,
-    temperature: Number($('#temp').value || 0.7),
-    max_tokens: Number($('#max').value || 2048),
-  };
-  const t0 = performance.now(); let ntok = 0;
+  const body = { model: S.running.served_name, messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...chatLog], stream: true,
+    temperature: Number($('#temp').value || 0.7), max_tokens: Number($('#max').value || 2048) };
+  const t0 = performance.now();
   try {
-    const res = await fetch('/v1/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal,
-    });
+    const res = await fetch('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal });
     if (!res.ok || !res.body) { const err = await res.text().catch(() => ''); throw new Error(`HTTP ${res.status} ${err.slice(0, 200)}`); }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buffer = '';
-    while (true) {
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let idx;
-      while ((idx = buffer.indexOf('\n\n')) >= 0) {
-        const chunk = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, idx); buf = buf.slice(idx + 2);
         for (const line of chunk.split('\n')) {
           if (!line.startsWith('data:')) continue;
           const data = line.slice(5).trim();
           if (!data || data === '[DONE]') continue;
-          try {
-            const j = JSON.parse(data);
-            const delta = j.choices?.[0]?.delta;
-            const piece = (delta?.content || '');
-            if (piece) { answer += piece; ntok++; updateAssistant(node, answer); }
-          } catch {}
+          try { const piece = JSON.parse(data).choices?.[0]?.delta?.content || ''; if (piece) { answer += piece; n++; const stick = nearBottom(); bubble.innerHTML = md(answer); if (stick) $('#msgs').scrollTop = $('#msgs').scrollHeight; } } catch {}
         }
       }
     }
-    if (!answer) updateAssistant(node, '(resposta vazia)');
-    else history.push({ role: 'assistant', content: answer });
+    if (!answer) bubble.innerHTML = '<span class="faint">(resposta vazia)</span>'; else chatLog.push({ role: 'assistant', content: answer });
     const secs = (performance.now() - t0) / 1000;
-    const meta = document.createElement('div'); meta.className = 'meta';
-    meta.textContent = `${ntok} pedaços · ${secs.toFixed(1)} s` + (secs > 0 && ntok ? ` · ~${(ntok / secs).toFixed(1)} tok/s` : '');
-    node.bubble.appendChild(meta);
-    $('#chatStatus').textContent = 'pronto';
+    bubble.insertAdjacentHTML('beforeend', `<div class="meta">${nf1.format(secs)} s${n && secs ? ` · ~${nf1.format(n / secs)} tok/s` : ''}</div>`);
   } catch (e) {
-    if (e.name === 'AbortError') {
-      $('#chatStatus').textContent = 'parado';
-      if (answer) history.push({ role: 'assistant', content: answer }); else updateAssistant(node, '(parado)');
-    } else {
-      $('#chatStatus').textContent = 'erro';
-      updateAssistant(node, (answer || '') + `\n\n**[erro]** ${e.message}`);
-    }
-  } finally {
-    streaming = false; controller = null; sendBtn.hidden = false; stopBtn.hidden = true;
-    input.focus();
-  }
+    if (e.name === 'AbortError') { if (answer) chatLog.push({ role: 'assistant', content: answer }); else bubble.innerHTML = '<span class="faint">(parado)</span>'; toast('Resposta parada'); }
+    else bubble.innerHTML = md(answer) + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>`;
+  } finally { streaming = false; controller = null; syncSend(); }
 }
-function autoresize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; }
 sendBtn.onclick = send;
-stopBtn.onclick = () => controller?.abort();
-input.addEventListener('input', autoresize);
-input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-$('#clear').onclick = () => { if (streaming) controller?.abort(); history = []; messagesEl.innerHTML = ''; renderChatBar(); };
-$('#stopModel').onclick = async () => {
-  if (!confirm('Desligar o modelo? A conversa continua aqui, mas ele sai da memória.')) return;
-  if (streaming) controller?.abort();
-  await stopModel();
-};
-(function loadSettings() {
-  try {
-    const s = JSON.parse(store.get('flagtune-ui-settings') || '{}');
-    if (s.temp != null) $('#temp').value = s.temp;
-    if (s.max != null) $('#max').value = s.max;
-    if (s.system != null) $('#system').value = s.system;
-  } catch {}
-})();
-for (const id of ['temp', 'max', 'system']) $('#' + id).addEventListener('change', () =>
-  store.set('flagtune-ui-settings', JSON.stringify({ temp: $('#temp').value, max: $('#max').value, system: $('#system').value })));
+sendOnEnter(input, send);
+input.addEventListener('input', () => { autosize(input, 180); syncSend(); });
+input.addEventListener('focus', () => document.body.classList.add('typing'));
+input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) document.body.classList.remove('typing'); }, 250));
+sendBtn.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); });
+$('#clear').onclick = () => { controller?.abort(); chatLog = []; $('#msgWrap')._html = null; renderChat(); toast('Conversa nova'); };
+(() => { const s = store.get(KEY_CHAT, {}); for (const k of ['temp', 'max', 'system']) if (s[k] != null) $('#' + k).value = s[k]; })();
+for (const k of ['temp', 'max', 'system']) $('#' + k).addEventListener('change', () => { store.set(KEY_CHAT, { temp: $('#temp').value, max: $('#max').value, system: $('#system').value }); toast('Ajustes guardados neste navegador'); });
 
-/* ---------------- boot ---------------- */
-route();
-refresh();
-setInterval(() => { if (!streaming && document.visibilityState === 'visible') refresh(); }, 5000);
+/* ---------- chrome ---------- */
+function renderChrome() {
+  if (!S) return;
+  const r = S.running, h = S.hardware, active = JOB && !TERMINAL.includes(JOB.stage);
+  let st;
+  if (r.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(r.name))}</span>`;
+  else if (r.state === 'starting') st = `<span class="dot working"></span><span>acordando</span>`;
+  else if (active) st = `<span class="dot working"></span><span>${JOB.stage === 'tuning' ? 'medindo' : 'baixando ' + Math.floor(JOB.percent || 0) + '%'}</span>`;
+  else st = `<span class="dot"></span><span>parado</span>`;
+  patch('#topStatus', st);
+  patch('#readout', `GPU&nbsp;&nbsp;<b>${esc((h.gpu_name || '–').replace(/^NVIDIA (GeForce )?/, ''))}</b><br>VRAM <b>${h.vram_total_mib ? nf1.format(h.vram_free_mib / 1024) + ' / ' + nf0.format(h.vram_total_mib / 1024) + ' GB' : '–'}</b><br>RAM&nbsp;&nbsp;<b>${nf0.format(h.ram_total_mib / 1024)} GB</b><br>Modelo <b>${r.state === 'running' ? esc(shortName(r.name)) : '–'}</b>`);
+}
+function render() {
+  renderChrome();
+  const v = view();
+  if (v === 'onboard') renderWizard();
+  else if (v === 'home') renderHome();
+  else if (v === 'models') renderModels();
+  else if (v === 'job') renderJobPage();
+  else if (v === 'chat') renderChat();
+}
+for (const id of ['brandArt', 'brandArt2', 'brandArt3']) $('#' + id).innerHTML = PXI.tent;
+
+/* ---------- boot: paint from cache, then decide whether this is a first run ---------- */
+async function boot() {
+  route();
+  await refresh();
+  if (!S) return;
+  const hasModel = (S.installed || []).some(m => m.complete && m.tuned);
+  if (!W) {
+    W = hasModel ? { done: true } : { step: 'welcome' };
+    saveW();
+  }
+  const active = (S.jobs || [])[0];
+  if (!W.done && !W.skipped) {
+    if (active && !active.dry_run) { W.jobId = active.id; W.step = active.stage === 'tuning' ? 'tune' : active.stage === 'starting' ? 'ready' : 'install'; saveW(); }
+    if (view() !== 'onboard' && !location.hash.startsWith('#/job/')) location.hash = '#/onboarding';
+  } else if (view() === 'onboard' && !W.review) {
+    location.hash = '#/';
+  }
+  if (W.jobId && !active && W.step !== 'welcome') attachJob(W.jobId);
+}
+boot();
+every(4000, () => { if (!streaming) refresh(); });
 </script>
 </body>
 </html>

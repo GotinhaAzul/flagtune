@@ -877,6 +877,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if elapsed + 20 <= args.max_seconds * 1.25:
             try:
                 find_binary(args.llama_bin, "llama-server")
+                print("validate context %d  %s" % (plan.context, best_cand.label()), flush=True)
                 probe, final_cand, final_ctx = validate(
                     model.path,
                     best_cand,

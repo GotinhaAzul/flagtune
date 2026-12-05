@@ -29,7 +29,7 @@ flagtune = "flagtune.cli:main"
 include = ["flagtune*"]
 
 [tool.setuptools.package-data]
-flagtune = ["web/*.html"]
+flagtune = ["web/*.html", "web/lively/*.css", "web/lively/*.js", "web/lively/fonts/*.woff2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

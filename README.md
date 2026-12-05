@@ -92,9 +92,22 @@ backend command without starting anything.
 flagtune ui --port 8090 --llama-bin /path/to/llama.cpp/bin
 ```
 
-One local page (pt-BR, works on a phone, no build step, no CDN) for the whole path: it shows
-the detected hardware and the one recommended model, and **Instalar e conversar** downloads it,
-tunes it and opens the chat. The installed list starts, stops and resumes models. Under the hood:
+One local page (pt-BR, works on a phone, no build step, no CDN) for the whole path. The first
+visit is an onboarding wizard (a page, not a modal): welcome + privacy + a hardware check, the
+model choice (recommended, or browse), the download, the tune with its real stages, and a ready
+summary that opens the chat. It resumes after a reload (the step is kept in the browser, the job
+on the server), shows only on a first run (no installed tuned model), and offers **Pular tour** and
+**Rever onboarding**; skipping never cancels a download. After that the page has Início (the one
+primary action, **Instalar e conversar** / **Conversar**), Modelos, and Conversa.
+
+The look is the Lively UI kit (`flagtune/web/lively/`: `kit.css`, `kit.js`, `sprites.js`, Geist
+fonts), served by the same process under `/lively/`; the app script is a module so it never
+redeclares the kit's globals. It honours `prefers-reduced-motion`.
+
+During the tune, the job's `tune` field is parsed from the real `flagtune tune` output: the phase
+(`placement` probe, `screen`, `confirm`, `validate`, then the report), step i/n, the config being
+tried, every measurement, the placement probes, the best flags and tok/s so far, and whether the
+context was validated. Under the hood:
 
 * `POST /api/install` starts a background job and returns its id right away;
   `GET /api/jobs/<id>/events` streams progress over SSE (`resolving`, `downloading`,

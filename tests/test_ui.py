@@ -258,8 +258,10 @@ def fake_tune(monkeypatch, script="ok"):
     def factory(model, first, context, cfg, profile):
         if script == "ok":
             code = (
-                "import json,sys; print('screen 1/2 ub=512 decode 50.0 tok/s', flush=True);"
-                "print('screen 2/2 ub=1024 decode 52.1 tok/s', flush=True);"
+                "import json,sys; print('screen 1/2  ngl=99 ub=512 kv=q8_0 fa=on', flush=True);"
+                "print('  -> tg 50.0  pp 900  (1.0s)', flush=True);"
+                "print('screen 2/2  ngl=99 ub=1024 kv=q8_0 fa=on', flush=True);"
+                "print('  -> tg 52.1  pp 950  (1.0s)  decode 52.1', flush=True);"
                 "json.dump({'model': {'path': sys.argv[1]}, 'result': {'context': %d, 'decode_tok_s': 52.1,"
                 "'command': ['llama-server', '-m', sys.argv[1], '-c', '%d', '-ngl', '99']}}, open(sys.argv[2], 'w'))"
                 % (context, context)
@@ -302,7 +304,7 @@ def test_state_has_hardware_and_one_recommendation(app_server, tmp_path):
     with urllib.request.urlopen(base + "/") as r:
         html = r.read().decode()
     assert r.status == 200 and "Instalar e conversar" in html and 'lang="pt-BR"' in html
-    for external in ("<script src", "<link", "@import", "https://"):
+    for external in ("http://", "https://", "@import", "//cdn"):
         assert external not in html  # no CDN, no external fonts
     _s, tiers = get(base + "/api/tiers")
     assert rec["name"] in tiers["text"] or rec["id"] in tiers["text"]
@@ -659,3 +661,164 @@ def test_unknown_manual_quant_is_rejected(app_server):
     base, _app = app_server()
     status, body = post(base + "/api/install", {"model": "qwen38-27b", "quant": "Q9_NOPE"})
     assert status == 400
+
+
+# --- redesign: tune progress, static kit, page wiring
+
+CAPTURED_TUNE = """\
+preload  ngl=0 ub=256 kv=q8_0 fa=on
+  -> page cache warm (0.0s)
+screen 1/2  ngl=0 ub=256 kv=q8_0 fa=on
+  -> tg 46.2  pp 513  (0.0s)
+screen 2/2  ngl=0 ub=512 kv=q8_0 fa=on
+  -> tg 47.4  pp 526  (0.0s)
+screened 2 candidate(s) in 0s
+confirm  ngl=0 ub=512 kv=q8_0 fa=on
+  -> tg 47.4 ± 0.5  pp 526 ± 1
+confirm  ngl=0 ub=256 kv=q8_0 fa=on
+  -> tg 46.2 ± 0.5  pp 513 ± 1
+
+flagtune 0.1.0 — m.gguf
+screened (128/32, 1 rep)
+  ngl=0 ub=512 kv=q8_0 fa=on                 tg   47.4  pp    526  0.0s
+  ngl=0 ub=256 kv=q8_0 fa=on                 tg   46.2  pp    513  0.0s
+
+best     ngl=0 ub=512 kv=q8_0 fa=on
+         decode   47.4 ± 0.5 tok/s   prefill    526 tok/s
+         runner-up within 2.6% — plateau
+         stopped: plateau · 0s · 2 screened, 2 confirmed
+"""
+
+
+def test_tune_tracker_reads_screen_confirm_and_the_final_report():
+    t = ui.TuneTracker()
+    phases = []
+    for line in CAPTURED_TUNE.splitlines():
+        t.feed(line)
+        phases.append(t.data["phase"])
+    d = t.snapshot()
+    assert d["seen"] == ["screen", "confirm", "report"]
+    assert "screen" in phases and "confirm" in phases
+    assert len(d["rows"]) == 4  # the report's tables are not counted twice
+    assert [r["stage"] for r in d["rows"]] == ["screen", "screen", "confirm", "confirm"]
+    best = d["best"]
+    assert best["final"] and best["flags"] == "ngl=0 ub=512 kv=q8_0 fa=on"
+    assert best["flag_map"] == {"ngl": "0", "ub": "512", "kv": "q8_0", "fa": "on"}
+    assert best["tg"] == 47.4 and best["tg_std"] == 0.5 and best["pp"] == 526
+    assert d["stopped"].startswith("plateau")
+
+
+def test_tune_tracker_reads_placement_probes_and_context_validation():
+    t = ui.TuneTracker()
+    lines = [
+        "probe    ncmoe=18 ub=512", "  -> CUDA out of memory",
+        "probe    ncmoe=24 ub=512", "  -> fits, 1210 MiB free (5.2s)",
+        "placement: 1 feasible pair(s), benchmarking those",
+        "screen 1/1  ngl=99 ncmoe=24 ub=512 kv=q8_0 fa=on", "  -> tg 51.0  pp 800  (3.0s)",
+        "confirm  ngl=99 ncmoe=24 ub=512 kv=q8_0 fa=on", "  rejected: load failed",
+        "validate context 131072  ngl=99 ncmoe=24 ub=512 kv=q8_0 fa=on",
+        "flagtune 0.1.0 — q.gguf",
+        "context  131072 validated in 6.4s, 1462 MiB VRAM free after load (target 512)",
+    ]
+    snaps = []
+    for line in lines:
+        t.feed(line)
+        snaps.append(t.data["phase"])
+    d = t.snapshot()
+    assert d["seen"] == ["placement", "screen", "confirm", "validate", "report"]
+    assert [p["ok"] for p in d["probes"]] == [False, True]
+    assert d["probes"][1]["free_mib"] == 1210 and "out of memory" in d["probes"][0]["error"]
+    assert d["rows"][1]["ok"] is False and d["best"]["tg"] == 51.0  # failed confirm keeps screen best
+    assert d["best"]["flag_map"]["ncmoe"] == "24"
+    assert d["validated"] is True and d["context"] == 131072
+    assert "validate" in snaps
+
+
+def test_cli_prints_the_validation_stage_the_tracker_reads(tmp_path, monkeypatch, capsys):
+    from helpers import FAKE_BENCH, llama_gguf
+    from flagtune.context import ProbeResult
+    bench = tmp_path / "llama-bench"
+    bench.write_text(FAKE_BENCH)
+    bench.chmod(0o755)
+    model = llama_gguf(tmp_path / "m.gguf", layers=8, ctx=32768)
+    monkeypatch.setattr(cli, "detect", lambda vram=0: Hardware(
+        gpu_name="Fake", vram_total_mib=16384, vram_free_mib=16000, gpu_vendor="nvidia",
+        cpu_physical=4, cpu_logical=8, ram_total_mib=32768, ram_available_mib=30000, backend="cuda"))
+    monkeypatch.setattr(cli, "find_binary", lambda *a: "/fake/llama-server")
+    monkeypatch.setattr(cli, "validate", lambda path, cand, ctx, headroom, **k: (
+        ProbeResult(True, ctx, cand.ubatch, vram_free_mib=900, load_s=1.5), cand, ctx))
+    rc = cli.main(["tune", str(model), "--llama-bin", str(tmp_path), "--preset", "balanced",
+                   "--max-seconds", "60", "--no-placement-probe"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    t = ui.TuneTracker()
+    for line in out.splitlines():
+        t.feed(line)
+    d = t.snapshot()
+    assert "validate" in d["seen"] and d["validated"] is True and d["context"] == 32768
+    assert d["best"]["final"] and d["best"]["tg"] > 0
+
+
+def test_install_job_exposes_structured_tune_progress(app_server, hub, monkeypatch):
+    fake_tune(monkeypatch)
+    base, app = app_server()
+    seed_hub(hub, app)
+    _s, started = post(base + "/api/install", {})
+    snaps = events(base, started["job_id"])
+    tuned = [s for s in snaps if s.get("tune")]
+    assert tuned, "no tune progress streamed"
+    last = snaps[-1]["tune"]
+    assert last["seen"][:1] == ["screen"] and last["best"]["tg"] == 52.1
+    assert last["best"]["flag_map"]["ub"] == "1024"
+    _s, state = get(base + "/api/state")
+    assert "flags" in state["installed"][0] and "validated" in state["installed"][0]
+
+
+def test_lively_kit_is_served_locally_and_nothing_else(app_server):
+    base, _app = app_server()
+    for path, ctype in (("/lively/kit.css", "text/css"), ("/lively/kit.js", "text/javascript"),
+                        ("/lively/sprites.js", "text/javascript"), ("/lively/fonts/geist.woff2", "font/woff2"),
+                        ("/lively/fonts/geist-mono.woff2", "font/woff2")):
+        with urllib.request.urlopen(base + path) as r:
+            assert r.status == 200 and r.headers["Content-Type"].startswith(ctype)
+            assert len(r.read()) > 1000
+    with urllib.request.urlopen(base + "/favicon.ico") as r:
+        assert r.status == 204  # no 404 noise in the browser console
+    for bad in ("/lively/../ui.py", "/lively/%2e%2e/ui.py", "/lively/nope.css", "/lively/../web/ui.html"):
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(base + bad)
+        assert err.value.code == 404
+
+
+def test_page_wires_the_kit_wizard_and_every_view(app_server):
+    import re
+    base, _app = app_server()
+    with urllib.request.urlopen(base + "/") as r:
+        html = r.read().decode()
+    refs = re.findall(r'(?:src|href)="([^"#][^"]*)"', html)
+    assert {"lively/kit.css", "lively/kit.js", "lively/sprites.js"} <= set(refs)
+    for ref in refs:  # every local asset the page names resolves
+        with urllib.request.urlopen(base + "/" + ref) as r:
+            assert r.status == 200
+    assert html.index("lively/sprites.js") < html.index("lively/kit.js") < html.index('type="module"')
+    for marker in ('id="v-onboard"', 'id="v-home"', 'id="v-models"', 'id="v-job"', 'id="v-chat"',
+                   "Rever onboarding", "Pular tour", "Instalar e conversar", "/api/jobs/", "/v1/chat/completions",
+                   "prefers-reduced-motion", "Recomendado", "Encaixe justo", "Não cabe", "Loop", "Denso"):
+        assert marker in html, marker
+    script = html.split('<script type="module">', 1)[1].split("</script>", 1)[0]
+    for kit_global in ("$", "$$", "esc", "store", "toast", "patch"):  # never redeclared over kit.js
+        assert not re.search(r"^(?:const|let|var|function)\s+%s\b" % re.escape(kit_global), script, re.M), kit_global
+    assert "!" not in re.sub(r"!==?|!\w|!\(|!!", "", " ".join(re.findall(r">([^<>{}`$]*[A-Za-zÀ-ú][^<>{}`$]*)<", html)))
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_page_script_parses(app_server, tmp_path):
+    import subprocess
+    base, _app = app_server()
+    with urllib.request.urlopen(base + "/") as r:
+        html = r.read().decode()
+    script = html.split('<script type="module">', 1)[1].split("</script>", 1)[0]
+    f = tmp_path / "ui.mjs"
+    f.write_text(script)
+    out = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
