@@ -91,6 +91,7 @@ def test_overrides_drive_a_looped_moe_past_its_physical_layer_count():
         ubatch_override=[128, 256],
         threads_override=4,
     )
+    assert {c.ngl for c in plan.candidates} == {49}
     assert {c.ncmoe for c in plan.candidates} == {0, 18, 24, 48}
     assert {c.ubatch for c in plan.candidates} == {128, 256}
     assert all(c.threads == 4 for c in plan.candidates)

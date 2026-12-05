@@ -118,7 +118,9 @@ def _ubatches(model: ModelInfo, hw: Hardware, fits_full: bool, context: int) -> 
 
 
 def _ngl_options(model: ModelInfo, hw: Hardware, preset: Preset, fits_full: bool, kv_mib: float) -> List[int]:
-    all_layers = model.block_count + 1
+    # -ngl counts logical layers on looped architectures (24 blocks, 48 passes),
+    # so "all" is layer_slots + 1, not block_count + 1.
+    all_layers = model.layer_slots + 1
     if fits_full or not hw.has_gpu:
         return [all_layers if hw.has_gpu else 0]
     if model.is_moe:

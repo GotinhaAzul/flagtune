@@ -77,6 +77,14 @@ def _score(rows: List[Measurement], ref_tg: float, ref_pp: float, preset: Preset
         r.score = preset.score(r.tg, r.pp, ref_tg, ref_pp) if r.ok else 0.0
 
 
+def _confirm_cost(m: Measurement) -> float:
+    """Estimate one confirm run from the screened throughput, not its wall time."""
+    pp = max(m.pp, 1e-6)
+    tg = max(m.tg, 1e-6)
+    load = max(0.5, m.wall_s - SCREEN_PROMPT / pp - SCREEN_GEN / tg)
+    return max(2.0, load + CONFIRM_PROMPT / pp + CONFIRM_GEN * CONFIRM_REPS / tg)
+
+
 def tune(
     engine: EngineLike,
     model_path: str,
@@ -166,11 +174,11 @@ def tune(
     ranked = sorted(screen_ok, key=lambda m: m.score, reverse=True)
 
     # -- stage 2: confirm top two -----------------------------------------
-    confirm_cost = max(first_cost * 4.0, 2.0)
     confirmed: List[Measurement] = []
     for cand_m in ranked[:2]:
         elapsed = clock() - start
-        if elapsed + confirm_cost > budget_s:
+        cost = _confirm_cost(cand_m)
+        if elapsed + cost > budget_s * 0.95:
             stopped = "budget"
             break
         say("confirm  %s" % cand_m.cand.label())
