@@ -11,6 +11,7 @@ from typing import List, Optional
 
 from . import placement
 from . import presets as presets_mod
+from . import catalog as catalog_mod
 from .context import ProbeResult, validate
 from .engines import format_of, recommend
 from .engine import BenchEngine, EngineError, find_binary
@@ -204,6 +205,92 @@ def _dry_run(model, hw, preset, plan, engine: BenchEngine, budget: int) -> None:
     print("dry run: nothing was loaded")
 
 
+def _fit_dict(fit) -> dict:
+    return {
+        "id": fit.model.id,
+        "name": fit.model.name,
+        "quant": fit.quant,
+        "status": fit.status,
+        "context": fit.context,
+        "max_ctx": fit.max_ctx,
+        "weights_gib": round(fit.weights_mib / 1024.0, 2),
+        "kv_gib": round(fit.kv_mib / 1024.0, 2),
+        "total_gib": round(fit.total_mib / 1024.0, 2),
+        "host_gib": round(fit.host_mib / 1024.0, 2),
+        "tier": fit.model.tiers.get("chat", 0),
+        "license": fit.model.license,
+        "evidence": fit.model.evidence,
+        "reason": fit.reason,
+    }
+
+
+def _models(args) -> int:
+    try:
+        models = catalog_mod.load(args.catalog)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        print("flagtune: catalog: %s" % e, file=sys.stderr)
+        return 2
+
+    if args.matrix:
+        rows = catalog_mod.matrix(models, args.context)
+        if args.json:
+            payload = []
+            for row in rows:
+                item = {"class": row["class"], "vram_mib": row["vram_mib"],
+                        "ram_mib": row["ram_mib"], "unified": row["unified"]}
+                for use, _title in catalog_mod.MATRIX_USES:
+                    fit = row.get(use)
+                    item[use] = _fit_dict(fit) if fit else None
+                payload.append(item)
+            print(json.dumps(payload, indent=2))
+        else:
+            print(catalog_mod.matrix_markdown(models, args.context))
+        return 0
+
+    hw = detect(args.vram_mib)
+    vram = args.vram_mib or hw.vram_total_mib
+    ram = args.ram_mib or hw.ram_total_mib
+    unified = args.unified or hw.unified_memory
+    fits = catalog_mod.recommend(
+        models, vram, ram, args.context, args.use, unified, limit=10, require_tier=True
+    )
+
+    if args.json:
+        print(json.dumps({
+            "hardware": _hw_dict(hw),
+            "vram_mib": vram,
+            "ram_mib": ram,
+            "unified": unified,
+            "use": args.use,
+            "context": args.context,
+            "fits": [_fit_dict(f) for f in fits],
+        }, indent=2))
+        return 0
+
+    if unified:
+        where = "%.1f GiB unified" % (ram / 1024.0)
+    elif vram:
+        where = "%.1f GiB VRAM · %.1f GiB RAM" % (vram / 1024.0, ram / 1024.0)
+    else:
+        where = "CPU · %.1f GiB RAM" % (ram / 1024.0)
+    print(where + " · use=%s @ %dK" % (args.use, args.context // 1024))
+    if not fits:
+        print("nothing in the catalog fits; try a smaller quant or --context")
+        return 0
+    for i, fit in enumerate(fits, 1):
+        label = {"full": "full GPU", "partial": "offload", "cpu": "CPU"}[fit.status]
+        extra = ""
+        if fit.status == "partial":
+            extra = " · %.1f GiB host" % (fit.host_mib / 1024.0)
+        print("%2d. %-25s %-11s %-7s %3dK  %5.1f GiB%s" % (
+            i, fit.model.name, fit.quant, label, fit.context // 1024,
+            fit.total_mib / 1024.0, extra,
+        ))
+    print("")
+    print("fit only — no model was loaded. Verify the frontier with `flagtune tune --dry-run`.")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="flagtune",
@@ -259,7 +346,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--vram-mib", type=int, default=0)
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("models", help="fit the curated catalog to this machine")
+    p.add_argument("--vram-mib", type=int, default=0, help="override detected VRAM")
+    p.add_argument("--ram-mib", type=int, default=0, help="override detected RAM")
+    p.add_argument("--context", type=int, default=32768, help="context to fit (default 32K)")
+    p.add_argument("--use", default="chat",
+                   choices=["chat", "code", "long", "agentic", "vision", "ocr", "fast"])
+    p.add_argument("--unified", action="store_true", help="Apple/unified memory")
+    p.add_argument("--matrix", action="store_true", help="print the hardware-class matrix")
+    p.add_argument("--catalog", help="path to models.json")
+    p.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
+
+    if args.command == "models":
+        return _models(args)
 
     if args.command == "doctor":
         hw = detect(args.vram_mib, disk_path=args.disk_path)

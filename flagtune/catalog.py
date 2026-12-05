@@ -1,0 +1,256 @@
+"""Curated model catalog and deterministic fit arithmetic.
+
+The catalog is editorial data (sizes, context, KV slope, tiers); the fit is
+arithmetic against the machine. No model is loaded here, so the result is a
+budget, not a benchmark: it says what can run and at what context, and labels
+partial/CPU placement instead of pretending a dense model fits.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional
+
+OVERHEAD_MIB = 768
+GB_TO_MIB = 1000 ** 3 / 1024 ** 2
+TIER_NAMES = {3: "S", 2: "A", 1: "B", 0: "-"}
+
+REQUIRED = (
+    "id", "name", "params_total_b", "params_active_b", "moe", "license",
+    "native_ctx", "modalities", "quants", "kv_mib_per_1k", "tiers", "evidence",
+)
+
+
+@dataclass
+class Model:
+    id: str
+    name: str
+    params_total_b: float
+    params_active_b: float
+    moe: bool
+    license: str
+    native_ctx: int
+    practical_ctx: int
+    modalities: List[str]
+    quants: Dict[str, float]
+    kv_mib_per_1k: float
+    kv_source: str
+    tiers: Dict[str, int]
+    evidence: str
+    notes: str
+
+    @property
+    def tier_max(self) -> int:
+        return max(self.tiers.values()) if self.tiers else 0
+
+
+@dataclass
+class Fit:
+    model: Model
+    quant: str
+    status: str  # full, partial, cpu, no
+    context: int
+    max_ctx: int
+    weights_mib: float
+    kv_mib: float
+    total_mib: float
+    host_mib: float = 0.0
+    headroom_mib: float = 0.0
+    reason: str = ""
+
+
+def catalog_path() -> Path:
+    env = os.environ.get("FLAGTUNE_CATALOG")
+    candidates = []
+    if env:
+        candidates.append(Path(env))
+    here = Path(__file__).resolve().parent
+    candidates += [here.parent / "catalog" / "models.json", Path.cwd() / "catalog" / "models.json"]
+    for path in candidates:
+        if path.is_file():
+            return path
+    raise FileNotFoundError("catalog/models.json not found (set FLAGTUNE_CATALOG)")
+
+
+def load(path: Optional[str] = None) -> List[Model]:
+    source = Path(path) if path else catalog_path()
+    data = json.loads(source.read_text(encoding="utf-8"))
+    out = []
+    for raw in data.get("models", []):
+        missing = [k for k in REQUIRED if k not in raw]
+        if missing:
+            raise ValueError("%s: missing %s" % (raw.get("id", "?"), ", ".join(missing)))
+        out.append(
+            Model(
+                id=raw["id"],
+                name=raw["name"],
+                params_total_b=float(raw["params_total_b"]),
+                params_active_b=float(raw["params_active_b"]),
+                moe=bool(raw["moe"]),
+                license=raw["license"],
+                native_ctx=int(raw["native_ctx"]),
+                practical_ctx=int(raw.get("practical_ctx") or raw["native_ctx"]),
+                modalities=list(raw["modalities"]),
+                quants={k: float(v) for k, v in raw["quants"].items()},
+                kv_mib_per_1k=float(raw["kv_mib_per_1k"]),
+                kv_source=raw.get("kv_source", ""),
+                tiers={k: int(v) for k, v in raw["tiers"].items()},
+                evidence=raw.get("evidence", ""),
+                notes=raw.get("notes", ""),
+            )
+        )
+    return out
+
+
+def _caps(vram_mib: int, ram_mib: int, unified: bool) -> tuple:
+    if unified:
+        return max(0, ram_mib - 4096), max(0, ram_mib - 2048)
+    return max(0, vram_mib - 512), max(0, ram_mib - 2048)
+
+
+def fit_model(
+    model: Model,
+    quant: str,
+    vram_mib: int,
+    ram_mib: int,
+    context: int,
+    unified: bool = False,
+) -> Fit:
+    weights = model.quants[quant] * GB_TO_MIB
+    ctx = max(1024, min(context, model.practical_ctx))
+    kv = model.kv_mib_per_1k * ctx / 1000.0
+    total = weights + kv + OVERHEAD_MIB
+    vram_cap, ram_cap = _caps(vram_mib, ram_mib, unified)
+
+    if not unified and vram_mib <= 0:
+        if total <= ram_cap * 0.9:
+            return Fit(model, quant, "cpu", ctx, model.practical_ctx, weights, kv,
+                       total, reason="CPU only; expect single-digit tok/s")
+        return Fit(model, quant, "no", ctx, 0, weights, kv, total,
+                   reason="does not fit in RAM")
+
+    if total <= vram_cap:
+        max_ctx = int((vram_cap - weights - OVERHEAD_MIB) / max(model.kv_mib_per_1k, 1e-6) * 1000)
+        max_ctx = max(1024, min(model.practical_ctx, max_ctx))
+        return Fit(model, quant, "full", ctx, max_ctx, weights, kv, total,
+                   headroom_mib=vram_cap - total, reason="fully resident")
+
+    if model.moe:
+        gpu_floor = max(weights * 0.35, vram_cap - kv - OVERHEAD_MIB)
+        host = weights - gpu_floor
+        if gpu_floor <= vram_cap and host <= ram_cap * 0.65:
+            return Fit(model, quant, "partial", ctx, model.practical_ctx, weights, kv,
+                       total, host_mib=host, headroom_mib=vram_cap - (gpu_floor + kv + OVERHEAD_MIB),
+                       reason="experts on the host")
+    return Fit(model, quant, "no", ctx, 0, weights, kv, total,
+               reason="needs %.1f GiB VRAM + KV; no safe offload" % (weights / 1024.0))
+
+
+def best_quant(
+    model: Model,
+    vram_mib: int,
+    ram_mib: int,
+    context: int,
+    unified: bool = False,
+) -> Optional[Fit]:
+    ordered = sorted(model.quants.items(), key=lambda kv: kv[1], reverse=True)
+    fits = [fit_model(model, q, vram_mib, ram_mib, context, unified) for q, _ in ordered]
+    for status in ("full", "partial", "cpu"):
+        for fit in fits:
+            if fit.status == status:
+                return fit
+    return fits[0] if fits else None
+
+
+def _status_rank(status: str) -> int:
+    return {"full": 3, "partial": 2, "cpu": 1}.get(status, 0)
+
+
+def _use_tier(model: Model, use: str) -> int:
+    if use == "vision":
+        return max(model.tiers.get("vision", 0), model.tiers.get("ocr", 0))
+    return model.tiers.get(use, 0)
+
+
+def recommend(
+    models: List[Model],
+    vram_mib: int,
+    ram_mib: int,
+    context: int = 32768,
+    use: str = "chat",
+    unified: bool = False,
+    limit: int = 5,
+    require_tier: bool = False,
+) -> List[Fit]:
+    rows = []
+    for model in models:
+        tier = _use_tier(model, use)
+        if require_tier and tier <= 0:
+            continue
+        fit = best_quant(model, vram_mib, ram_mib, context, unified)
+        if fit is None or fit.status == "no":
+            continue
+        rows.append(fit)
+    rows.sort(
+        key=lambda f: (
+            _use_tier(f.model, use),
+            _status_rank(f.status),
+            f.max_ctx,
+            f.weights_mib,
+        ),
+        reverse=True,
+    )
+    return rows[:limit]
+
+
+CLASSES = [
+    ("8 GB / 16 GB RAM", 8192, 16384, False),
+    ("12 GB / 32 GB RAM", 12288, 32768, False),
+    ("16 GB / 32 GB RAM", 16384, 32768, False),
+    ("24 GB / 64 GB RAM", 24576, 65536, False),
+    ("48 GB / 128 GB RAM", 49152, 131072, False),
+    ("Apple 16 GB unified", 16384, 16384, True),
+    ("Apple 32 GB unified", 32768, 32768, True),
+    ("Apple 64 GB unified", 65536, 65536, True),
+    ("CPU only / 32 GB", 0, 32768, False),
+]
+
+MATRIX_USES = [("chat", "Chat"), ("long", "Longo"), ("code", "Código"), ("vision", "Visão/OCR")]
+
+
+def matrix(models: List[Model], context: int = 32768) -> List[dict]:
+    rows = []
+    for label, vram, ram, unified in CLASSES:
+        row = {"class": label, "vram_mib": vram, "ram_mib": ram, "unified": unified}
+        for use, _title in MATRIX_USES:
+            picks = recommend(models, vram, ram, context, use, unified, limit=1, require_tier=True)
+            row[use] = picks[0] if picks else None
+        rows.append(row)
+    return rows
+
+
+def matrix_markdown(models: List[Model], context: int = 32768) -> str:
+    lines = [
+        "| hardware | " + " | ".join(title for _use, title in MATRIX_USES) + " |",
+        "|---|" + "---|" * len(MATRIX_USES),
+    ]
+    for row in matrix(models, context):
+        cells = []
+        for use, _title in MATRIX_USES:
+            fit = row.get(use)
+            if fit is None:
+                cells.append("—")
+            else:
+                tag = {"full": "", "partial": " ⤓", "cpu": " CPU"}[fit.status]
+                cells.append(
+                    "%s %s %dK%s" % (fit.model.name, fit.quant, fit.context // 1024, tag)
+                )
+        lines.append("| %s | %s |" % (row["class"], " | ".join(cells)))
+    lines.append("")
+    lines.append("⤓ = experts offloaded to host RAM; CPU = RAM-only (slow). "
+                 "Context shown is the requested target, not a measured ceiling.")
+    return "\n".join(lines)

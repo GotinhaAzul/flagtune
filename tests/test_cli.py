@@ -131,4 +131,22 @@ def test_info_shows_kv_arithmetic(tmp_path, cpu, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert "KV cache per token" in out
+
     assert "q8_0" in out
+
+
+def test_models_json_fits_without_loading(capsys):
+    rc = cli.main(["models", "--vram-mib", "16384", "--ram-mib", "32768", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert payload["fits"]
+    assert all(f["status"] in {"full", "partial", "cpu"} for f in payload["fits"])
+
+
+def test_models_matrix_prints_every_class(capsys):
+    rc = cli.main(["models", "--matrix"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "8 GB / 16 GB RAM" in out
+    assert "Apple 64 GB unified" in out
+    assert "CPU only / 32 GB" in out

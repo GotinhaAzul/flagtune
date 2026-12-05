@@ -6,7 +6,8 @@ and returns a ready `llama-server` command with the numbers behind it.
 
 Point it at one GGUF and one llama.cpp build. It decides the offload placement from the model's own
 metadata, screens a handful of configurations, confirms the two best, and stops when further
-candidates stop paying for themselves.
+candidates stop paying for themselves. Its companion catalog answers the question before that:
+which model and quant fit this VRAM/RAM pair at all.
 
 ```
 flagtune tune model.gguf --llama-bin /path/to/llama.cpp/build/bin --preset fastest
@@ -39,8 +40,8 @@ never touches the weights and never quantizes anything.
 ## Hardware and engine recommendation
 
 ```
-fasttune doctor
-fasttune engines --model model.gguf --workload chat
+flagtune doctor
+flagtune engines --model model.gguf --workload chat
 ```
 
 `doctor` reads the machine (NVIDIA/AMD/Apple/Intel, compute capability, driver, CPU flags, RAM,
@@ -52,6 +53,35 @@ The ranking is a rule engine, not a benchmark. Hard gates decide compatibility (
 format, whether the engine can offload at all); the score then weighs native format, whether the
 model fits, single-user versus concurrent serving, and setup cost. Every row carries its reasons,
 so a wrong verdict points at one rule instead of a black box.
+
+## Model catalog (no GPU)
+
+The other half of the one-click chain: which model and quant fit a given VRAM/RAM pair.
+
+```
+flagtune models
+flagtune models --vram-mib 8192 --ram-mib 16384 --use code
+flagtune models --matrix
+```
+
+The catalog is editorial data in `catalog/models.json`: file sizes per quant, native and practical
+context, measured KV growth per 1K tokens, license, modalities and a per-use tier. The fit is
+arithmetic — weights + KV at the target context + 768 MiB overhead against usable memory — and it
+never loads a model. Three outcomes:
+
+* `full GPU` — the whole thing fits with headroom.
+* `offload` — a MoE whose experts spill to host RAM (host requirement shown; dense models are
+  never marked partial).
+* `CPU` — RAM-only; useful for a small model, single-digit tok/s for a large one.
+
+Tiers are curation for ranking, not a benchmark: a model with no tier for the requested use is
+filtered out, and the matrix picks one model per use per hardware class. The KV slopes say whether
+they are measured or estimated in the JSON. `catalog/matrix.md` is generated with
+`flagtune models --matrix > catalog/matrix.md`; it is fit arithmetic, not a promise of tok/s.
+
+This is the seed of the recommendation layer for the larger "one-click local AI" idea: detect
+hardware → pick a model/quant that fits → tune its flags → serve it. It stays standalone; nothing
+here reads `profiles.json` or calls a running gateway.
 
 ## Why it is fast
 
