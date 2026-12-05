@@ -886,7 +886,7 @@ function renderHome() {
     body = `<div class="card-h"><h2>${isRun ? 'Rodando agora' : 'Recomendado para esta máquina'}</h2><a href="#/models" class="sub" style="color:var(--acc)">Escolher outro</a></div>
       <div style="display:flex;gap:12px;align-items:center;margin-top:4px">${face(r.id, 'lg', isRun)}<div style="min-width:0">
         <div style="font-weight:500;font-size:17px">${esc(r.name)}</div><div class="tags" style="margin-top:4px">${tagHtml(['recommended', r.moe ? 'moe' : 'dense'].concat(r.looped ? ['looped'] : []))}</div></div></div>
-      <p class="why">${esc(r.fit_text)} · ${gbn(r.download_gb)} · contexto ${kctx(r.context)}${inst?.decode_tok_s ? ` · ${tok(inst.decode_tok_s)} tok/s medidos` : ''}</p>
+      <p class="why">${esc(r.fit_text)} · ${gbn(r.download_gb)} · contexto ${kctx(presetContext(r))}${inst?.decode_tok_s ? ` · ${tok(inst.decode_tok_s)} tok/s medidos` : ''}</p>
       <div class="actions"><button class="pri lg" data-h="${a}">${esc(label)}</button></div>`;
   }
   patch('#homeModel', body);
@@ -931,7 +931,7 @@ $('#v-home').addEventListener('click', async (e) => {
   } else if (a === 'install' || a === 'resume') {
     const m = b.dataset.id ? S.installed.find(x => x.id === b.dataset.id) : null;
     const choice = m ? { id: m.catalog_id, quant: m.quant, context: m.context, name: m.name, grade: m.grade || 'ok' }
-      : { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb };
+      : { id: r.id, quant: r.quant, context: presetContext(r), name: r.name, grade: 'ok', download_gb: r.download_gb };
     const left = m && m.bytes_total ? gb(m.bytes_total - m.bytes_done) : gbn(choice.download_gb);
     if (!confirm(`Baixar ${left} para ${S.models_dir}? Dá para cancelar; o que já baixou fica guardado.`)) return;
     const id = await startInstall(choice);
