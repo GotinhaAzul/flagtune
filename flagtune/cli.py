@@ -53,6 +53,8 @@ def _print_info(model, hw) -> None:
             verdict = "CPU only"
         elif need <= budget:
             verdict = "fits (%.0f / %.0f MiB)" % (need, budget)
+        elif model.is_moe:
+            verdict = "needs expert offload (%.0f / %.0f MiB)" % (need, budget)
         else:
             verdict = "does not fit (%.0f / %.0f MiB)" % (need, budget)
         print("  %-8s ctx %6d  %s" % (name, ctx, verdict))

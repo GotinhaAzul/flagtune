@@ -78,6 +78,11 @@ def fit_context(model: ModelInfo, hw: Hardware, preset: Preset, override: Option
     usable = usable_vram_mib(hw, preset)
     if kv_tok <= 0:
         return native
+    if model.is_moe and model.weights_mib > usable:
+        # MoE that cannot be fully resident: experts move to the host, so the
+        # KV cache can use the card. 128K is the practical long-context tier;
+        # the load check walks it down if compute buffers disagree.
+        return min(native, 131072)
     ctx = int((usable - model.weights_mib) / kv_tok)
     ctx = max(MIN_CONTEXT, min(ctx, native))
     return (ctx // 1024) * 1024

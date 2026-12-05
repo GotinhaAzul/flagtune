@@ -77,6 +77,12 @@ def test_quality_context_is_the_largest_that_fits():
     assert 70000 < ctx <= 131072
 
 
+def test_moe_quality_context_stays_at_the_long_context_tier():
+    m = make_model(layers=40, size_gib=30, moe=True)
+    ctx = fit_context(m, HW, get("quality"), None)
+    assert ctx == 131072
+
+
 def test_explicit_context_is_clamped_to_native():
     m = make_model()
     assert fit_context(m, HW, get("balanced"), 999999) == 131072

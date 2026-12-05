@@ -89,7 +89,7 @@ def report(
 
     stage2 = [m for m in outcome.measurements if m.stage == "confirm"]
     if stage2:
-        lines.append("confirmed (512/128, %d reps)" % 3)
+        lines.append("confirmed (512/128, 3 reps)")
         for m in sorted(stage2, key=lambda x: x.score, reverse=True):
             if m.ok:
                 lines.append(

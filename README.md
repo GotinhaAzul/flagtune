@@ -21,7 +21,7 @@ than you allowed.
 |---|---|---|---|---|
 | `fastest` | q8_0 or q4_0 | 8K | 256 MiB | decode, 80/20 |
 | `balanced` | q8_0 | 32K | 512 MiB | decode and prefill equally |
-| `quality` | q8_0 | largest that fits | 1 GiB | prefill, 70/30 |
+| `quality` | q8_0 | largest that fits (128K when a MoE needs expert offload) | 1 GiB | prefill, 70/30 |
 
 * **fastest** — everything for tokens per second: KV precision may drop to q4_0, context is kept
   small, and partial offload is allowed when the model does not fit.
@@ -29,7 +29,9 @@ than you allowed.
   weighed the same.
 * **quality** — 8-bit KV, the largest context that fits with a full gigabyte of headroom, prefill
   weighted higher because long prompts are what hurt at that size. No partial dense offload: if
-  the model does not fit, flagtune says so instead of silently streaming layers over PCIe.
+  the model does not fit, flagtune says so instead of silently streaming layers over PCIe. On a
+  MoE too large to be fully resident, the context target is 128K (or native, if smaller) and
+  experts move to the host; the load check walks the context down if the compute buffers disagree.
 
 `quality` here means "the trades the owner of the machine chose", not a quality score. flagtune
 never touches the weights and never quantizes anything.
@@ -114,7 +116,8 @@ standard deviation, the chosen flags, the validation result and the argv.
 * No quality benchmark. The presets bound the quality trade (cache type, headroom, context); if you
   need to compare models or quants, that is a different tool.
 * No AMD/Apple VRAM detection yet (CPU tuning works; pass `--vram-mib`).
-* Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not searched in 0.1.
+* Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not searched in 0.1, and
+  neither are per-tensor `--override-tensor` patterns (the `-ncmoe` ladder is the MoE lever).
 
 ## Status
 
