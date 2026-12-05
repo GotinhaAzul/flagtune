@@ -6,6 +6,7 @@
     {
       "id": "qwen4-35b-a3b",
       "name": "Argus / Qwen4-35B-A3B",
+      "repo": "unsloth/Qwen4-35B-A3B-GGUF",
       "params_total_b": 56.8,
       "params_active_b": 3.0,
       "moe": true,
@@ -23,6 +24,7 @@
     {
       "id": "inkling2-mini",
       "name": "Inkling 2 Mini",
+      "repo": "unsloth/Inkling-2-Mini-GGUF",
       "params_total_b": 26.2,
       "params_active_b": 3.4,
       "moe": true,
@@ -40,6 +42,7 @@
     {
       "id": "gemma4-12b",
       "name": "Gemma 4 12B IT",
+      "repo": "unsloth/gemma-4-12b-it-GGUF",
       "params_total_b": 12.0,
       "params_active_b": 12.0,
       "moe": false,
@@ -56,6 +59,7 @@
     {
       "id": "groot-19b-a3b",
       "name": "Groot 19B-A3B",
+      "repo": "GrootTeam/Groot-19B-A3B-261023-GGUF",
       "params_total_b": 19.0,
       "params_active_b": 3.0,
       "moe": true,
@@ -73,6 +77,7 @@
     {
       "id": "nemotron3.5-bolt-e4b",
       "name": "Nemotron 3.5 Bolt E4B",
+      "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
       "params_total_b": 8.0,
       "params_active_b": 8.0,
       "moe": false,
@@ -89,6 +94,7 @@
     {
       "id": "minicpm-ocr",
       "name": "MiniCPM-OCR 1.0",
+      "repo": "openbmb/MiniCPM-OCR-1.0-gguf",
       "params_total_b": 1.3,
       "params_active_b": 1.3,
       "moe": false,
@@ -105,6 +111,7 @@
     {
       "id": "qwen38-27b",
       "name": "Qwen3.8-27B (Swift)",
+      "repo": "unsloth/Qwen3.8-27B-GGUF",
       "params_total_b": 27.0,
       "params_active_b": 27.0,
       "moe": false,
@@ -122,6 +129,7 @@
     {
       "id": "flint-1.1",
       "name": "Flint 1.1",
+      "repo": "RecursiveSI/flint-v1.1",
       "params_total_b": 39.8,
       "params_active_b": 2.5,
       "moe": true,

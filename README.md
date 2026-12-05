@@ -54,9 +54,21 @@ format, whether the engine can offload at all); the score then weighs native for
 model fits, single-user versus concurrent serving, and setup cost. Every row carries its reasons,
 so a wrong verdict points at one rule instead of a black box.
 
-## Model catalog (no GPU)
+## One model (the beginner path)
 
-The other half of the one-click chain: which model and quant fit a given VRAM/RAM pair.
+The product goal is one download, not a catalog. `pick` chooses exactly one model and one quant
+for this machine:
+
+```
+flagtune pick
+```
+
+It requires a full GPU fit (partial offload only when nothing fits fully), a model with a chat
+tier, and a sane quant — `Q4_K_M` first, then Q5/Q8/IQ4. The output is a repo, a download size, the
+context target, the license and the measured evidence behind the choice. On a CPU-only host it
+picks the smallest S-tier model instead of the largest.
+
+The full catalog stays available as the advanced view:
 
 ```
 flagtune models

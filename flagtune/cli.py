@@ -209,7 +209,9 @@ def _fit_dict(fit) -> dict:
     return {
         "id": fit.model.id,
         "name": fit.model.name,
+        "repo": fit.model.repo,
         "quant": fit.quant,
+        "download_gb": fit.model.quants.get(fit.quant),
         "status": fit.status,
         "context": fit.context,
         "max_ctx": fit.max_ctx,
@@ -219,9 +221,56 @@ def _fit_dict(fit) -> dict:
         "host_gib": round(fit.host_mib / 1024.0, 2),
         "tier": fit.model.tiers.get("chat", 0),
         "license": fit.model.license,
+        "modalities": fit.model.modalities,
         "evidence": fit.model.evidence,
         "reason": fit.reason,
     }
+
+
+def _pick(args) -> int:
+    try:
+        models = catalog_mod.load(args.catalog)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        print("flagtune: catalog: %s" % e, file=sys.stderr)
+        return 2
+    hw = detect(args.vram_mib)
+    vram = args.vram_mib or hw.vram_total_mib
+    ram = args.ram_mib or hw.ram_total_mib
+    unified = args.unified or hw.unified_memory
+    fit = catalog_mod.pick_model(models, vram, ram, args.context, unified)
+    if fit is None:
+        print("flagtune: nothing in the catalog fits this machine safely", file=sys.stderr)
+        return 3
+
+    if args.json:
+        print(json.dumps({
+            "hardware": _hw_dict(hw),
+            "vram_mib": vram,
+            "ram_mib": ram,
+            "unified": unified,
+            "context": args.context,
+            "one": _fit_dict(fit),
+        }, indent=2))
+        return 0
+
+    label = {"full": "full GPU", "partial": "offload", "cpu": "CPU"}[fit.status]
+    tier = catalog_mod.TIER_NAMES.get(fit.model.tiers.get("chat", 0), "-")
+    print("one model for this machine")
+    print("  %s · %s" % (fit.model.name, fit.quant))
+    print("  %.1f GB download · %dK target · %s · up to %dK" % (
+        fit.model.quants[fit.quant], args.context // 1024, label, fit.max_ctx // 1024))
+    if fit.model.repo:
+        print("  %s · %s · %s" % (
+            fit.model.repo, fit.model.license, ", ".join(fit.model.modalities)))
+    extra = ""
+    if fit.status == "partial":
+        extra = ", %.1f GiB on the host" % (fit.host_mib / 1024.0)
+    print("  why: tier %s chat, %s%s" % (tier, fit.reason, extra))
+    if fit.model.evidence:
+        print("  measured: %s" % fit.model.evidence)
+    print("")
+    print("next: download the GGUF, then `flagtune tune <model.gguf> --llama-bin DIR`")
+    return 0
 
 
 def _models(args) -> int:
@@ -357,7 +406,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--catalog", help="path to models.json")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("pick", help="choose one model for this machine (beginner path)")
+    p.add_argument("--vram-mib", type=int, default=0, help="override detected VRAM")
+    p.add_argument("--ram-mib", type=int, default=0, help="override detected RAM")
+    p.add_argument("--context", type=int, default=32768, help="context to fit (default 32K)")
+    p.add_argument("--unified", action="store_true", help="Apple/unified memory")
+    p.add_argument("--catalog", help="path to models.json")
+    p.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
+
+    if args.command == "pick":
+        return _pick(args)
 
     if args.command == "models":
         return _models(args)

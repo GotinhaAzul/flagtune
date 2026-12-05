@@ -29,6 +29,7 @@ REQUIRED = (
 class Model:
     id: str
     name: str
+    repo: str
     params_total_b: float
     params_active_b: float
     moe: bool
@@ -88,6 +89,7 @@ def load(path: Optional[str] = None) -> List[Model]:
             Model(
                 id=raw["id"],
                 name=raw["name"],
+                repo=raw.get("repo", ""),
                 params_total_b=float(raw["params_total_b"]),
                 params_active_b=float(raw["params_active_b"]),
                 moe=bool(raw["moe"]),
@@ -168,6 +170,72 @@ def best_quant(
 
 def _status_rank(status: str) -> int:
     return {"full": 3, "partial": 2, "cpu": 1}.get(status, 0)
+
+
+PREFERRED_QUANTS = [
+    "Q4_K_M", "UD-Q4_K_XL", "UD-Q5_K_XL", "Q5_K_M",
+    "IQ4_XS", "UD-IQ4_XS", "Q8_0", "IQ3_S", "UD-IQ3_XXS",
+    "UD-Q3_K_XL", "UD-Q2_K_XL", "UD-IQ1_M",
+]
+
+
+def pick_quant(
+    model: Model,
+    vram_mib: int,
+    ram_mib: int,
+    context: int,
+    unified: bool = False,
+    status: str = "full",
+) -> Optional[Fit]:
+    """Choose one quant: a sane default first, then the largest that fits."""
+    fits = {q: fit_model(model, q, vram_mib, ram_mib, context, unified) for q in model.quants}
+    for quant in PREFERRED_QUANTS:
+        fit = fits.get(quant)
+        if fit is not None and fit.status == status:
+            return fit
+    for quant in sorted(fits, key=lambda q: model.quants[q], reverse=True):
+        if fits[quant].status == status:
+            return fits[quant]
+    return None
+
+
+def pick_model(
+    models: List[Model],
+    vram_mib: int,
+    ram_mib: int,
+    context: int = 32768,
+    unified: bool = False,
+) -> Optional[Fit]:
+    """One model for a beginner: full GPU, vision-capable, sane quant.
+
+    Full fit only on a GPU; partial offload is the fallback when nothing fits
+    fully. On a CPU-only host, prefer the smallest S-tier model.
+    """
+    gpu = unified or vram_mib > 0
+    candidates = []
+    for model in models:
+        if model.tiers.get("chat", 0) < 2:
+            continue
+        fit = pick_quant(model, vram_mib, ram_mib, context, unified,
+                         "full" if gpu else "cpu")
+        if fit is not None:
+            candidates.append(fit)
+    if not candidates and gpu:
+        for model in models:
+            if model.tiers.get("chat", 0) < 2:
+                continue
+            fit = pick_quant(model, vram_mib, ram_mib, context, unified, "partial")
+            if fit is not None:
+                candidates.append(fit)
+    if not candidates:
+        return None
+    if gpu:
+        candidates.sort(key=lambda f: (f.model.tiers.get("chat", 0), f.model.params_total_b),
+                        reverse=True)
+    else:
+        candidates.sort(key=lambda f: (f.model.tiers.get("chat", 0), -f.model.params_total_b),
+                        reverse=True)
+    return candidates[0]
 
 
 def _use_tier(model: Model, use: str) -> int:

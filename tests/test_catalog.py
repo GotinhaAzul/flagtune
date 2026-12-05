@@ -76,3 +76,41 @@ def test_matrix_markdown_has_a_row_per_class():
     text = catalog.matrix_markdown(catalog.load(), 32768)
     assert text.count("\n|") >= len(catalog.CLASSES)
     assert "⤓" in text
+
+
+def test_pick_16gb_is_gemma_q4():
+    fit = catalog.pick_model(catalog.load(), 16384, 32768, 32768)
+    assert fit is not None
+    assert fit.model.id == "gemma4-12b"
+    assert fit.quant == "Q4_K_M"
+    assert fit.status == "full"
+
+
+def test_pick_8gb_is_the_small_vision_model():
+    fit = catalog.pick_model(catalog.load(), 8192, 16384, 32768)
+    assert fit is not None
+    assert fit.model.id == "nemotron3.5-bolt-e4b"
+    assert fit.status == "full"
+
+
+def test_pick_48gb_is_the_large_moe():
+    fit = catalog.pick_model(catalog.load(), 49152, 131072, 32768)
+    assert fit is not None
+    assert fit.model.id == "qwen4-35b-a3b"
+    assert fit.quant == "UD-IQ4_XS"
+    assert fit.status == "full"
+
+
+def test_pick_apple_32gb_drops_to_the_smaller_quant():
+    fit = catalog.pick_model(catalog.load(), 0, 32768, 32768, unified=True)
+    assert fit is not None
+    assert fit.model.id == "qwen4-35b-a3b"
+    assert fit.quant == "UD-IQ3_XXS"
+    assert fit.status == "full"
+
+
+def test_pick_cpu_prefers_the_smallest_s_tier():
+    fit = catalog.pick_model(catalog.load(), 0, 32768, 32768)
+    assert fit is not None
+    assert fit.model.id == "nemotron3.5-bolt-e4b"
+    assert fit.status == "cpu"

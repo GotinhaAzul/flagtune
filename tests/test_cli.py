@@ -150,3 +150,11 @@ def test_models_matrix_prints_every_class(capsys):
     assert "8 GB / 16 GB RAM" in out
     assert "Apple 64 GB unified" in out
     assert "CPU only / 32 GB" in out
+
+
+def test_pick_returns_exactly_one_model(capsys):
+    rc = cli.main(["pick", "--vram-mib", "16384", "--ram-mib", "32768", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert payload["one"]["id"] == "gemma4-12b"
+    assert payload["one"]["repo"] == "unsloth/gemma-4-12b-it-GGUF"
