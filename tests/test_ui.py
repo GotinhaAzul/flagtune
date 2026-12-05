@@ -593,3 +593,67 @@ def test_cli_install_dry_run_still_works(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert code == 0
     assert "one model:" in out and "dry run: nothing downloaded" in out and "tune:" in out
+
+
+# --- manual browse
+
+
+def test_models_endpoint_has_badges_recommended_and_manual_order(app_server):
+    base, _app = app_server()
+    status, data = get(base + "/api/models")
+    assert status == 200
+    models = data["models"]
+    ids = [m["id"] for m in models]
+    assert ids[:3] == ["qwen4-35b-a3b", "qwen38-27b", "inkling2-mini"]
+    by = {m["id"]: m for m in models}
+    assert by["qwen4-35b-a3b"]["badges"][:2] == ["recommended", "moe"]
+    assert [m for m in models if "recommended" in m["badges"]] == [by["qwen4-35b-a3b"]]
+    assert "dense" in by["qwen38-27b"]["badges"] and by["qwen38-27b"]["manual_rank"] == 2
+    ink = by["inkling2-mini"]
+    assert {"moe", "looped"} <= set(ink["badges"]) and ink["loop"]["passes"] == 48
+    assert ink["manual_noted"] and "ousado" in ink["personality"]
+    assert "previsível" in by["qwen38-27b"]["personality"]
+    q38 = {q["quant"]: q for q in by["qwen38-27b"]["quants"]}
+    assert q38["IQ4_XS"]["grade"] == "no" and q38["IQ3_S"]["grade"] == "ok"
+    assert data["manual"]["vram_gb"] == 16 and data["manual"]["ram_gb"] == 32
+    for m in models:  # badges agree with the grade of the default quant
+        assert ("nofit" in m["badges"]) == (m["grade"] == "no")
+        assert ("tight" in m["badges"]) == (m["grade"] == "tight")
+        assert ("moe" in m["badges"]) != ("dense" in m["badges"])
+    _s, state = get(base + "/api/state")
+    assert state["recommendation"]["id"] == "qwen4-35b-a3b" and state["recommendation"]["looped"] is False
+
+
+def test_no_fit_install_is_refused_unless_forced_and_never_autostarts(app_server, hub, monkeypatch):
+    fake_tune(monkeypatch)
+    base, app = app_server()
+    q = "IQ4_XS"
+    hub.files = {"m-%s.gguf" % q: os.urandom(4096)}
+    status, body = post(base + "/api/install", {"model": "qwen38-27b", "quant": q, "context": 32768,
+                                                "start": True})
+    assert status == 409 and body["grade"] == "no"
+    assert hub.requests == []
+    # dry run of a no-fit pick is allowed (it only plans)
+    status, body = post(base + "/api/install", {"model": "qwen38-27b", "quant": q, "dry_run": True})
+    assert status == 202
+    events(base, body["job_id"])
+    # forced: downloads, but start is dropped
+    status, body = post(base + "/api/install", {"model": "qwen38-27b", "quant": q, "context": 32768,
+                                                "start": True, "force": True, "no_tune": True})
+    assert status == 202
+    snaps = events(base, body["job_id"])
+    assert snaps[-1]["stage"] == "done" and snaps[-1]["start"] is False
+    assert "starting" not in [s["stage"] for s in snaps]
+    assert app.runner.status()["state"] == "idle"
+    _s, state = get(base + "/api/state")
+    [entry] = state["installed"]
+    assert entry["grade"] == "no"
+    # starting it needs force too
+    status, body = post(base + "/api/models/%s/start" % entry["id"])
+    assert status == 409
+
+
+def test_unknown_manual_quant_is_rejected(app_server):
+    base, _app = app_server()
+    status, body = post(base + "/api/install", {"model": "qwen38-27b", "quant": "Q9_NOPE"})
+    assert status == 400

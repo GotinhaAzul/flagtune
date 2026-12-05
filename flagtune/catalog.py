@@ -44,10 +44,19 @@ class Model:
     evidence: str
     notes: str
     tune_args: List[str] = field(default_factory=list)
+    # Looped architectures run one block of weights several times per token,
+    # e.g. {"blocks": 24, "passes": 48}. Empty for ordinary models.
+    loop: Dict[str, object] = field(default_factory=dict)
+    # Short editorial note on how the model behaves, {"en": ..., "pt": ...}.
+    personality: Dict[str, str] = field(default_factory=dict)
 
     @property
     def tier_max(self) -> int:
         return max(self.tiers.values()) if self.tiers else 0
+
+    @property
+    def looped(self) -> bool:
+        return bool(self.loop)
 
 
 @dataclass
@@ -211,6 +220,8 @@ def load(path: Optional[str] = None) -> List[Model]:
                 evidence=raw.get("evidence", ""),
                 notes=raw.get("notes", ""),
                 tune_args=list(raw.get("tune_args", [])),
+                loop=dict(raw.get("loop") or {}),
+                personality=dict(raw.get("personality") or {}),
             )
         )
     return out
@@ -258,6 +269,106 @@ def fit_model(
                        reason="experts on the host")
     return Fit(model, quant, "no", ctx, 0, weights, kv, total,
                reason="needs %.1f GiB VRAM + KV; no safe offload" % (weights / 1024.0))
+
+
+# A fit "loads but with little headroom" when, by the same arithmetic:
+TIGHT_VRAM_HEADROOM_MIB = 1024   # full GPU with under 1 GiB left after weights + KV
+TIGHT_HOST_SHARE = 0.60          # offload using >60% of usable RAM (the ceiling is 65%)
+TIGHT_CPU_SHARE = 0.80           # CPU-only using >80% of usable RAM
+
+
+def fit_grade(fit: Fit, vram_mib: int, ram_mib: int, unified: bool = False) -> str:
+    """Collapse a Fit into what a beginner must know: "ok", "tight" or "no".
+
+    `no` is fit_model's own verdict. `tight` means it loads by the arithmetic
+    but close to an edge: under 1 GiB of VRAM headroom when fully resident,
+    host experts near the offload ceiling, or a CPU load near all of RAM.
+    """
+    if fit.status == "no":
+        return "no"
+    _vram_cap, ram_cap = _caps(vram_mib, ram_mib, unified)
+    if fit.status == "full" and fit.headroom_mib < TIGHT_VRAM_HEADROOM_MIB:
+        return "tight"
+    if fit.status == "partial" and ram_cap and fit.host_mib > ram_cap * TIGHT_HOST_SHARE:
+        return "tight"
+    if fit.status == "cpu" and ram_cap and fit.total_mib > ram_cap * TIGHT_CPU_SHARE:
+        return "tight"
+    return "ok"
+
+
+def manual_row(tiers: dict, vram_mib: int, ram_mib: int, unified: bool = False) -> Optional[dict]:
+    """The owner's hand-ordered list for the largest budget this machine reaches."""
+    rows = tiers.get("manual") or []
+    vram_gb = 0 if unified else vram_mib * 1.048576 / 1000.0
+    ram_gb = ram_mib * 1.048576 / 1000.0
+    reach = [r for r in rows if r.get("vram_gb", 0) <= vram_gb + 0.5 and r.get("ram_gb", 0) <= ram_gb + 0.5]
+    if not reach:
+        return None
+    return max(reach, key=lambda r: (r.get("vram_gb", 0), r.get("ram_gb", 0)))
+
+
+DEFAULT_BROWSE_CONTEXT = 32768
+
+
+def browse(
+    models: List[Model],
+    vram_mib: int,
+    ram_mib: int,
+    unified: bool = False,
+    tiers: Optional[dict] = None,
+) -> dict:
+    """Every catalog model fitted to this machine, for a manual override.
+
+    Each entry has every quant's fit and grade; the default quant/context come
+    from the ladder pick, then the manual row, then the best-fitting quant at
+    32K. Order: Recommended, the manual row, then ok/tight/no by chat tier.
+    """
+    data = tiers if tiers is not None else load_tiers()
+    pick, _kind, _rung = pick_tier(models, vram_mib, ram_mib, unified, tiers=data)
+    manual = manual_row(data, vram_mib, ram_mib, unified)
+    manual_by_id = {}
+    for rank, row in enumerate((manual or {}).get("models", []), 1):
+        manual_by_id[row["model"]] = dict(row, rank=rank)
+
+    rank_grade = {"ok": 0, "tight": 1, "no": 2}
+    entries = []
+    for model in models:
+        override = manual_by_id.get(model.id)
+        if pick is not None and pick.model.id == model.id:
+            quant, context = pick.quant, pick.context
+        elif override and override.get("quant") in model.quants:
+            quant, context = override["quant"], int(override.get("context") or DEFAULT_BROWSE_CONTEXT)
+        else:
+            quant, context = None, min(DEFAULT_BROWSE_CONTEXT, model.practical_ctx)
+        fits = {}
+        for q in sorted(model.quants, key=lambda q: model.quants[q], reverse=True):
+            fit = fit_model(model, q, vram_mib, ram_mib, context, unified)
+            fits[q] = (fit, fit_grade(fit, vram_mib, ram_mib, unified))
+        if quant is None:
+            ordered = sorted(fits, key=lambda q: (rank_grade[fits[q][1]], -_status_rank(fits[q][0].status),
+                                                  -model.quants[q]))
+            quant = ordered[0]
+        entries.append({
+            "model": model,
+            "quant": quant,
+            "context": context,
+            "fits": fits,
+            "grade": fits[quant][1],
+            "recommended": pick is not None and pick.model.id == model.id,
+            "manual": override,
+        })
+
+    def order(e):
+        return (
+            0 if e["recommended"] else 1,
+            e["manual"]["rank"] if e["manual"] else 99,
+            rank_grade[e["grade"]],
+            -e["model"].tiers.get("chat", 0),
+            -e["model"].params_total_b,
+        )
+
+    entries.sort(key=order)
+    return {"entries": entries, "manual": manual, "pick": pick}
 
 
 def best_quant(

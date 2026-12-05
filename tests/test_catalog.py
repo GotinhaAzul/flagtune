@@ -180,3 +180,66 @@ def test_tiers_text_has_the_three_sections():
     assert "VRAM" in text
     assert "RAM + VRAM" in text
     assert "16+32" in text
+
+
+# --- manual browse: loop/personality metadata, fit grades, manual order
+
+
+def by_id():
+    return {m.id: m for m in catalog.load()}
+
+
+def test_looped_and_personality_metadata_load():
+    models = by_id()
+    ink = models["inkling2-mini"]
+    assert ink.looped and ink.loop["blocks"] == 24 and ink.loop["passes"] == 48
+    assert "ousado" in ink.personality["pt"] and "adventurous" in ink.personality["en"]
+    assert "previsível" in models["qwen38-27b"].personality["pt"]
+    assert not models["qwen4-35b-a3b"].looped and not models["qwen38-27b"].looped
+
+
+def test_fit_grade_marks_tight_and_no_from_the_arithmetic():
+    m = by_id()["qwen38-27b"]
+    roomy = catalog.Fit(m, "IQ3_S", "full", 32768, 65536, 11000, 1200, 13000, headroom_mib=2200)
+    edge = catalog.Fit(m, "IQ3_S", "full", 32768, 65536, 11000, 1200, 15500, headroom_mib=300)
+    host_heavy = catalog.Fit(m, "IQ3_S", "partial", 32768, 65536, 30000, 2000, 32000, host_mib=19000)
+    host_ok = catalog.Fit(m, "IQ3_S", "partial", 32768, 65536, 30000, 2000, 32000, host_mib=12000)
+    none = catalog.Fit(m, "IQ4_XS", "no", 32768, 0, 14000, 1200, 16000)
+    vram, ram = 16311, 31952  # usable RAM 30928 -> 60% = 18557 MiB
+    assert catalog.fit_grade(roomy, vram, ram) == "ok"
+    assert catalog.fit_grade(edge, vram, ram) == "tight"
+    assert catalog.fit_grade(host_heavy, vram, ram) == "tight"
+    assert catalog.fit_grade(host_ok, vram, ram) == "ok"
+    assert catalog.fit_grade(none, vram, ram) == "no"
+    # And a real one: Qwen3.8 IQ4_XS at 32K is dense and too big for 16 GB.
+    real = catalog.fit_model(m, "IQ4_XS", vram, ram, 32768)
+    assert catalog.fit_grade(real, vram, ram) == "no"
+
+
+def test_manual_row_for_16_plus_32_is_qwen4_then_qwen38_with_inkling_noted():
+    tiers = catalog.load_tiers()
+    row = catalog.manual_row(tiers, 16311, 31952)
+    ids = [r["model"] for r in row["models"]]
+    assert ids == ["qwen4-35b-a3b", "qwen38-27b", "inkling2-mini"]
+    assert row["models"][2].get("noted") and row["models"][2].get("note")
+    assert catalog.manual_row(tiers, 8192, 16384) is None
+
+
+def test_browse_puts_recommended_then_manual_order_and_keeps_no_fits_visible():
+    models = catalog.load()
+    result = catalog.browse(models, 16311, 31952)
+    entries = result["entries"]
+    assert len(entries) == len(models)  # nothing hidden
+    assert [e["model"].id for e in entries[:3]] == ["qwen4-35b-a3b", "qwen38-27b", "inkling2-mini"]
+    assert entries[0]["recommended"] and sum(e["recommended"] for e in entries) == 1
+    pick, _k, _r = catalog.pick_tier(models, 16311, 31952)
+    assert (entries[0]["quant"], entries[0]["context"]) == (pick.quant, pick.context)
+    assert entries[1]["quant"] == "IQ3_S" and entries[1]["grade"] == "ok"
+    assert entries[1]["fits"]["IQ4_XS"][1] == "no"  # the other quant is visible, graded no
+
+    small = catalog.browse(models, 6144, 8192)["entries"]
+    assert len(small) == len(models)
+    grades = {e["model"].id: e["grade"] for e in small}
+    assert grades["qwen4-35b-a3b"] == "no"
+    order = [e["grade"] for e in small if not e["recommended"]]
+    assert order == sorted(order, key=["ok", "tight", "no"].index)

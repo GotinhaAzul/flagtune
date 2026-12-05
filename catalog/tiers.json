@@ -36,5 +36,13 @@
     {"vram_gb": 24, "ram_gb": 64, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
     {"vram_gb": 32, "ram_gb": 64, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
     {"vram_gb": 48, "ram_gb": 128, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072}
+  ],
+  "manual": [
+    {"vram_gb": 16, "ram_gb": 32, "note": "Owner's manual order for a 16 GB card with 32 GB of RAM.", "models": [
+      {"model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+      {"model": "qwen38-27b", "quant": "IQ3_S", "context": 32768},
+      {"model": "inkling2-mini", "quant": "UD-IQ3_XXS", "context": 65536, "noted": true,
+       "note": "Alternative voice: more adventurous/human than Qwen3.8; looped (24 blocks, 48 passes)."}
+    ]}
   ]
 }

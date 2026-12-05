@@ -114,6 +114,24 @@ tunes it and opens the chat. The installed list starts, stops and resumes models
 * `GET /api/state` is everything the page shows: hardware, recommendation, installed models,
   running model with its exact command, active jobs, whether llama.cpp was found.
 
+**Escolher outro modelo** (`#/models`, `GET /api/models`) is the manual override: every catalog
+model, fitted to this machine with `catalog.fit_model`, with a quant selector and badges:
+
+| badge | meaning |
+|---|---|
+| Recomendado | the `pick_tier` choice for this machine |
+| Encaixe justo (tight) | loads by the arithmetic, near an edge: under 1 GiB VRAM headroom when fully resident, host experts above 60% of usable RAM (the offload ceiling is 65%), or a CPU load above 80% of RAM |
+| Não cabe (no fit) | `fit_model` says it does not load; shown, but install is disabled |
+| MoE / Denso | `moe` in the catalog |
+| Loop | the catalog's `loop` metadata (e.g. Inkling 2 Mini: 24 blocks, 48 passes) |
+
+`catalog.fit_grade()` defines tight/no; `catalog.browse()` orders the list: Recommended first, then
+the owner's hand-ordered row for this budget (`manual` in `tiers.json`; for 16 GB + 32 GB:
+Qwen4, then Qwen3.8, with Inkling 2 Mini noted as the alternative voice), then the rest by grade
+and chat tier. A model's optional `personality` (pt/en) is shown on its card. Tight fits are
+installed without auto-start unless the user ticks it; a no-fit install or start is refused with
+409 unless the request sends `force`, and even then it never auto-starts.
+
 `HF_ENDPOINT` points the downloader at a Hugging Face mirror.
 
 Each rung is the best model judged worth running at that memory budget, not the largest thing that

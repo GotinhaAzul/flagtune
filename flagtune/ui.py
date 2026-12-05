@@ -511,6 +511,8 @@ class App:
             "license": model.license,
             "modalities": model.modalities,
             "moe": model.moe,
+            "looped": model.looped,
+            "personality": model.personality.get("pt") or model.personality.get("en", ""),
             "params_total_b": model.params_total_b,
             "params_active_b": model.params_active_b,
             "fit": fit.status,
@@ -527,6 +529,92 @@ class App:
             "installed": installed,
         }
 
+    def grade_for(self, model_id: str, quant: str, context: int) -> Optional[dict]:
+        """fit_model + fit_grade for one catalog model/quant/context on this machine."""
+        model = next((m for m in self.models() if m.id == model_id), None)
+        if model is None or quant not in model.quants:
+            return None
+        vram, ram, unified = self.budget()
+        fit = catalog_mod.fit_model(model, quant, vram, ram, context or catalog_mod.DEFAULT_BROWSE_CONTEXT,
+                                    unified)
+        return {"grade": catalog_mod.fit_grade(fit, vram, ram, unified), "status": fit.status,
+                "reason": fit.reason}
+
+    def browse(self) -> dict:
+        vram, ram, unified = self.budget()
+        models = self.models()
+        data = catalog_mod.browse(models, vram, ram, unified)
+        installed = {m["catalog_id"]: m for m in installed_models(self.cfg.models_dir)}
+        out = []
+        for e in data["entries"]:
+            model = e["model"]
+            quants = []
+            for q, (fit, grade) in e["fits"].items():
+                quants.append({
+                    "quant": q,
+                    "download_gb": model.quants[q],
+                    "context": fit.context,
+                    "status": fit.status,
+                    "fit_label": FIT_LABELS.get(fit.status, ("tight", ""))[0],
+                    "fit_text": FIT_LABELS.get(fit.status, ("", ""))[1],
+                    "grade": grade,
+                    "total_gib": round(fit.total_mib / 1024.0, 1),
+                    "host_gib": round(fit.host_mib / 1024.0, 1),
+                    "headroom_gib": round(fit.headroom_mib / 1024.0, 1),
+                    "reason": fit.reason,
+                })
+            badges = []
+            if e["recommended"]:
+                badges.append("recommended")
+            if e["grade"] == "tight":
+                badges.append("tight")
+            elif e["grade"] == "no":
+                badges.append("nofit")
+            badges.append("moe" if model.moe else "dense")
+            if model.looped:
+                badges.append("looped")
+            manual = e["manual"]
+            out.append({
+                "id": model.id,
+                "name": model.name,
+                "repo": model.repo,
+                "badges": badges,
+                "recommended": e["recommended"],
+                "grade": e["grade"],
+                "quant": e["quant"],
+                "context": e["context"],
+                "quants": quants,
+                "moe": model.moe,
+                "looped": model.looped,
+                "loop": model.loop,
+                "params_total_b": model.params_total_b,
+                "params_active_b": model.params_active_b,
+                "native_ctx": model.native_ctx,
+                "practical_ctx": model.practical_ctx,
+                "license": model.license,
+                "modalities": model.modalities,
+                "tier": catalog_mod.TIER_NAMES.get(model.tiers.get("chat", 0), "-"),
+                "personality": model.personality.get("pt") or model.personality.get("en", ""),
+                "notes": model.notes,
+                "evidence": model.evidence,
+                "manual_rank": manual["rank"] if manual else None,
+                "manual_noted": bool(manual and manual.get("noted")),
+                "manual_note": (manual or {}).get("note", ""),
+                "installed": installed.get(model.id),
+            })
+        manual = data["manual"]
+        return {
+            "models": out,
+            "manual": {"vram_gb": manual.get("vram_gb"), "ram_gb": manual.get("ram_gb"),
+                       "note": manual.get("note", "")} if manual else None,
+            "budget": {"vram_mib": vram, "ram_mib": ram, "unified": unified},
+            "thresholds": {
+                "tight_vram_headroom_mib": catalog_mod.TIGHT_VRAM_HEADROOM_MIB,
+                "tight_host_share": catalog_mod.TIGHT_HOST_SHARE,
+                "tight_cpu_share": catalog_mod.TIGHT_CPU_SHARE,
+            },
+        }
+
     def state(self) -> dict:
         from .cli import _hw_dict
 
@@ -539,12 +627,19 @@ class App:
                              vram_budget_mib=vram, ram_budget_mib=ram, unified=unified,
                              has_gpu=hw.has_gpu),
             "recommendation": self.recommendation(),
-            "installed": installed_models(self.cfg.models_dir),
+            "installed": [self._graded(m) for m in installed_models(self.cfg.models_dir)],
             "running": self.runner.status(),
             "jobs": active,
             "llama": self.llama(),
             "models_dir": str(self.cfg.models_dir),
         }
+
+    def _graded(self, entry: dict) -> dict:
+        try:
+            g = self.grade_for(entry["catalog_id"], entry.get("quant") or "", int(entry.get("context") or 0))
+        except (OSError, ValueError):
+            g = None
+        return dict(entry, grade=(g or {}).get("grade"), fit_status=(g or {}).get("status"))
 
     def find_installed(self, model_id: str) -> Optional[dict]:
         return next((m for m in installed_models(self.cfg.models_dir) if m["id"] == model_id), None)
@@ -798,6 +893,12 @@ class UIHandler(serve_mod.GatewayHandler):
                 self.app.hardware(refresh=True)
             self._json(self.app.state())
             return
+        if path == "/api/models":
+            try:
+                self._json(self.app.browse())
+            except (OSError, ValueError) as e:
+                self._json({"error": str(e)}, 500)
+            return
         if path == "/api/tiers":
             try:
                 text = catalog_mod.tiers_text(catalog_mod.load_tiers(), self.app.models())
@@ -854,6 +955,20 @@ class UIHandler(serve_mod.GatewayHandler):
         if path == "/api/install":
             opts = {k: body.get(k) for k in ("model", "quant", "context", "dry_run", "no_tune",
                                              "start", "vision")}
+            if opts.get("model") and opts.get("quant"):
+                try:
+                    g = self.app.grade_for(opts["model"], opts["quant"], int(opts.get("context") or 0))
+                except (OSError, ValueError):
+                    g = None
+                if g is None:
+                    self._json({"error": "modelo/quant desconhecido no catálogo"}, 400)
+                    return
+                if g["grade"] == "no" and not opts.get("dry_run"):
+                    if not body.get("force"):
+                        self._json({"error": "este modelo não cabe nesta máquina (%s); envie force para "
+                                             "baixar mesmo assim" % g["reason"], "grade": "no"}, 409)
+                        return
+                    opts["start"] = False  # never auto-start a model that does not fit
             try:
                 job = self.app.start_install(opts)
             except Busy as e:
@@ -875,6 +990,11 @@ class UIHandler(serve_mod.GatewayHandler):
             entry = self.app.find_installed(m.group(1))
             if entry is None:
                 self._json({"error": "modelo não instalado"}, 404)
+                return
+            graded = self.app._graded(entry)
+            if graded.get("grade") == "no" and not body.get("force"):
+                self._json({"error": "este modelo não cabe nesta máquina; envie force para tentar",
+                            "grade": "no"}, 409)
                 return
             threading.Thread(target=self.app.runner.start, args=(entry,), daemon=True).start()
             for _ in range(20):  # let the state flip before answering
