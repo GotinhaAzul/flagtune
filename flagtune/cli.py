@@ -341,6 +341,26 @@ def _serve(args) -> int:
         return 2
 
 
+def _ui(args) -> int:
+    from . import ui as ui_mod
+
+    cfg = ui_mod.Config(
+        llama_bin=args.llama_bin,
+        vram_mib=args.vram_mib,
+        ram_mib=args.ram_mib,
+        models_dir=Path(args.dir).expanduser() if args.dir else install_mod.DEFAULT_DIR,
+        backend_port=args.backend_port,
+        preset=args.preset,
+        max_seconds=args.max_seconds,
+        startup_timeout=args.startup_timeout,
+    )
+    try:
+        return ui_mod.run(cfg, args.host, args.port)
+    except serve_mod.ServeError as e:
+        print("flagtune: ui: %s" % e, file=sys.stderr)
+        return 2
+
+
 def _install(args) -> int:
     try:
         models = catalog_mod.load()
@@ -620,6 +640,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--startup-timeout", type=int, default=240)
     p.add_argument("--dry-run", action="store_true", help="print the commands, start nothing")
 
+    p = sub.add_parser("ui", help="local web app: detect, install, tune, run and chat")
+    p.add_argument("--host", default="127.0.0.1", help="bind address (or 'tailscale')")
+    p.add_argument("--port", type=int, default=8090)
+    p.add_argument("--backend-port", type=int, default=18091,
+                   help="first port tried for the internal llama-server")
+    p.add_argument("--llama-bin", help="directory with llama-bench/llama-server (or LLAMA_BIN)")
+    p.add_argument("--dir", help="models root (default ~/.local/share/flagtune/models)")
+    p.add_argument("--preset", choices=sorted(presets_mod.PRESETS), default="balanced")
+    p.add_argument("--max-seconds", type=int, default=300, help="tune budget")
+    p.add_argument("--startup-timeout", type=int, default=300)
+    p.add_argument("--vram-mib", type=int, default=0, help="override detected VRAM")
+    p.add_argument("--ram-mib", type=int, default=0, help="override detected RAM")
+
     args = ap.parse_args(argv)
 
     if args.command == "local":
@@ -638,6 +671,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "serve":
         return _serve(args)
+
+    if args.command == "ui":
+        return _ui(args)
 
     if args.command == "install":
         return _install(args)

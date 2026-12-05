@@ -86,6 +86,36 @@ OpenAI-compatible `/v1` gateway in front. With no argument it finds the newest i
 Use `--host tailscale` to expose the chat only on your tailnet, and `--dry-run` to print the
 backend command without starting anything.
 
+### The web app
+
+```
+flagtune ui --port 8090 --llama-bin /path/to/llama.cpp/bin
+```
+
+One local page (pt-BR, works on a phone, no build step, no CDN) for the whole path: it shows
+the detected hardware and the one recommended model, and **Instalar e conversar** downloads it,
+tunes it and opens the chat. The installed list starts, stops and resumes models. Under the hood:
+
+* `POST /api/install` starts a background job and returns its id right away;
+  `GET /api/jobs/<id>/events` streams progress over SSE (`resolving`, `downloading`,
+  `verifying`, `tuning`, `starting`, `done`/`error`/`cancelled`) with bytes, percent, current file
+  and the tune log tail. `{"dry_run": true}` resolves the files and the tune command and downloads
+  nothing. `POST /api/jobs/<id>/cancel` stops the download between chunks (the partial file stays
+  and the next install resumes it with a Range request) or kills the tune process group.
+* Files already on disk are checked by size and SHA-256 and reused. Free disk space and the
+  llama.cpp binaries are checked *before* a download starts. Errors come with a pt-BR hint
+  (no llama.cpp, no space, HF 404/401, GPU out of memory).
+* Tuning is the same `flagtune tune ... --json profile.json` subprocess `install` runs; starting a
+  model is `serve`'s `build_command` on that profile. One model runs at a time, on an internal
+  port starting at 18091.
+* The chat is part of the same page, and the server proxies the OpenAI-compatible `/v1` to the
+  running llama-server (reusing the `serve` gateway), so `http://127.0.0.1:8090/v1` works for
+  other clients too. It returns 503 while no model is running.
+* `GET /api/state` is everything the page shows: hardware, recommendation, installed models,
+  running model with its exact command, active jobs, whether llama.cpp was found.
+
+`HF_ENDPOINT` points the downloader at a Hugging Face mirror.
+
 Each rung is the best model judged worth running at that memory budget, not the largest thing that
 loads. Above the VRAM-only tiers the model is expected to keep experts on the host: a 16 GB card
 with 32 GB of RAM picks Qwen4-35B-A3B, exactly as this desktop runs it, rather than a smaller model
@@ -235,8 +265,9 @@ standard deviation, the chosen flags, the validation result and the argv.
 
 ## What it does not do
 
-* No downloads, no model recommendations, no config files, no service, no telemetry. It reads one
-  model file and runs one binary that you point it at.
+* `tune` itself does no downloads and keeps no config or service; it reads one model file and runs
+  one binary that you point it at. Downloads happen only in `install` / `ui`, when asked. No
+  telemetry.
 * No quality benchmark. The presets bound the quality trade (cache type, headroom, context); if you
   need to compare models or quants, that is a different tool.
 * No AMD/Apple VRAM detection yet (CPU tuning works; pass `--vram-mib`).
