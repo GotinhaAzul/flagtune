@@ -52,6 +52,35 @@ def test_head_count_as_list_is_accepted(tmp_path):
     assert m.key_length == 128
 
 
+def test_loop_metadata_expands_the_logical_layer_count(tmp_path):
+    path = tmp_path / "loop.gguf"
+    kv = [
+        ("general.architecture", 8, "inkling2_loop"),
+        ("inkling2_loop.block_count", 4, 24),
+        ("inkling2_loop.context_length", 4, 1048576),
+        ("inkling2_loop.embedding_length", 4, 2304),
+        ("inkling2_loop.attention.head_count", 4, 24),
+        ("inkling2_loop.attention.head_count_kv", 4, 8),
+        ("inkling2_loop.attention.key_length", 4, 96),
+        ("inkling2_loop.attention.value_length", 4, 96),
+        ("inkling2_loop.loop.count", 4, 3),
+        ("inkling2_loop.loop.start", 4, 6),
+        ("inkling2_loop.loop.end", 4, 18),
+    ]
+    write_gguf(path, kv)
+    m = read_model(str(path))
+    assert m.block_count == 24
+    assert m.logical_layers == 24 + 2 * 12
+    assert m.layer_slots == 48
+
+
+def test_no_loop_metadata_means_physical_layers(tmp_path):
+    path = tmp_path / "m.gguf"
+    llama_gguf(path, layers=8)
+    m = read_model(str(path))
+    assert m.logical_layers == 8
+
+
 def test_moe_flags(tmp_path):
     path = tmp_path / "m.gguf"
     llama_gguf(path, moe=True)

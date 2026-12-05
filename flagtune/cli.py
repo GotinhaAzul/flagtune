@@ -144,7 +144,10 @@ def _print_engines(hw, model, fmt, recs, workload, concurrency, context) -> None
 def _print_info(model, hw) -> None:
     print("model    %s" % model.path)
     print("format   GGUF · %s · %s" % (model.arch, "MoE" if model.is_moe else "dense"))
-    print("layers   %d · native context %d" % (model.block_count, model.context_length))
+    print("layers   %d physical%s · native context %d"
+          % (model.block_count,
+             (" / %d passes" % model.logical_layers) if model.logical_layers != model.block_count else "",
+             model.context_length))
     print("weights  %.1f GiB" % (model.size_bytes / (1024.0 ** 3)))
     print("hardware %s" % hw.summary())
     print("")

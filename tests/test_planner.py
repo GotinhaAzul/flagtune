@@ -9,6 +9,13 @@ from flagtune.presets import get
 
 
 def make_model(layers=32, size_gib=8.0, moe=False, ctx=131072, arch="llama"):
+    metadata = {}
+    if arch == "inkling2_loop":
+        metadata = {
+            "inkling2_loop.loop.count": 3,
+            "inkling2_loop.loop.start": 6,
+            "inkling2_loop.loop.end": 18,
+        }
     return ModelInfo(
         path="/fake/model.gguf",
         size_bytes=int(size_gib * (1024 ** 3)),
@@ -20,9 +27,9 @@ def make_model(layers=32, size_gib=8.0, moe=False, ctx=131072, arch="llama"):
         head_count_kv=[8] * layers,
         key_length=128,
         value_length=128,
-        expert_count=64 if moe else 0,
+        expert_count=128 if moe else 0,
         expert_used_count=8 if moe else 0,
-        metadata={},
+        metadata=metadata,
     )
 
 

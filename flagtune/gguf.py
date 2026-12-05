@@ -163,11 +163,28 @@ class ModelInfo:
         return self.expert_count > 0 and 0 < self.expert_used_count < self.expert_count
 
     @property
-    def layer_slots(self) -> int:
-        """Layer count used by -ncmoe. Looped models expose logical passes."""
-        if "loop" in self.arch:
-            return self.block_count * 2
+    def logical_layers(self) -> int:
+        """Layer count the engine will expose, from the GGUF's own loop geometry.
+
+        llama.cpp expands a looped model in load_arch_hparams():
+            n_layer_all = block_count + (loop.count - 1) * (loop.end - loop.start)
+        so the arithmetic is the format's, not a guess from the architecture name.
+        """
+        def kv_int(name: str) -> int:
+            v = self.metadata.get("%s.%s" % (self.arch, name))
+            return _as_int(v, -1) if v is not None else -1
+
+        count = kv_int("loop.count")
+        start = kv_int("loop.start")
+        end = kv_int("loop.end")
+        if count >= 2 and 0 <= start < end <= self.block_count:
+            return self.block_count + (count - 1) * (end - start)
         return self.block_count
+
+    @property
+    def layer_slots(self) -> int:
+        """Layer count used by -ngl / -ncmoe."""
+        return self.logical_layers
 
     def kv_bytes_per_token(self, kv_type: str = "f16") -> float:
         """KV cache bytes for one token, counting only layers that store KV."""
@@ -189,12 +206,15 @@ class ModelInfo:
 
     def summary(self) -> str:
         kind = "MoE" if self.is_moe else "dense"
+        layers = "%d layers" % self.block_count
+        if self.logical_layers != self.block_count:
+            layers += " / %d passes" % self.logical_layers
         return (
-            "%s (%s, %d layers, %dK native ctx, %.1f GiB)"
+            "%s (%s, %s, %dK native ctx, %.1f GiB)"
             % (
                 self.arch,
                 kind,
-                self.block_count,
+                layers,
                 self.context_length // 1024,
                 self.size_bytes / (1024.0 ** 3),
             )
