@@ -59,6 +59,7 @@ def report(
     final_cand: Optional[Candidate] = None,
     final_context: Optional[int] = None,
     extra_args: Optional[List[str]] = None,
+    placement=None,
 ) -> str:
     lines: List[str] = []
     lines.append("flagtune %s — %s" % (VERSION, os.path.basename(model.path)))
@@ -79,6 +80,14 @@ def report(
     )
     if plan.note:
         lines.append("note     %s" % plan.note)
+    if placement:
+        lines.append("placement (load probe at %d)" % plan.context)
+        for row in placement:
+            if row.ok:
+                status = "fits, %d MiB free (%.1fs)" % (row.vram_free_mib, row.load_s)
+            else:
+                status = row.error or "failed"
+            lines.append("  ncmoe=%-3d ub=%-4d %s" % (row.ncmoe, row.ubatch, status))
     lines.append("")
 
     stage1 = [m for m in outcome.measurements if m.stage == "screen"]
@@ -169,6 +178,7 @@ def as_json(
     final_cand: Optional[Candidate] = None,
     final_context: Optional[int] = None,
     extra_args: Optional[List[str]] = None,
+    placement=None,
 ) -> dict:
     best = outcome.best
     cand = final_cand or (best.cand if best else plan.candidates[0])
@@ -253,6 +263,17 @@ def as_json(
                 "error": m.error.splitlines()[0] if m.error else "",
             }
             for m in outcome.measurements
+        ],
+        "placement": [
+            {
+                "ncmoe": r.ncmoe,
+                "ubatch": r.ubatch,
+                "ok": r.ok,
+                "vram_free_mib": r.vram_free_mib,
+                "load_s": round(r.load_s, 2),
+                "error": r.error,
+            }
+            for r in (placement or [])
         ],
     }
 

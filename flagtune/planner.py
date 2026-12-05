@@ -105,15 +105,16 @@ def _ncmoe_ladder(model: ModelInfo, deficit_mib: float, weights_mib: float) -> L
         estimate,
         estimate + 4,
         estimate + 8,
+        max(1, estimate - 6),
+        max(1, estimate // 2),
         int(layers * 0.5),
-        int(layers * 0.75),
     ]
     out: List[int] = []
     for v in raw:
         v = max(1, min(layers, v))
         if v not in out:
             out.append(v)
-    return out[:4]
+    return out[:5]
 
 
 def _ubatches(model: ModelInfo, hw: Hardware, fits_full: bool, context: int) -> List[int]:

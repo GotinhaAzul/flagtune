@@ -110,6 +110,8 @@ Options for `tune`:
 --ncmoe-list 0,18,24,48             replace the planner's -ncmoe ladder
 --ubatch-list 128,256               replace the planner's ubatch set
 --threads N                         override the thread count
+--no-placement-probe                skip the load probes that find the MoE frontier
+--max-probes 8                      cap the placement probes
 ```
 
 ## Looped and host-expert models
@@ -125,6 +127,23 @@ Two levers matter there and neither is guessed from arithmetic:
   experts stay on the card.
 * a small ubatch shrinks the attention-mask buffer; at long context that is the difference between
   an OOM and a load. Pass `--ubatch-list 128,256` and let the screen decide.
+
+### The offload frontier is probed, not predicted
+
+For a MoE that does not fit, `-ncmoe` is the main knob: every layer left on the host is throughput
+lost, but one layer too few is an OOM at the target context. Arithmetic gets close and cannot close
+it: the engine's real KV allocation and attention layout are not in the GGUF, and a uniform
+per-layer estimate misses by several layers.
+
+Before any benchmark, flagtune starts `llama-server` for a handful of `(ncmoe, ubatch)` pairs at
+the target context and waits for `/health`. A load is the exact question — the buffers are either
+allocated or they are not. For each ubatch it keeps the **lowest** ncmoe that loads with the
+preset's headroom, walks down one layer at a time to find the exact minimum, then benchmarks only
+those frontier pairs. The winning pair reuses its probe as the context validation.
+
+A warm 30 GB model takes roughly 3–6 s per probe; the phase is capped (`--max-probes`, default 8)
+and budgeted at ~35 % of `--max-seconds`. `--no-placement-probe` falls back to the arithmetic plan.
+Probing while another GPU app is running measures that occupancy; close it for the best placement.
 
 ```
 flagtune tune inkling.gguf --llama-bin build/bin --preset balanced \

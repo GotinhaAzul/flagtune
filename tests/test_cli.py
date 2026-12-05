@@ -8,6 +8,7 @@ import pytest
 
 from flagtune import cli
 from flagtune.hardware import Hardware
+from flagtune.placement import PlacementRow
 
 from helpers import FAKE_BENCH, llama_gguf
 
@@ -92,6 +93,37 @@ def test_dry_run_shows_engine_extras_and_overrides(tmp_path, fake_bin, cpu, caps
     assert "-ncmoe 18" in out
     assert "-ub 256" in out
     assert "-t 4" in out
+
+
+def test_placement_probe_drives_the_candidate_set(tmp_path, fake_bin, monkeypatch, capsys):
+    m = llama_gguf(tmp_path / "moe.gguf", layers=24, moe=True)
+    monkeypatch.setattr(
+        cli, "detect",
+        lambda vram=0, disk_path="": Hardware(
+            gpu_name="RTX", vram_total_mib=16384, vram_free_mib=15516,
+            backend="cuda", gpu_vendor="nvidia", gpu_count=1,
+            cpu_physical=4, cpu_logical=8, ram_total_mib=32768,
+        ),
+    )
+    monkeypatch.setattr(cli.placement, "needs_probe", lambda *_: True)
+    seen = {}
+
+    def fake_frontier(*args, **kwargs):
+        seen.update(kwargs)
+        return [PlacementRow(ncmoe=18, ubatch=2048, ok=True,
+                             vram_free_mib=968, load_s=1.0)]
+
+    monkeypatch.setattr(cli.placement, "find_frontier", fake_frontier)
+    rc = cli.main([
+        "tune", str(m), "--llama-bin", str(tmp_path),
+        "--preset", "balanced", "--max-seconds", "60", "--max-probes", "5",
+    ])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert seen["max_probes"] == 5
+    assert "placement (load probe at" in out
+    assert "ncmoe=18" in out
+    assert "context validated by placement probe" in out
 
 
 def test_info_shows_kv_arithmetic(tmp_path, cpu, capsys):

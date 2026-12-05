@@ -9,13 +9,14 @@ import sys
 import time
 from typing import List, Optional
 
+from . import placement
 from . import presets as presets_mod
-from .context import validate
+from .context import ProbeResult, validate
 from .engines import format_of, recommend
 from .engine import BenchEngine, EngineError, find_binary
 from .gguf import GGUFError, ModelInfo, read_model
 from .hardware import Hardware, detect
-from .planner import MIN_CONTEXT, PlanError, build, fit_context, usable_vram_mib
+from .planner import MIN_CONTEXT, Candidate, PlanError, build, fit_context, usable_vram_mib
 from .report import VERSION, as_json, report, write_json
 from .search import tune
 
@@ -186,6 +187,10 @@ def _dry_run(model, hw, preset, plan, engine: BenchEngine, budget: int) -> None:
         plan.context, plan.kv_mib, plan.weights_mib,
         (" (%.0f offloaded)" % plan.overridden_mib) if plan.overridden_mib else "",
         "fits" if plan.fits_full else "partial placement"))
+    if placement.needs_probe(model, hw, plan):
+        ncmoe, ubs = placement.ladder(plan, model.block_count)
+        print("probe    would try ncmoe=%s × ub=%s" % (
+            ",".join(str(v) for v in ncmoe), ",".join(str(v) for v in ubs)))
     if plan.note:
         print("note     %s" % plan.note)
     print("budget   %ds" % budget)
@@ -234,6 +239,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             p.add_argument("--ubatch-list", type=_int_list,
                            help="comma list of ubatch values to try")
             p.add_argument("--threads", type=int, help="override the thread count")
+            p.add_argument("--no-placement-probe", action="store_true",
+                           help="skip the load probes that find the MoE offload frontier")
+            p.add_argument("--max-probes", type=int, default=8,
+                           help="cap the placement probes (default 8)")
 
     p = sub.add_parser("doctor", help="detect hardware and available backends")
     p.add_argument("--vram-mib", type=int, default=0)
@@ -356,12 +365,65 @@ def main(argv: Optional[List[str]] = None) -> int:
     def progress(msg: str) -> None:
         print(msg, flush=True)
 
+    server_extra: List[str] = []
+    if args.no_op_offload:
+        server_extra.append("--no-op-offload")
+    for pattern in args.override_tensor or []:
+        server_extra += ["-ot", pattern]
+
+    placement_rows = []
+    if (
+        not args.no_placement_probe
+        and placement.needs_probe(model, hw, plan)
+        and args.max_seconds >= 60
+    ):
+        ncmoe_values, ubatch_values = placement.ladder(plan, model.block_count)
+        probe_budget = max(20.0, min(120.0, args.max_seconds * 0.35))
+        placement_rows = placement.find_frontier(
+            model.path,
+            plan.context,
+            plan.candidates[0],
+            ncmoe_values,
+            ubatch_values,
+            preset.headroom_mib,
+            bin_dir=args.llama_bin,
+            server_args=server_extra,
+            max_probes=max(1, args.max_probes),
+            budget_s=probe_budget,
+            timeout=min(120, args.max_seconds),
+            progress=progress,
+        )
+        feasible = placement.feasible(placement_rows)
+        if feasible:
+            template = plan.candidates[0]
+            plan.candidates = [
+                Candidate(
+                    ngl=template.ngl,
+                    ncmoe=row.ncmoe,
+                    threads=template.threads,
+                    batch=row.ubatch,
+                    ubatch=row.ubatch,
+                    ctk=template.ctk,
+                    ctv=template.ctv,
+                    fa=template.fa,
+                )
+                for row in feasible
+            ]
+            print(
+                "placement: %d feasible pair(s), benchmarking those" % len(feasible),
+                flush=True,
+            )
+        else:
+            print("placement: no pair loaded, falling back to the arithmetic plan", flush=True)
+
+    elapsed = time.monotonic() - start
+    tune_budget = max(20.0, args.max_seconds - elapsed)
     outcome = tune(
         engine,
         model.path,
         plan.candidates,
         preset,
-        budget_s=args.max_seconds,
+        budget_s=tune_budget,
         progress=progress,
     )
 
@@ -369,12 +431,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     best_cand = outcome.best.cand if outcome.best else None
     final_cand = best_cand
     final_ctx = plan.context
-    server_extra: List[str] = []
-    if args.no_op_offload:
-        server_extra.append("--no-op-offload")
-    for pattern in args.override_tensor or []:
-        server_extra += ["-ot", pattern]
-    if not args.no_validate and best_cand is not None and hw.has_gpu:
+    matched = None
+    if placement_rows and best_cand is not None:
+        for row in placement_rows:
+            if row.ok and row.ncmoe == best_cand.ncmoe and row.ubatch == best_cand.ubatch:
+                matched = row
+                break
+    if matched is not None:
+        probe = ProbeResult(
+            True,
+            plan.context,
+            matched.ubatch,
+            vram_free_mib=matched.vram_free_mib,
+            load_s=matched.load_s,
+        )
+        print("context validated by placement probe (%.1fs)" % matched.load_s, flush=True)
+    elif not args.no_validate and best_cand is not None and hw.has_gpu:
         elapsed = time.monotonic() - start
         if elapsed + 20 <= args.max_seconds * 1.25:
             try:
@@ -393,14 +465,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("note: budget spent, context not validated", flush=True)
 
     text = report(model, hw, preset, plan, outcome, probe, final_cand, final_ctx,
-                  extra_args=server_extra)
+                  extra_args=server_extra, placement=placement_rows)
     print("")
     print(text)
     if args.json:
         write_json(
             args.json,
             as_json(model, hw, preset, plan, outcome, probe, final_cand, final_ctx,
-                    extra_args=server_extra),
+                    extra_args=server_extra, placement=placement_rows),
         )
         print("\nprofile written to %s" % args.json)
 
