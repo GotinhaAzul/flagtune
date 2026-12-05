@@ -1,0 +1,124 @@
+# fasttune
+
+Your GPU is not someone else's GPU. "Best llama.cpp flags" from a blog post were measured on a
+different card, driver and model file, so they do not transfer. fasttune measures **your** machine
+and returns a ready `llama-server` command with the numbers behind it.
+
+Point it at one GGUF and one llama.cpp build. It decides the offload placement from the model's own
+metadata, screens a handful of configurations, confirms the two best, and stops when further
+candidates stop paying for themselves.
+
+```
+fasttune tune model.gguf --llama-bin /path/to/llama.cpp/build/bin --preset fastest
+```
+
+## Presets
+
+The preset fixes what may be traded away, so the search can never "win" by making the model dumber
+than you allowed.
+
+| preset | KV cache | context | VRAM headroom | optimizes |
+|---|---|---|---|---|
+| `fastest` | q8_0 or q4_0 | 8K | 256 MiB | decode, 80/20 |
+| `balanced` | q8_0 | 32K | 512 MiB | decode and prefill equally |
+| `quality` | q8_0 | largest that fits | 1 GiB | prefill, 70/30 |
+
+* **fastest** — everything for tokens per second: KV precision may drop to q4_0, context is kept
+  small, and partial offload is allowed when the model does not fit.
+* **balanced** — 8-bit KV, 32K context, half a gigabyte of headroom, speed and prompt processing
+  weighed the same.
+* **quality** — 8-bit KV, the largest context that fits with a full gigabyte of headroom, prefill
+  weighted higher because long prompts are what hurt at that size. No partial dense offload: if
+  the model does not fit, fasttune says so instead of silently streaming layers over PCIe.
+
+`quality` here means "the trades the owner of the machine chose", not a quality score. fasttune
+never touches the weights and never quantizes anything.
+
+## Why it is fast
+
+* **Metadata first.** The GGUF header gives layers, KV heads, key/value dimensions, expert counts
+  and native context. Most of the flag space — full offload, KV size, the context that fits, the
+  expert-offload neighbourhood — is arithmetic, decided before anything loads.
+* **Small screen.** Stage one runs every surviving candidate at 128 prompt / 32 generated tokens,
+  one repetition, no warmup: enough to rank, cheap to repeat.
+* **Successive halving.** Only the top two see the normal 512/128 workload with three repetitions,
+  which is also where the standard deviation comes from.
+* **Plateau stop.** Three consecutive candidates that fail to beat the incumbent by more than the
+  noise margin end the screen early; a winner within 3% of the runner-up is reported as a plateau,
+  not as a discovery.
+* **Load-only validation.** The winning config gets one `llama-server` load at the target context
+  (`/health`, then killed). That catches the estimate overshooting on hybrid/SWA models and reports
+  the real free VRAM after load.
+
+A process per candidate keeps an out-of-memory failure attributable to one config instead of
+killing a whole sweep; with the model already in the page cache, a reload costs a few seconds.
+
+## Install
+
+No dependencies, Python 3.9+.
+
+```
+pip install .
+# or, without installing:
+python -m fasttune --help
+```
+
+You also need a llama.cpp build with `llama-bench` (`llama-server` for the context check). Pass its
+directory with `--llama-bin` or set `LLAMA_BIN`.
+
+## Commands
+
+```
+fasttune info model.gguf                 # metadata, KV cost per token, fit per preset
+fasttune tune model.gguf [options]       # search and print the command
+fasttune tune model.gguf --dry-run       # show the plan and exact commands, load nothing
+```
+
+Options for `tune`:
+
+```
+--preset fastest|balanced|quality   default: balanced
+--context N                         override the preset's context target
+--kv q8_0,q4_0                      override the allowed cache types
+--max-seconds N                     wall-clock budget, default 300
+--max-candidates N                  cap the screen, default 12
+--json profile.json                 write the machine-readable profile
+--no-validate                       skip the load-only context check
+--vram-mib N                        override detected VRAM (AMD, eGPUs, containers)
+```
+
+`--vram-mib` also makes the tool usable on machines where VRAM cannot be queried.
+
+## Output
+
+The screen and confirm tables, then:
+
+```
+best     ngl=43 ub=1024 kv=q8_0 fa=on
+         decode 54.6 ± 0.9 tok/s   prefill 815 tok/s
+         runner-up within 2.8% — plateau
+         stopped: plateau · 96s · 6 screened, 2 confirmed
+context  32768 validated in 6.4s, 1462 MiB VRAM free after load (target 512)
+
+run it:
+  llama-server -m model.gguf -c 32768 -ngl 43 -t 6 -b 1024 -ub 1024 -ctk q8_0 -ctv q8_0 -fa on
+```
+
+`--json` writes the same information as a profile: hardware, plan, every measurement with its
+standard deviation, the chosen flags, the validation result and the argv.
+
+## What it does not do
+
+* No downloads, no model recommendations, no config files, no service, no telemetry. It reads one
+  model file and runs one binary that you point it at.
+* No quality benchmark. The presets bound the quality trade (cache type, headroom, context); if you
+  need to compare models or quants, that is a different tool.
+* No AMD/Apple VRAM detection yet (CPU tuning works; pass `--vram-mib`).
+* Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not searched in 0.1.
+
+## Status
+
+0.1.0 — llama.cpp + GGUF, dense and MoE placement, three presets. It is the tuning engine of a
+larger "one-click local AI" idea, built as a standalone tool so it can be open-sourced on its own.
+
+MIT.

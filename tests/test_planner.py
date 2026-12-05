@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import pytest
+
+from fasttune.gguf import ModelInfo
+from fasttune.hardware import Hardware
+from fasttune.planner import PlanError, build, fit_context
+from fasttune.presets import get
+
+
+def make_model(layers=32, size_gib=8.0, moe=False, ctx=131072):
+    return ModelInfo(
+        path="/fake/model.gguf",
+        size_bytes=int(size_gib * (1024 ** 3)),
+        arch="llama",
+        block_count=layers,
+        context_length=ctx,
+        embedding_length=4096,
+        head_count=32,
+        head_count_kv=[8] * layers,
+        key_length=128,
+        value_length=128,
+        expert_count=64 if moe else 0,
+        expert_used_count=8 if moe else 0,
+        metadata={},
+    )
+
+
+HW = Hardware(
+    gpu_name="test gpu",
+    vram_total_mib=16384,
+    vram_free_mib=15000,
+    cpu_physical=6,
+    cpu_logical=12,
+    ram_total_mib=32768,
+    ram_available_mib=30000,
+    backend="cuda",
+)
+
+
+def test_dense_fitting_model_uses_full_offload_and_three_ubatches():
+    m = make_model()
+    plan = build(m, HW, get("balanced"), 32768)
+    assert plan.fits_full
+    assert {c.ngl for c in plan.candidates} == {33}
+    assert {c.ubatch for c in plan.candidates} == {512, 1024, 2048}
+    assert all(c.ncmoe == 0 for c in plan.candidates)
+
+
+def test_dense_too_large_is_refused_by_balanced():
+    m = make_model(size_gib=14)
+    with pytest.raises(PlanError):
+        build(m, HW, get("balanced"), 32768)
+
+
+def test_dense_too_large_is_partial_under_fastest():
+    m = make_model(size_gib=14)
+    plan = build(m, HW, get("fastest"), 8192)
+    assert not plan.fits_full
+    assert plan.candidates
+    assert all(c.ngl < 33 for c in plan.candidates)
+
+
+def test_moe_overflow_gets_an_expert_ladder():
+    m = make_model(layers=40, size_gib=20, moe=True)
+    plan = build(m, HW, get("balanced"), 32768)
+    assert not plan.fits_full
+    assert {c.ngl for c in plan.candidates} == {41}
+    ncmoe = {c.ncmoe for c in plan.candidates}
+    assert len(ncmoe) >= 2
+    assert all(1 <= v <= 40 for v in ncmoe)
+
+
+def test_quality_context_is_the_largest_that_fits():
+    m = make_model()
+    ctx = fit_context(m, HW, get("quality"), None)
+    assert 70000 < ctx <= 131072
+
+
+def test_explicit_context_is_clamped_to_native():
+    m = make_model()
+    assert fit_context(m, HW, get("balanced"), 999999) == 131072
+    assert fit_context(m, HW, get("balanced"), 4096) == 4096
