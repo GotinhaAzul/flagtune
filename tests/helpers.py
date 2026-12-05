@@ -71,6 +71,8 @@ if "--help" in args:
     print("  -ctk, --cache-type-k <t>")
     print("  -ctv, --cache-type-v <t>")
     print("  -ncmoe, --n-cpu-moe <n>")
+    print("  -nopo, --no-op-offload <0|1>")
+    print("  -ot --override-tensor <pattern>")
     print("  --no-warmup")
     print("  -o, --output <csv|json>")
     print("  -fa, --flash-attn <on|off|auto>")

@@ -88,6 +88,30 @@ Options for `tune`:
 --json profile.json                 write the machine-readable profile
 --no-validate                       skip the load-only context check
 --vram-mib N                        override detected VRAM (AMD, eGPUs, containers)
+--no-op-offload                     pass --no-op-offload to every candidate
+--override-tensor PATTERN           extra -ot rule (repeatable, applied to all candidates)
+--ncmoe-list 0,18,24,48             replace the planner's -ncmoe ladder
+--ubatch-list 128,256               replace the planner's ubatch set
+--threads N                         override the thread count
+```
+
+## Looped and host-expert models
+
+Some architectures run one block of weights several times per token (`inkling2_loop` is one: 24
+physical blocks, 48 logical passes). The metadata reports the physical count, while `-ncmoe` counts
+logical slots, so flagtune exposes `2 × block_count` slots for those models and accepts a manual
+ladder past the physical layers.
+
+Two levers matter there and neither is guessed from arithmetic:
+
+* `--no-op-offload` usually shrinks a multi-GB compute buffer to under 2 GB and is what lets more
+  experts stay on the card.
+* a small ubatch shrinks the attention-mask buffer; at long context that is the difference between
+  an OOM and a load. Pass `--ubatch-list 128,256` and let the screen decide.
+
+```
+flagtune tune inkling.gguf --llama-bin build/bin --preset balanced \
+  --context 65536 --no-op-offload --ncmoe-list 0,18,24,48 --ubatch-list 128,256
 ```
 
 `--vram-mib` also makes the tool usable on machines where VRAM cannot be queried.
@@ -117,8 +141,9 @@ standard deviation, the chosen flags, the validation result and the argv.
 * No quality benchmark. The presets bound the quality trade (cache type, headroom, context); if you
   need to compare models or quants, that is a different tool.
 * No AMD/Apple VRAM detection yet (CPU tuning works; pass `--vram-mib`).
-* Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not searched in 0.1, and
-  neither are per-tensor `--override-tensor` patterns (the `-ncmoe` ladder is the MoE lever).
+* Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not searched in 0.1.
+  Per-tensor `-ot` rules can be supplied with `--override-tensor`, but the tool does not invent
+  them or vary them; the `-ncmoe` ladder is the automatic MoE lever.
 
 ## Status
 

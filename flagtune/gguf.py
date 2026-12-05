@@ -113,6 +113,9 @@ def read_metadata(path: str, max_kv: int = 256) -> Dict[str, object]:
 
 
 def _as_int(v, default: int = 0) -> int:
+    if isinstance(v, (list, tuple)):
+        vals = [int(x) for x in v if isinstance(x, (int, float))]
+        return max(vals) if vals else default
     try:
         return int(v)
     except (TypeError, ValueError):
@@ -158,6 +161,13 @@ class ModelInfo:
     @property
     def is_moe(self) -> bool:
         return self.expert_count > 0 and 0 < self.expert_used_count < self.expert_count
+
+    @property
+    def layer_slots(self) -> int:
+        """Layer count used by -ncmoe. Looped models expose logical passes."""
+        if "loop" in self.arch:
+            return self.block_count * 2
+        return self.block_count
 
     def kv_bytes_per_token(self, kv_type: str = "f16") -> float:
         """KV cache bytes for one token, counting only layers that store KV."""

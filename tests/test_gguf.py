@@ -36,6 +36,22 @@ def test_head_count_kv_as_per_layer_array(tmp_path):
     assert m.kv_bytes_per_token("f16") == (8 + 8 + 2 + 2) * 128 * 2 * 2
 
 
+def test_head_count_as_list_is_accepted(tmp_path):
+    path = tmp_path / "m.gguf"
+    kv = [
+        ("general.architecture", 8, "llama"),
+        ("llama.block_count", 4, 4),
+        ("llama.context_length", 4, 8192),
+        ("llama.embedding_length", 4, 4096),
+        ("llama.attention.head_count", 9, (4, [32, 32, 32, 32])),
+        ("llama.attention.head_count_kv", 4, 8),
+    ]
+    write_gguf(path, kv)
+    m = read_model(str(path))
+    assert m.head_count == 32
+    assert m.key_length == 128
+
+
 def test_moe_flags(tmp_path):
     path = tmp_path / "m.gguf"
     llama_gguf(path, moe=True)

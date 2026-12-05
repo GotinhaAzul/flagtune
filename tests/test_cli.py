@@ -78,6 +78,22 @@ def test_dry_run_loads_nothing(tmp_path, fake_bin, cpu, capsys):
     assert "planned candidate" in out
 
 
+def test_dry_run_shows_engine_extras_and_overrides(tmp_path, fake_bin, cpu, capsys):
+    m = llama_gguf(tmp_path / "moe.gguf", layers=24, moe=True)
+    rc = cli.main([
+        "tune", str(m), "--llama-bin", str(tmp_path), "--dry-run",
+        "--no-op-offload", "--override-tensor", "blk\\.0=CPU",
+        "--ncmoe-list", "0,18", "--ubatch-list", "128,256", "--threads", "4",
+    ])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "-nopo 1" in out
+    assert "-ot blk\\.0=CPU" in out
+    assert "-ncmoe 18" in out
+    assert "-ub 256" in out
+    assert "-t 4" in out
+
+
 def test_info_shows_kv_arithmetic(tmp_path, cpu, capsys):
     rc = cli.main(["info", str(model(tmp_path))])
     out = capsys.readouterr().out

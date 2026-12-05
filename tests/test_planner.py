@@ -8,11 +8,11 @@ from flagtune.planner import PlanError, build, fit_context
 from flagtune.presets import get
 
 
-def make_model(layers=32, size_gib=8.0, moe=False, ctx=131072):
+def make_model(layers=32, size_gib=8.0, moe=False, ctx=131072, arch="llama"):
     return ModelInfo(
         path="/fake/model.gguf",
         size_bytes=int(size_gib * (1024 ** 3)),
-        arch="llama",
+        arch=arch,
         block_count=layers,
         context_length=ctx,
         embedding_length=4096,
@@ -81,6 +81,19 @@ def test_moe_quality_context_stays_at_the_long_context_tier():
     m = make_model(layers=40, size_gib=30, moe=True)
     ctx = fit_context(m, HW, get("quality"), None)
     assert ctx == 131072
+
+
+def test_overrides_drive_a_looped_moe_past_its_physical_layer_count():
+    m = make_model(layers=24, size_gib=11.66, moe=True, arch="inkling2_loop")
+    plan = build(
+        m, HW, get("balanced"), 65536,
+        ncmoe_override=[0, 18, 24, 48],
+        ubatch_override=[128, 256],
+        threads_override=4,
+    )
+    assert {c.ncmoe for c in plan.candidates} == {0, 18, 24, 48}
+    assert {c.ubatch for c in plan.candidates} == {128, 256}
+    assert all(c.threads == 4 for c in plan.candidates)
 
 
 def test_explicit_context_is_clamped_to_native():

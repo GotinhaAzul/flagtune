@@ -27,6 +27,21 @@ def _kv_list(raw: Optional[str]) -> Optional[List[str]]:
     return out or None
 
 
+def _int_list(raw: Optional[str]) -> Optional[List[int]]:
+    if not raw:
+        return None
+    out = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            out.append(int(part))
+        except ValueError:
+            raise argparse.ArgumentTypeError("expected a comma list of integers, got %r" % raw)
+    return out or None
+
+
 def _print_info(model, hw) -> None:
     print("model    %s" % model.path)
     print("format   GGUF · %s · %s" % (model.arch, "MoE" if model.is_moe else "dense"))
@@ -106,6 +121,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             p.add_argument("--dry-run", action="store_true")
             p.add_argument("--no-validate", action="store_true",
                            help="skip the load-only context check")
+            p.add_argument("--no-op-offload", action="store_true",
+                           help="pass --no-op-offload to every candidate")
+            p.add_argument("--override-tensor", action="append", metavar="PATTERN",
+                           help="extra -ot pattern, repeated for each rule")
+            p.add_argument("--ncmoe-list", type=_int_list,
+                           help="comma list of -ncmoe values to try")
+            p.add_argument("--ubatch-list", type=_int_list,
+                           help="comma list of ubatch values to try")
+            p.add_argument("--threads", type=int, help="override the thread count")
 
     args = ap.parse_args(argv)
 
@@ -125,23 +149,34 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         ctx = fit_context(model, hw, preset, args.context)
         plan = build(model, hw, preset, ctx, kv_types=kv,
-                     max_candidates=max(1, args.max_candidates))
+                     max_candidates=max(1, args.max_candidates),
+                     ncmoe_override=args.ncmoe_list,
+                     ubatch_override=args.ubatch_list,
+                     threads_override=args.threads)
     except PlanError as e:
         print("flagtune: %s" % e, file=sys.stderr)
         return 3
 
     if args.dry_run:
         try:
-            engine = BenchEngine(args.llama_bin)
+            engine = BenchEngine(
+                args.llama_bin,
+                no_op_offload=args.no_op_offload,
+                override_tensor=args.override_tensor,
+            )
+            _dry_run(model, hw, preset, plan, engine, args.max_seconds)
         except EngineError as e:
             print("flagtune: %s" % e, file=sys.stderr)
             return 2
-        _dry_run(model, hw, preset, plan, engine, args.max_seconds)
         return 0
 
     start = time.monotonic()
     try:
-        engine = BenchEngine(args.llama_bin)
+        engine = BenchEngine(
+            args.llama_bin,
+            no_op_offload=args.no_op_offload,
+            override_tensor=args.override_tensor,
+        )
         engine.capabilities()
     except EngineError as e:
         print("flagtune: %s" % e, file=sys.stderr)
@@ -163,6 +198,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     best_cand = outcome.best.cand if outcome.best else None
     final_cand = best_cand
     final_ctx = plan.context
+    server_extra: List[str] = []
+    if args.no_op_offload:
+        server_extra.append("--no-op-offload")
+    for pattern in args.override_tensor or []:
+        server_extra += ["-ot", pattern]
     if not args.no_validate and best_cand is not None and hw.has_gpu:
         elapsed = time.monotonic() - start
         if elapsed + 20 <= args.max_seconds * 1.25:
@@ -174,19 +214,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                     plan.context,
                     preset.headroom_mib,
                     bin_dir=args.llama_bin,
+                    server_args=server_extra,
                 )
             except EngineError as e:
                 print("note: context not validated (%s)" % e, flush=True)
         else:
             print("note: budget spent, context not validated", flush=True)
 
-    text = report(model, hw, preset, plan, outcome, probe, final_cand, final_ctx)
+    text = report(model, hw, preset, plan, outcome, probe, final_cand, final_ctx,
+                  extra_args=server_extra)
     print("")
     print(text)
     if args.json:
         write_json(
             args.json,
-            as_json(model, hw, preset, plan, outcome, probe, final_cand, final_ctx),
+            as_json(model, hw, preset, plan, outcome, probe, final_cand, final_ctx,
+                    extra_args=server_extra),
         )
         print("\nprofile written to %s" % args.json)
 

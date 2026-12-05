@@ -15,7 +15,9 @@ from .search import Measurement, Outcome
 VERSION = "0.1.0"
 
 
-def server_command(model_path: str, cand: Candidate, context: int) -> List[str]:
+def server_command(
+    model_path: str, cand: Candidate, context: int, extra_args: Optional[List[str]] = None
+) -> List[str]:
     cmd = [
         "llama-server",
         "-m",
@@ -39,6 +41,7 @@ def server_command(model_path: str, cand: Candidate, context: int) -> List[str]:
     ]
     if cand.ncmoe:
         cmd += ["-ncmoe", str(cand.ncmoe)]
+    cmd += list(extra_args or [])
     return cmd
 
 
@@ -55,6 +58,7 @@ def report(
     probe=None,
     final_cand: Optional[Candidate] = None,
     final_context: Optional[int] = None,
+    extra_args: Optional[List[str]] = None,
 ) -> str:
     lines: List[str] = []
     lines.append("flagtune %s — %s" % (VERSION, os.path.basename(model.path)))
@@ -148,7 +152,7 @@ def report(
 
     lines.append("")
     lines.append("run it:")
-    lines.append("  " + _fmt_cmd(server_command(model.path, cand, ctx)))
+    lines.append("  " + _fmt_cmd(server_command(model.path, cand, ctx, extra_args)))
     return "\n".join(lines)
 
 
@@ -161,6 +165,7 @@ def as_json(
     probe=None,
     final_cand: Optional[Candidate] = None,
     final_context: Optional[int] = None,
+    extra_args: Optional[List[str]] = None,
 ) -> dict:
     best = outcome.best
     cand = final_cand or (best.cand if best else plan.candidates[0])
@@ -228,7 +233,8 @@ def as_json(
             "elapsed_s": round(outcome.elapsed_s, 1),
             "validated": bool(probe.ok) if probe is not None else False,
             "vram_free_after_load_mib": probe.vram_free_mib if probe and probe.ok else None,
-            "command": server_command(model.path, cand, ctx),
+            "command": server_command(model.path, cand, ctx, extra_args),
+            "extra_args": list(extra_args or []),
         },
         "measurements": [
             {

@@ -68,10 +68,18 @@ def _num(v, default: float = 0.0) -> float:
 
 
 class BenchEngine:
-    def __init__(self, bin_dir: Optional[str] = None, timeout: int = 900):
+    def __init__(
+        self,
+        bin_dir: Optional[str] = None,
+        timeout: int = 900,
+        no_op_offload: bool = False,
+        override_tensor: Optional[List[str]] = None,
+    ):
         self.bin_dir = bin_dir
         self.bench = find_binary(bin_dir, "llama-bench")
         self.timeout = timeout
+        self.no_op_offload = no_op_offload
+        self.override_tensor = list(override_tensor or [])
         self._caps: Optional[Dict[str, bool]] = None
 
     # -- capability probe (no model load) ---------------------------------
@@ -95,6 +103,8 @@ class BenchEngine:
             "json": "json" in text and "-o," in text,
             "fa": "-fa" in text,
             "fit": "-fit" in text,
+            "nopo": "-nopo" in text,
+            "ot": "-ot" in text,
             "server": os.path.isfile(
                 os.path.join(os.path.dirname(self.bench), "llama-server" + (".exe" if os.name == "nt" else ""))
             ),
@@ -137,6 +147,14 @@ class BenchEngine:
             cmd += ["-ctk", cand.ctk, "-ctv", cand.ctv]
         if caps["ncmoe"] and cand.ncmoe:
             cmd += ["-ncmoe", str(cand.ncmoe)]
+        if self.no_op_offload:
+            if not caps["nopo"]:
+                raise EngineError("this llama-bench build has no --no-op-offload")
+            cmd += ["-nopo", "1"]
+        if self.override_tensor:
+            if not caps["ot"]:
+                raise EngineError("this llama-bench build has no --override-tensor")
+            cmd += ["-ot", ";".join(self.override_tensor)]
         if caps["fa"]:
             cmd += ["-fa", cand.fa]
         if caps["no_warmup"] and not warmup:

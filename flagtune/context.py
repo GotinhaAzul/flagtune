@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Optional
+from typing import List, Optional
 
 from . import hardware
 from .engine import find_binary
@@ -47,6 +47,7 @@ def probe(
     context: int,
     timeout: int = 300,
     bin_dir: Optional[str] = None,
+    server_args: Optional[List[str]] = None,
 ) -> ProbeResult:
     try:
         server = find_binary(bin_dir, "llama-server")
@@ -81,6 +82,7 @@ def probe(
     ]
     if cand.ncmoe:
         cmd += ["-ncmoe", str(cand.ncmoe)]
+    cmd += list(server_args or [])
 
     log = tempfile.NamedTemporaryFile(
         mode="w+", prefix="flagtune-server-", suffix=".log", delete=False
@@ -138,6 +140,7 @@ def validate(
     headroom_mib: int,
     timeout: int = 300,
     bin_dir: Optional[str] = None,
+    server_args: Optional[List[str]] = None,
 ) -> tuple:
     """Load the winning config, stepping down ubatch then context on failure.
 
@@ -160,14 +163,14 @@ def validate(
             ctv=cand.ctv,
             fa=cand.fa,
         )
-        res = probe(model_path, c, context, timeout=timeout, bin_dir=bin_dir)
+        res = probe(model_path, c, context, timeout=timeout, bin_dir=bin_dir, server_args=server_args)
         if res.ok:
             return res, c, context
 
     ctx = context
     for _ in range(2):
         ctx = max(2048, int(ctx * 0.8) // 256 * 256)
-        res = probe(model_path, cand, ctx, timeout=timeout, bin_dir=bin_dir)
+        res = probe(model_path, cand, ctx, timeout=timeout, bin_dir=bin_dir, server_args=server_args)
         if res.ok:
             return res, cand, ctx
 

@@ -147,6 +147,9 @@ def build(
     context: int,
     kv_types: Optional[Iterable[str]] = None,
     max_candidates: int = 12,
+    ncmoe_override: Optional[Iterable[int]] = None,
+    ubatch_override: Optional[Iterable[int]] = None,
+    threads_override: Optional[int] = None,
 ) -> Plan:
     kv_list = list(kv_types or preset.kv_types)
     kv_mib = model.kv_bytes_per_token(kv_list[0]) * context / (1024.0 * 1024.0)
@@ -172,6 +175,13 @@ def build(
     threads = min(hw.cpu_physical or hw.cpu_logical or 4, 16)
     if not hw.has_gpu:
         threads = max(2, (hw.cpu_physical or hw.cpu_logical or 4) // 2)
+
+    if ncmoe_override is not None:
+        ncmoe_opts = sorted({max(0, min(model.layer_slots, int(v))) for v in ncmoe_override})
+    if ubatch_override is not None:
+        ubs = sorted({max(64, min(8192, int(v))) for v in ubatch_override})
+    if threads_override is not None:
+        threads = max(1, min(int(threads_override), hw.cpu_logical or int(threads_override)))
 
     # Order matters when the cap truncates: closest-to-fit placement first,
     # then ubatch, then KV alternatives.
