@@ -20,8 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 
-API = "https://huggingface.co/api/models/%s/tree/main?recursive=true"
-RESOLVE = "https://huggingface.co/%s/resolve/main/%s"
+# HF_ENDPOINT is the standard Hugging Face mirror variable; it also lets tests
+# and demos point the downloader at a local fake hub.
+HF_ENDPOINT = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+API = HF_ENDPOINT + "/api/models/%s/tree/main?recursive=true"
+RESOLVE = HF_ENDPOINT + "/%s/resolve/main/%s"
 DEFAULT_DIR = Path(os.environ.get("FLAGTUNE_MODELS", "~/.local/share/flagtune/models")).expanduser()
 CHUNK = 1 << 20
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
@@ -29,6 +32,10 @@ SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 
 class InstallError(Exception):
     pass
+
+
+class InstallCancelled(InstallError):
+    """Raised when a caller's cancel flag is set; the partial file is kept."""
 
 
 @dataclass
@@ -126,7 +133,11 @@ def download_file(
     remote: RemoteFile,
     dest: Path,
     progress: Optional[Callable[[RemoteFile, int, int], None]] = None,
+    cancel=None,
 ) -> Path:
+    """Download one file with resume. `cancel` is any object with is_set()
+    (e.g. threading.Event); setting it stops between chunks and keeps the
+    partial bytes on disk so the next call resumes with a Range request."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     have = dest.stat().st_size if dest.exists() else 0
@@ -157,6 +168,11 @@ def download_file(
     last = 0.0
     with resp, dest.open(mode) as f:
         while True:
+            if cancel is not None and cancel.is_set():
+                f.flush()
+                if progress:
+                    progress(remote, have, total)
+                raise InstallCancelled("cancelled at %d of %d bytes" % (have, total))
             chunk = resp.read(CHUNK)
             if not chunk:
                 break
@@ -191,8 +207,99 @@ def install_files(
     files: List[RemoteFile],
     dest_dir: Path,
     progress: Optional[Callable[[RemoteFile, int, int], None]] = None,
+    cancel=None,
 ) -> List[Path]:
     out = []
     for remote in files:
-        out.append(download_file(repo, remote, dest_dir / remote.path, progress))
+        out.append(download_file(repo, remote, dest_dir / remote.path, progress, cancel))
     return out
+
+
+def missing_bytes(files: List[RemoteFile], dest_dir: Path) -> int:
+    """Bytes still to download, counting partial files already on disk."""
+    left = 0
+    for remote in files:
+        path = Path(dest_dir) / remote.path
+        have = path.stat().st_size if path.is_file() else 0
+        if remote.size and have > remote.size:
+            have = 0
+        left += max(0, remote.size - have)
+    return left
+
+
+STATUS_LABELS = {"full": "full GPU", "partial": "offload", "cpu": "CPU", "no": "tight"}
+
+
+@dataclass
+class Plan:
+    """What `install` will do: one model, one quant, a context and a file set."""
+
+    model: object  # catalog.Model
+    fit: object  # catalog.Fit
+    quant: str
+    context: int
+    repo: str
+    kind: Optional[str] = None
+    rung: Optional[dict] = None
+
+    @property
+    def status(self) -> str:
+        return STATUS_LABELS.get(getattr(self.fit, "status", ""), "tight")
+
+
+def plan_install(
+    models: list,
+    vram_mib: int,
+    ram_mib: int,
+    unified: bool = False,
+    model_id: Optional[str] = None,
+    quant: Optional[str] = None,
+    context: int = 0,
+    repo: Optional[str] = None,
+) -> Plan:
+    """Choose model/quant/context exactly like `flagtune install` does."""
+    from . import catalog as catalog_mod
+
+    kind = rung = None
+    if model_id:
+        model = next((m for m in models if m.id == model_id), None)
+        if model is None:
+            raise InstallError("unknown catalog model %s" % model_id)
+        context = context or 32768
+        if quant and quant not in model.quants:
+            raise InstallError("%s has quants: %s" % (model.id, ", ".join(sorted(model.quants))))
+        if not quant:
+            fit = catalog_mod.pick_quant(model, vram_mib, ram_mib, context, unified, "full")
+            if fit is None:
+                fit = catalog_mod.best_quant(model, vram_mib, ram_mib, context, unified)
+            if fit is None:
+                raise InstallError("%s does not fit this machine" % model.id)
+            quant = fit.quant
+        fit = catalog_mod.fit_model(model, quant, vram_mib, ram_mib, context, unified)
+    else:
+        fit, kind, rung = catalog_mod.pick_tier(models, vram_mib, ram_mib, unified)
+        if fit is None:
+            raise InstallError("nothing in the catalog fits this machine")
+        model, quant = fit.model, fit.quant
+        if context:
+            fit = catalog_mod.fit_model(model, quant, vram_mib, ram_mib, context, unified)
+        context = context or fit.context
+    repo = repo or model.repo
+    if not repo:
+        raise InstallError("%s has no Hugging Face repo" % model.id)
+    return Plan(model=model, fit=fit, quant=quant, context=context, repo=repo, kind=kind, rung=rung)
+
+
+def write_manifest(dest: Path, plan: Plan, files: List[RemoteFile]) -> Path:
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    path = dest / "model.json"
+    path.write_text(json.dumps({
+        "model": plan.model.id,
+        "name": plan.model.name,
+        "repo": plan.repo,
+        "quant": plan.quant,
+        "context": plan.context,
+        "files": [{"path": f.path, "size": f.size, "sha256": f.sha256} for f in files],
+    }, indent=2) + "\n", encoding="utf-8")
+    return path

@@ -151,6 +151,22 @@ def test_48gb_vram_picks_qwen4_fully_resident():
     assert fit.status == "full"
 
 
+def test_6gb_vram_32gb_ram_picks_qwen36():
+    fit, kind, rung = tier(6144, 32768)
+    assert kind == "combined"
+    assert rung["vram_gb"] == 6 and rung["ram_gb"] == 32
+    assert fit.model.id == "qwen36-35b"
+    assert fit.quant == "UD-IQ4_XS"
+    assert fit.status == "partial"
+
+
+def test_6gb_vram_without_32gb_ram_falls_back_to_spark():
+    fit, kind, _rung = tier(6144, 16384)
+    assert kind == "combined"
+    assert fit.model.id == "spark-x2.6"
+    assert fit.status == "full"
+
+
 def test_unified_memory_uses_the_ram_ladder():
     fit, kind, _rung = tier(0, 32768, unified=True)
     assert kind == "ram"

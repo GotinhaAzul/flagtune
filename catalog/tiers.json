@@ -21,6 +21,9 @@
   ],
   "combined": [
     {"vram_gb": 6, "ram_gb": 8, "model": "spark-x2.6", "quant": "Q8_0", "context": 16384},
+    {"vram_gb": 6, "ram_gb": 16, "model": "spark-x2.6", "quant": "Q8_0", "context": 16384},
+    {"vram_gb": 6, "ram_gb": 32, "model": "qwen36-35b", "quant": "UD-IQ4_XS", "context": 32768},
+    {"vram_gb": 6, "ram_gb": 64, "model": "qwen36-35b", "quant": "UD-IQ4_XS", "context": 32768},
     {"vram_gb": 8, "ram_gb": 8, "model": "bonsai-2.5-27b", "quant": "PTQ1_0", "context": 16384},
     {"vram_gb": 8, "ram_gb": 16, "model": "bonsai-2.5-27b", "quant": "PTQ1_0", "context": 16384},
     {"vram_gb": 8, "ram_gb": 32, "model": "inkling2-mini", "quant": "UD-IQ3_XXS", "context": 32768},

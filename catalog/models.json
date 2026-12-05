@@ -4,6 +4,24 @@
   "note": "Editorial curation from local measurements and model notes. Sizes are decimal GB; kv_mib_per_1k is the measured or estimated q8_0 cache growth per 1000 tokens. Tiers: 3=S, 2=A, 1=B.",
   "models": [
     {
+      "id": "qwen36-35b",
+      "name": "Qwen3.6-35B-A3B",
+      "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+      "params_total_b": 35.0,
+      "params_active_b": 3.0,
+      "moe": true,
+      "license": "Apache-2.0",
+      "native_ctx": 131072,
+      "practical_ctx": 131072,
+      "modalities": ["text"],
+      "quants": {"UD-IQ3_XXS": 13.21, "UD-IQ4_XS": 17.73},
+      "kv_mib_per_1k": 14.6,
+      "kv_source": "measured 14.6 KiB/token at 75.5K",
+      "tiers": {"chat": 3, "code": 2, "agentic": 2, "long": 2},
+      "evidence": "35B/3B active; IQ4_XS 17.7 GB; runs 6 GB VRAM + 32 GB RAM",
+      "notes": "The low-VRAM workhorse: experts on the host; 32K is the safe 6 GB context."
+    },
+    {
       "id": "qwen4-35b-a3b",
       "name": "Argus / Qwen4-35B-A3B",
       "repo": "unsloth/Qwen4-35B-A3B-GGUF",
@@ -163,6 +181,24 @@
       "tiers": {"chat": 3, "vision": 2, "long": 1},
       "evidence": "Q4_K_M 3.1 GB; 128K per config, 256K per card",
       "notes": "Small multimodal model; only 6 of 35 layers carry KV, so long context is cheap."
+    },
+    {
+      "id": "lfm3-17b",
+      "name": "LFM3-1.7B",
+      "repo": "LiquidAI/LFM3-1.7B-GGUF",
+      "params_total_b": 1.7,
+      "params_active_b": 1.7,
+      "moe": false,
+      "license": "LFM Open License 1.0",
+      "native_ctx": 262144,
+      "practical_ctx": 262144,
+      "modalities": ["text"],
+      "quants": {"Q4_K_M": 1.10, "Q8_0": 1.85},
+      "kv_mib_per_1k": 24.0,
+      "kv_source": "24 layers × 4 KV heads × 128 dim",
+      "tiers": {"fast": 3, "chat": 2, "agentic": 2},
+      "evidence": "Q4_K_M 1.1 GB; 256K ctx; tool calls (local note)",
+      "notes": "The 4 GB-RAM pick: fast, small, and tool-call capable."
     },
     {
       "id": "minicpm5-15b-a2.5b",

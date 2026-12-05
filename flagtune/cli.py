@@ -354,35 +354,11 @@ def _install(args) -> int:
     unified = hw.unified_memory
 
     try:
-        if args.model:
-            model = next((m for m in models if m.id == args.model), None)
-            if model is None:
-                raise install_mod.InstallError("unknown catalog model %s" % args.model)
-            context = args.context or 32768
-            quant = args.quant
-            if quant and quant not in model.quants:
-                raise install_mod.InstallError(
-                    "%s has quants: %s" % (model.id, ", ".join(sorted(model.quants)))
-                )
-            if not quant:
-                fit = catalog_mod.pick_quant(model, vram, ram, context, unified, "full")
-                if fit is None:
-                    fit = catalog_mod.best_quant(model, vram, ram, context, unified)
-                if fit is None:
-                    raise install_mod.InstallError("%s does not fit this machine" % model.id)
-                quant = fit.quant
-            fit = catalog_mod.fit_model(model, quant, vram, ram, context, unified)
-        else:
-            fit, kind, rung = catalog_mod.pick_tier(models, vram, ram, unified)
-            if fit is None:
-                raise install_mod.InstallError("nothing in the catalog fits this machine")
-            model, quant = fit.model, fit.quant
-            context = args.context or fit.context
-            if args.context:
-                fit = catalog_mod.fit_model(model, quant, vram, ram, context, unified)
-        repo = args.repo or model.repo
-        if not repo:
-            raise install_mod.InstallError("%s has no Hugging Face repo" % model.id)
+        plan = install_mod.plan_install(
+            models, vram, ram, unified,
+            model_id=args.model, quant=args.quant, context=args.context, repo=args.repo,
+        )
+        model, quant, context, repo, fit = plan.model, plan.quant, plan.context, plan.repo, plan.fit
         tree = install_mod.fetch_tree(repo)
         files = install_mod.pick_files(tree, quant=quant, files=args.file, vision=args.vision)
     except install_mod.InstallError as e:
@@ -394,7 +370,7 @@ def _install(args) -> int:
     profile = dest / "profile.json"
     first = dest / files[0].path
     tune_cmd = _tune_command(model, first, context, args, profile)
-    status = {"full": "full GPU", "partial": "offload", "cpu": "CPU", "no": "tight"}[fit.status]
+    status = plan.status
 
     print("one model: %s · %s" % (model.name, quant))
     print("repo:      %s" % repo)
@@ -441,15 +417,7 @@ def _install(args) -> int:
 
     try:
         paths = install_mod.install_files(repo, files, dest, progress)
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "model.json").write_text(json.dumps({
-            "model": model.id,
-            "name": model.name,
-            "repo": repo,
-            "quant": quant,
-            "context": context,
-            "files": [{"path": f.path, "size": f.size, "sha256": f.sha256} for f in files],
-        }, indent=2) + "\n", encoding="utf-8")
+        install_mod.write_manifest(dest, plan, files)
     except (install_mod.InstallError, OSError) as e:
         print("flagtune: install: %s" % e, file=sys.stderr)
         return 2

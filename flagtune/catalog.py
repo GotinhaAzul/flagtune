@@ -250,7 +250,7 @@ def fit_model(
                    headroom_mib=vram_cap - total, reason="fully resident")
 
     if model.moe:
-        gpu_floor = max(weights * 0.35, vram_cap - kv - OVERHEAD_MIB)
+        gpu_floor = max(weights * 0.28, vram_cap - kv - OVERHEAD_MIB)
         host = weights - gpu_floor
         if gpu_floor <= vram_cap and host <= ram_cap * 0.65:
             return Fit(model, quant, "partial", ctx, model.practical_ctx, weights, kv,
