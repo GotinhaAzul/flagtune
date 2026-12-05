@@ -552,7 +552,7 @@ function wWelcome() {
   const body = `
     <div class="hello">${spriteSvg({ sprite: 'robot', color: '#e8925a' }, 'ps-live')}
       <h1>${hi}. Vamos deixar um modelo rodando nesta máquina.</h1>
-      <p class="lead">São três passos: escolher o modelo, baixar e medir os flags mais rápidos para o seu hardware.</p></div>
+      <p class="lead">O caminho: escolher o modelo, baixar e medir os flags. Depois é só conversar.</p></div>
     <div class="note"><b>Fica tudo aqui.</b> O modelo roda neste computador e as conversas não saem dele. A internet só é usada para baixar o modelo.</div>
     <div class="card check"><div class="card-h"><h2>Sua máquina</h2>${chip}</div>
       ${checks.map(([st, k, v, note]) => `<div class="row"><span class="dot ${st}"></span><div class="main"><div class="t">${k}</div>${note ? `<div class="sub" style="white-space:normal">${md2(note)}</div>` : ''}</div><span class="v" title="${esc(v)}">${esc(v)}</span></div>`).join('')}
