@@ -42,7 +42,8 @@ never touches the weights and never quantizes anything.
   and native context. Most of the flag space — full offload, KV size, the context that fits, the
   expert-offload neighbourhood — is arithmetic, decided before anything loads.
 * **Small screen.** Stage one runs every surviving candidate at 128 prompt / 32 generated tokens,
-  one repetition, no warmup: enough to rank, cheap to repeat.
+  one repetition, no warmup: enough to rank, cheap to repeat. A single tiny preload first warms the
+  page cache, so the candidate that happens to run first is not penalised by the disk read.
 * **Successive halving.** Only the top two see the normal 512/128 workload with three repetitions,
   which is also where the standard deviation comes from.
 * **Plateau stop.** Three consecutive candidates that fail to beat the incumbent by more than the

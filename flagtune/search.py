@@ -96,6 +96,25 @@ def tune(
     first_cost = 0.0
     stopped = "done"
 
+    # One tiny pass before screening: the first load pays the disk read, and
+    # without this the candidate that happens to run first looks slower than
+    # identical ones that follow it from the page cache.
+    if len(candidates) > 1:
+        say("preload  %s" % candidates[0].label())
+        try:
+            pre = engine.run(
+                model_path,
+                candidates[0],
+                n_prompt=16,
+                n_gen=4,
+                reps=1,
+                warmup=False,
+            )
+            first_cost = max(pre.wall_s, 0.05)
+            say("  -> page cache warm (%.1fs)" % pre.wall_s)
+        except BenchError:
+            pass
+
     # -- stage 1: screen ---------------------------------------------------
     for idx, cand in enumerate(candidates, 1):
         elapsed = clock() - start
