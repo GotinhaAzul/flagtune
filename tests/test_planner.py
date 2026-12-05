@@ -104,6 +104,17 @@ def test_overrides_drive_a_looped_moe_past_its_physical_layer_count():
     assert all(c.threads == 4 for c in plan.candidates)
 
 
+def test_override_tensor_is_subtracted_from_the_fit_math():
+    m = make_model(size_gib=14)
+    m.tensor_sizes = {"per_layer_token_embd.weight": 8 * (1024 ** 3)}
+    with pytest.raises(PlanError):
+        build(m, HW, get("balanced"), 32768)
+    plan = build(m, HW, get("balanced"), 32768,
+                 override_tensor=["per_layer_token_embd=CPU"])
+    assert plan.overridden_mib == 8 * 1024
+    assert plan.fits_full
+
+
 def test_explicit_context_is_clamped_to_native():
     m = make_model()
     assert fit_context(m, HW, get("balanced"), 999999) == 131072

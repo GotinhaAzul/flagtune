@@ -66,11 +66,14 @@ def report(
     lines.append("hardware %s" % hw.summary())
     lines.append("model    %s" % model.summary())
     lines.append(
-        "plan     %d candidate(s), ctx %d, KV %.0f MiB, %s"
+        "plan     %d candidate(s), ctx %d, KV %.0f MiB%s, weights %.0f MiB%s, %s"
         % (
             len(plan.candidates),
             plan.context,
             plan.kv_mib,
+            "",
+            plan.weights_mib,
+            (" (%.0f offloaded by -ot)" % plan.overridden_mib) if plan.overridden_mib else "",
             "fits in VRAM" if plan.fits_full else "partial placement",
         )
     )

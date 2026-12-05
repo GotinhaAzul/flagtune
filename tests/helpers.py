@@ -40,6 +40,31 @@ def write_gguf(path, kv, version: int = 3) -> None:
         f.write(out)
 
 
+def write_gguf_tensors(path, kv, tensors) -> None:
+    """Write a GGUF with a tensor table; tensors = [(name, offset, size)]."""
+    out = bytearray()
+    out += b"GGUF"
+    out += struct.pack("<I", 3)
+    out += struct.pack("<Q", len(tensors))
+    out += struct.pack("<Q", len(kv))
+    for key, t, value in kv:
+        out += _s(key)
+        out += struct.pack("<I", t)
+        out += _v(t, value)
+    for name, offset, size in tensors:
+        out += _s(name)
+        out += struct.pack("<I", 1)
+        out += struct.pack("<Q", max(1, size // 4))
+        out += struct.pack("<I", 0)  # F32
+        out += struct.pack("<Q", offset)
+    while len(out) % 32:
+        out += b"\0"
+    data_len = max((off + size for _, off, size in tensors), default=0)
+    out += b"\0" * data_len
+    with open(path, "wb") as f:
+        f.write(out)
+
+
 def llama_gguf(path, layers=8, ctx=32768, embd=4096, heads=32, kv_heads=8,
                moe=False, size_bytes=None):
     kv = [

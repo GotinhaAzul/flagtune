@@ -6,10 +6,11 @@ read, so this costs one header read per model (a few hundred KB at most).
 
 from __future__ import annotations
 
+import mmap
 import os
 import re
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 MAGIC = b"GGUF"
@@ -124,18 +125,117 @@ def _as_int(v, default: int = 0) -> int:
 
 def _natural_size(path: str) -> int:
     """Size of a GGUF, summing shards when the file is part of a split set."""
+    return sum(os.path.getsize(p) for p in _shard_paths(path))
+
+
+def _shard_paths(path: str) -> List[str]:
     m = re.match(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", path)
     if not m:
-        return os.path.getsize(path)
+        return [path]
     prefix, _, count = m.group(1), m.group(2), int(m.group(3))
-    total = 0
+    out = []
     for i in range(1, count + 1):
         p = "%s-%05d-of-%05d.gguf" % (prefix, i, count)
-        if os.path.exists(p):
-            total += os.path.getsize(p)
-        else:  # partial set: fall back to this shard only
-            return os.path.getsize(path)
-    return total
+        if not os.path.exists(p):
+            return [path]
+        out.append(p)
+    return out
+
+
+def _tensor_table(path: str) -> tuple:
+    """Return ({tensor_name: bytes}, alignment) from one GGUF shard.
+
+    Reads only the header and tensor infos; tensor data is skipped. Sizes come
+    from adjacent offsets, so no ggml type table is needed.
+    """
+    file_size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            o = 0
+
+            def u32() -> int:
+                nonlocal o
+                v = struct.unpack_from("<I", mm, o)[0]
+                o += 4
+                return v
+
+            def u64() -> int:
+                nonlocal o
+                v = struct.unpack_from("<Q", mm, o)[0]
+                o += 8
+                return v
+
+            def string() -> str:
+                nonlocal o
+                n = u64()
+                if n > _MAX_STRING:
+                    raise GGUFError("implausible string length %d" % n)
+                v = mm[o:o + n].decode("utf-8", "replace")
+                o += n
+                return v
+
+            def value(t: int):
+                nonlocal o
+                if t == 8:
+                    return string()
+                if t == 9:
+                    at = u32()
+                    n = u64()
+                    if n > _MAX_ARRAY:
+                        raise GGUFError("implausible array length %d" % n)
+                    for _ in range(n):
+                        value(at)
+                    return None
+                size = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4,
+                        7: 1, 10: 8, 11: 8, 12: 8}.get(t)
+                if size is None:
+                    raise GGUFError("unknown metadata type %d" % t)
+                o += size
+                return None
+
+            if mm[o:o + 4] != MAGIC:
+                raise GGUFError("%s is not a GGUF file" % path)
+            o += 4
+            u32()  # version
+            n_tensors = u64()
+            n_kv = u64()
+            alignment = 32
+            for _ in range(n_kv):
+                key = string()
+                t = u32()
+                if key == "general.alignment" and t == 4:
+                    alignment = struct.unpack_from("<I", mm, o)[0]
+                value(t)
+            infos = []
+            for _ in range(n_tensors):
+                name = string()
+                nd = u32()
+                for _ in range(nd):
+                    u64()
+                u32()  # type
+                off = u64()
+                infos.append((name, off))
+        finally:
+            mm.close()
+
+    infos.sort(key=lambda item: item[1])
+    data_start = (o + alignment - 1) // alignment * alignment
+    sizes = {}
+    for i, (name, off) in enumerate(infos):
+        end = infos[i + 1][1] if i + 1 < len(infos) else file_size - data_start
+        sizes[name] = max(0, end - off)
+    return sizes, alignment
+
+
+def read_tensor_sizes(path: str) -> Dict[str, int]:
+    """Tensor sizes across every shard of a (possibly split) GGUF."""
+    out: Dict[str, int] = {}
+    for shard in _shard_paths(path):
+        sizes, _ = _tensor_table(shard)
+        for name, size in sizes.items():
+            out[name] = out.get(name, 0) + size
+    return out
 
 
 @dataclass
@@ -153,6 +253,7 @@ class ModelInfo:
     expert_count: int
     expert_used_count: int
     metadata: Dict[str, object]
+    tensor_sizes: Dict[str, int] = field(default_factory=dict)
 
     @property
     def weights_mib(self) -> float:
@@ -185,6 +286,27 @@ class ModelInfo:
     def layer_slots(self) -> int:
         """Layer count used by -ngl / -ncmoe."""
         return self.logical_layers
+
+    def overridden_mib(self, patterns: Optional[List[str]]) -> float:
+        """Bytes moved off the GPU by -ot patterns, in MiB.
+
+        A pattern may carry its buffer type (``name=CPU``); only the tensor
+        name part is matched. Regex is tried first, substring second.
+        """
+        if not patterns or not self.tensor_sizes:
+            return 0.0
+        total = 0
+        for name, size in self.tensor_sizes.items():
+            for pattern in patterns:
+                core = pattern.rsplit("=", 1)[0] if "=" in pattern else pattern
+                try:
+                    hit = re.search(core, name) is not None
+                except re.error:
+                    hit = core in name
+                if hit:
+                    total += size
+                    break
+        return total / (1024.0 * 1024.0)
 
     def kv_bytes_per_token(self, kv_type: str = "f16") -> float:
         """KV cache bytes for one token, counting only layers that store KV."""
@@ -250,6 +372,11 @@ def read_model(path: str) -> ModelInfo:
     key_len = _as_int(key("attention.key_length"), head_dim)
     value_len = _as_int(key("attention.value_length"), head_dim)
 
+    try:
+        tensors = read_tensor_sizes(path)
+    except (GGUFError, OSError, struct.error):
+        tensors = {}
+
     return ModelInfo(
         path=os.path.abspath(path),
         size_bytes=_natural_size(path),
@@ -264,4 +391,5 @@ def read_model(path: str) -> ModelInfo:
         expert_count=_as_int(key("expert_count"), 0),
         expert_used_count=_as_int(key("expert_used_count"), 0),
         metadata=md,
+        tensor_sizes=tensors,
     )

@@ -182,8 +182,10 @@ def _dry_run(model, hw, preset, plan, engine: BenchEngine, budget: int) -> None:
     print("model    %s" % model.summary())
     print("hardware %s" % hw.summary())
     print("preset   %s" % preset.name)
-    print("context  %d · KV %.0f MiB · %s" % (
-        plan.context, plan.kv_mib, "fits" if plan.fits_full else "partial placement"))
+    print("context  %d · KV %.0f MiB · weights %.0f MiB%s · %s" % (
+        plan.context, plan.kv_mib, plan.weights_mib,
+        (" (%.0f offloaded)" % plan.overridden_mib) if plan.overridden_mib else "",
+        "fits" if plan.fits_full else "partial placement"))
     if plan.note:
         print("note     %s" % plan.note)
     print("budget   %ds" % budget)
@@ -314,12 +316,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     preset = presets_mod.get(args.preset)
     kv = _kv_list(args.kv)
     try:
-        ctx = fit_context(model, hw, preset, args.context)
+        ctx = fit_context(model, hw, preset, args.context,
+                          override_tensor=args.override_tensor)
         plan = build(model, hw, preset, ctx, kv_types=kv,
                      max_candidates=max(1, args.max_candidates),
                      ncmoe_override=args.ncmoe_list,
                      ubatch_override=args.ubatch_list,
-                     threads_override=args.threads)
+                     threads_override=args.threads,
+                     override_tensor=args.override_tensor)
     except PlanError as e:
         print("flagtune: %s" % e, file=sys.stderr)
         return 3

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from flagtune.gguf import GGUFError, read_model
+from flagtune.gguf import GGUFError, read_model, read_tensor_sizes
 
-from helpers import llama_gguf, write_gguf
+from helpers import llama_gguf, write_gguf, write_gguf_tensors
 
 
 def test_reads_metadata_and_kv_slope(tmp_path):
@@ -79,6 +79,44 @@ def test_no_loop_metadata_means_physical_layers(tmp_path):
     llama_gguf(path, layers=8)
     m = read_model(str(path))
     assert m.logical_layers == 8
+
+
+def test_tensor_sizes_come_from_the_tensor_table(tmp_path):
+    path = tmp_path / "t.gguf"
+    write_gguf_tensors(
+        path,
+        [
+            ("general.architecture", 8, "llama"),
+            ("llama.block_count", 4, 8),
+            ("llama.context_length", 4, 8192),
+            ("llama.embedding_length", 4, 4096),
+            ("llama.attention.head_count", 4, 32),
+            ("llama.attention.head_count_kv", 4, 8),
+        ],
+        [("big.weight", 0, 400), ("small.weight", 400, 100)],
+    )
+    sizes = read_tensor_sizes(str(path))
+    assert sizes == {"big.weight": 400, "small.weight": 100}
+
+
+def test_override_patterns_subtract_tensor_bytes(tmp_path):
+    path = tmp_path / "t.gguf"
+    write_gguf_tensors(
+        path,
+        [
+            ("general.architecture", 8, "llama"),
+            ("llama.block_count", 4, 8),
+            ("llama.context_length", 4, 8192),
+            ("llama.embedding_length", 4, 4096),
+            ("llama.attention.head_count", 4, 32),
+            ("llama.attention.head_count_kv", 4, 8),
+        ],
+        [("per_layer_token_embd.weight", 0, 2 * 1024 * 1024), ("blk.0.weight", 2 * 1024 * 1024, 1024)],
+    )
+    m = read_model(str(path))
+    assert m.overridden_mib(["per_layer_token_embd=CPU"]) == 2.0
+    assert m.overridden_mib(["per_layer_token_embd.weight=CPU"]) == 2.0
+    assert m.overridden_mib([]) == 0.0
 
 
 def test_moe_flags(tmp_path):

@@ -148,9 +148,14 @@ def validate(
     usually overflows at long context; context only gives back 20% at a time.
     """
     attempts = []
-    for ub in (cand.ubatch, min(cand.ubatch, 256), min(cand.ubatch, 128)):
+    ub = cand.ubatch
+    while ub > 64:
         if ub not in attempts:
-            attempts.append(max(64, ub))
+            attempts.append(ub)
+        ub //= 2
+    for ub in (256, 128, 64):
+        if ub not in attempts:
+            attempts.append(ub)
 
     for ub in attempts:
         c = Candidate(

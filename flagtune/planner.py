@@ -57,6 +57,8 @@ class Plan:
     kv_mib: float
     usable_mib: int
     note: str = ""
+    weights_mib: float = 0.0
+    overridden_mib: float = 0.0
 
 
 def usable_vram_mib(hw: Hardware, preset: Preset) -> int:
@@ -65,7 +67,13 @@ def usable_vram_mib(hw: Hardware, preset: Preset) -> int:
     return max(0, hw.vram_free_mib - preset.headroom_mib - OVERHEAD_MIB)
 
 
-def fit_context(model: ModelInfo, hw: Hardware, preset: Preset, override: Optional[int]) -> int:
+def fit_context(
+    model: ModelInfo,
+    hw: Hardware,
+    preset: Preset,
+    override: Optional[int],
+    override_tensor: Optional[List[str]] = None,
+) -> int:
     """Largest context to aim for, before any load."""
     native = max(MIN_CONTEXT, model.context_length)
     if override:
@@ -78,19 +86,20 @@ def fit_context(model: ModelInfo, hw: Hardware, preset: Preset, override: Option
     usable = usable_vram_mib(hw, preset)
     if kv_tok <= 0:
         return native
-    if model.is_moe and model.weights_mib > usable:
+    weights = max(0.0, model.weights_mib - model.overridden_mib(override_tensor))
+    if model.is_moe and weights > usable:
         # MoE that cannot be fully resident: experts move to the host, so the
         # KV cache can use the card. 128K is the practical long-context tier;
         # the load check walks it down if compute buffers disagree.
         return min(native, 131072)
-    ctx = int((usable - model.weights_mib) / kv_tok)
+    ctx = int((usable - weights) / kv_tok)
     ctx = max(MIN_CONTEXT, min(ctx, native))
     return (ctx // 1024) * 1024
 
 
-def _ncmoe_ladder(model: ModelInfo, deficit_mib: float) -> List[int]:
+def _ncmoe_ladder(model: ModelInfo, deficit_mib: float, weights_mib: float) -> List[int]:
     layers = model.block_count
-    per_layer = model.weights_mib / float(layers + 1)
+    per_layer = weights_mib / float(layers + 1)
     estimate = int(math.ceil(max(0.0, deficit_mib) / max(per_layer, 1e-6))) + 1
     raw = [
         estimate,
@@ -117,7 +126,14 @@ def _ubatches(model: ModelInfo, hw: Hardware, fits_full: bool, context: int) -> 
     return [256, 512, 1024]
 
 
-def _ngl_options(model: ModelInfo, hw: Hardware, preset: Preset, fits_full: bool, kv_mib: float) -> List[int]:
+def _ngl_options(
+    model: ModelInfo,
+    hw: Hardware,
+    preset: Preset,
+    fits_full: bool,
+    kv_mib: float,
+    weights_mib: float,
+) -> List[int]:
     # -ngl counts logical layers on looped architectures (24 blocks, 48 passes),
     # so "all" is layer_slots + 1, not block_count + 1.
     all_layers = model.layer_slots + 1
@@ -131,9 +147,9 @@ def _ngl_options(model: ModelInfo, hw: Hardware, preset: Preset, fits_full: bool
             "model does not fit fully on this GPU at the target context "
             "(needs %.0f MiB, budget %.0f MiB). Use --preset fastest, a smaller "
             "quant, or --context %d."
-            % (model.weights_mib + kv_mib, usable_vram_mib(hw, preset), MIN_CONTEXT)
+            % (weights_mib + kv_mib, usable_vram_mib(hw, preset), MIN_CONTEXT)
         )
-    per_layer = model.weights_mib / float(all_layers)
+    per_layer = weights_mib / float(all_layers)
     ngl_max = int((usable_vram_mib(hw, preset) - kv_mib) / max(per_layer, 1e-6))
     ngl_max = max(1, min(all_layers, ngl_max))
     opts = [ngl_max]
@@ -152,11 +168,14 @@ def build(
     ncmoe_override: Optional[Iterable[int]] = None,
     ubatch_override: Optional[Iterable[int]] = None,
     threads_override: Optional[int] = None,
+    override_tensor: Optional[List[str]] = None,
 ) -> Plan:
     kv_list = list(kv_types or preset.kv_types)
+    overridden = model.overridden_mib(override_tensor)
+    weights_mib = max(0.0, model.weights_mib - overridden)
     kv_mib = model.kv_bytes_per_token(kv_list[0]) * context / (1024.0 * 1024.0)
     usable = usable_vram_mib(hw, preset)
-    fits_full = hw.has_gpu and (model.weights_mib + kv_mib) <= usable
+    fits_full = hw.has_gpu and (weights_mib + kv_mib) <= usable
 
     note = ""
     if not hw.has_gpu:
@@ -164,12 +183,12 @@ def build(
     elif not fits_full and not preset.allow_partial and not model.is_moe:
         note = "model exceeds VRAM; partial dense offload is not offered by this preset"
 
-    ngls = _ngl_options(model, hw, preset, fits_full, kv_mib)
+    ngls = _ngl_options(model, hw, preset, fits_full, kv_mib, weights_mib)
     if fits_full or not hw.has_gpu:
         ncmoe_opts = [0]
     elif model.is_moe:
-        deficit = model.weights_mib + kv_mib - usable
-        ncmoe_opts = _ncmoe_ladder(model, deficit)
+        deficit = weights_mib + kv_mib - usable
+        ncmoe_opts = _ncmoe_ladder(model, deficit, weights_mib)
     else:
         ncmoe_opts = [0]
 
@@ -221,4 +240,6 @@ def build(
         kv_mib=kv_mib,
         usable_mib=usable,
         note=note,
+        weights_mib=weights_mib,
+        overridden_mib=overridden,
     )
