@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -10,9 +11,10 @@ from typing import List, Optional
 
 from . import presets as presets_mod
 from .context import validate
+from .engines import format_of, recommend
 from .engine import BenchEngine, EngineError, find_binary
-from .gguf import GGUFError, read_model
-from .hardware import detect
+from .gguf import GGUFError, ModelInfo, read_model
+from .hardware import Hardware, detect
 from .planner import MIN_CONTEXT, PlanError, build, fit_context, usable_vram_mib
 from .report import VERSION, as_json, report, write_json
 from .search import tune
@@ -40,6 +42,103 @@ def _int_list(raw: Optional[str]) -> Optional[List[int]]:
         except ValueError:
             raise argparse.ArgumentTypeError("expected a comma list of integers, got %r" % raw)
     return out or None
+
+
+def _hw_dict(hw: Hardware) -> dict:
+    return {
+        "os": hw.os_name,
+        "cpu_physical": hw.cpu_physical,
+        "cpu_logical": hw.cpu_logical,
+        "cpu_flags": [f for f in hw.cpu_flags if f in ("avx2", "avx512f", "amx_bf16", "amx_int8")],
+        "avx512": hw.has_avx512,
+        "amx": hw.has_amx,
+        "ram_total_mib": hw.ram_total_mib,
+        "ram_available_mib": hw.ram_available_mib,
+        "gpu_name": hw.gpu_name,
+        "gpu_vendor": hw.gpu_vendor,
+        "gpu_count": hw.gpu_count,
+        "vram_total_mib": hw.vram_total_mib,
+        "vram_free_mib": hw.vram_free_mib,
+        "compute_cap": hw.compute_cap,
+        "driver": hw.driver,
+        "unified_memory": hw.unified_memory,
+        "capacity_mib": hw.capacity_mib,
+        "backends": hw.backends,
+        "disk_free_gib": round(hw.disk_free_gib, 1),
+    }
+
+
+def _doctor(hw: Hardware) -> None:
+    print("platform  %s" % (hw.os_name or "unknown"))
+    print(
+        "cpu       %d cores / %d threads — %s"
+        % (
+            hw.cpu_physical,
+            hw.cpu_logical,
+            ", ".join(
+                f for f in ("avx2", "avx512f", "amx_bf16", "amx_int8") if f in hw.cpu_flags
+            )
+            or "baseline",
+        )
+    )
+    print("ram       %.1f GiB total, %.1f GiB available"
+          % (hw.ram_total_mib / 1024.0, hw.ram_available_mib / 1024.0))
+    if hw.has_gpu:
+        print("gpu       %s" % hw.gpu_name)
+        extra = []
+        if hw.compute_cap:
+            extra.append("sm_%s" % hw.compute_cap.replace(".", ""))
+        if hw.driver:
+            extra.append("driver %s" % hw.driver)
+        print(
+            "          %d MiB total, %d MiB free%s"
+            % (hw.vram_total_mib, hw.vram_free_mib, (" · " + " · ".join(extra)) if extra else "")
+        )
+    else:
+        print("gpu       none detected")
+    print("backends  %s" % (", ".join(hw.backends) or "cpu"))
+    print("disk      %.0f GiB free" % hw.disk_free_gib)
+
+
+def _synthetic_model(size_gib: float, context: int, path: str) -> ModelInfo:
+    return ModelInfo(
+        path=path,
+        size_bytes=int(size_gib * (1024 ** 3)),
+        arch="unknown",
+        block_count=0,
+        context_length=context,
+        embedding_length=0,
+        head_count=0,
+        head_count_kv=[],
+        key_length=0,
+        value_length=0,
+        expert_count=0,
+        expert_used_count=0,
+        metadata={},
+    )
+
+
+def _print_engines(hw, model, fmt, recs, workload, concurrency, context) -> None:
+    print("hardware  %s" % hw.summary())
+    if model is not None:
+        print("model     %.1f GiB%s, context %d"
+              % (model.weights_mib / 1024.0, (" " + fmt.upper()) if fmt else "", context))
+    print("workload  %s, concurrency %d" % (workload, concurrency))
+    print("")
+    shown = 0
+    for rec in recs:
+        if rec.verdict == "not compatible":
+            continue
+        print("  %-2d %-20s %-13s %s"
+              % (shown + 1, rec.engine.name, rec.verdict, "; ".join(rec.reasons)))
+        shown += 1
+        if shown >= 5:
+            break
+    bad = [r for r in recs if r.verdict == "not compatible"]
+    if bad:
+        print("\nnot compatible")
+        for rec in bad:
+            print("     %-20s %s" % (rec.engine.name, "; ".join(rec.reasons)))
 
 
 def _print_info(model, hw) -> None:
@@ -131,7 +230,72 @@ def main(argv: Optional[List[str]] = None) -> int:
                            help="comma list of ubatch values to try")
             p.add_argument("--threads", type=int, help="override the thread count")
 
+    p = sub.add_parser("doctor", help="detect hardware and available backends")
+    p.add_argument("--vram-mib", type=int, default=0)
+    p.add_argument("--disk-path", default="")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("engines", help="rank inference engines for this machine")
+    p.add_argument("--model", help="GGUF model used to size the recommendation")
+    p.add_argument("--size-gib", type=float, help="weights size when the model is not a GGUF")
+    p.add_argument("--format", choices=["gguf", "safetensors", "exl2", "mlx", "ninfer"])
+    p.add_argument("--workload", choices=["chat", "server"], default="chat")
+    p.add_argument("--concurrency", type=int, default=1)
+    p.add_argument("--context", type=int, default=8192)
+    p.add_argument("--vram-mib", type=int, default=0)
+    p.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
+
+    if args.command == "doctor":
+        hw = detect(args.vram_mib, disk_path=args.disk_path)
+        if args.json:
+            print(json.dumps({"hardware": _hw_dict(hw)}, indent=2))
+        else:
+            _doctor(hw)
+        return 0
+
+    if args.command == "engines":
+        hw = detect(args.vram_mib)
+        fmt = format_of(args.model, args.format)
+        model = None
+        if args.model:
+            try:
+                model = read_model(args.model)
+            except (GGUFError, OSError) as e:
+                if not args.size_gib:
+                    print("flagtune: %s (pass --size-gib for non-GGUF models)" % e,
+                          file=sys.stderr)
+                    return 2
+                model = _synthetic_model(args.size_gib, args.context, args.model)
+        elif args.size_gib:
+            model = _synthetic_model(args.size_gib, args.context, "")
+        recs = recommend(hw, model, fmt, args.workload, args.concurrency, args.context)
+        if args.json:
+            print(json.dumps({
+                "hardware": _hw_dict(hw),
+                "model": {
+                    "path": model.path if model else None,
+                    "format": fmt,
+                    "size_gib": round(model.weights_mib / 1024.0, 2) if model else None,
+                    "moe": model.is_moe if model else None,
+                } if model else None,
+                "workload": args.workload,
+                "concurrency": args.concurrency,
+                "recommendations": [
+                    {
+                        "id": r.engine.id,
+                        "name": r.engine.name,
+                        "verdict": r.verdict,
+                        "score": round(r.score, 1),
+                        "reasons": r.reasons,
+                    }
+                    for r in recs
+                ],
+            }, indent=2))
+        else:
+            _print_engines(hw, model, fmt, recs, args.workload, args.concurrency, args.context)
+        return 0
 
     try:
         model = read_model(args.model)

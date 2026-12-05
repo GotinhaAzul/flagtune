@@ -36,6 +36,23 @@ than you allowed.
 `quality` here means "the trades the owner of the machine chose", not a quality score. flagtune
 never touches the weights and never quantizes anything.
 
+## Hardware and engine recommendation
+
+```
+fasttune doctor
+fasttune engines --model model.gguf --workload chat
+```
+
+`doctor` reads the machine (NVIDIA/AMD/Apple/Intel, compute capability, driver, CPU flags, RAM,
+free disk, available backends) and prints it. `engines` ranks inference runtimes for that hardware
+and the model's weight format: llama.cpp, MLX, vLLM, SGLang, TensorRT-LLM, ExLlamaV2,
+ik_llama.cpp, KTransformers, llamafile and model-specific engines such as NInfer.
+
+The ranking is a rule engine, not a benchmark. Hard gates decide compatibility (platform, weight
+format, whether the engine can offload at all); the score then weighs native format, whether the
+model fits, single-user versus concurrent serving, and setup cost. Every row carries its reasons,
+so a wrong verdict points at one rule instead of a black box.
+
 ## Why it is fast
 
 * **Metadata first.** The GGUF header gives layers, KV heads, key/value dimensions, expert counts
@@ -147,7 +164,8 @@ standard deviation, the chosen flags, the validation result and the argv.
 
 ## Status
 
-0.1.0 — llama.cpp + GGUF, dense and MoE placement, three presets. It is the tuning engine of a
-larger "one-click local AI" idea, built as a standalone tool so it can be open-sourced on its own.
+0.1.0 — llama.cpp + GGUF tuning, hardware detection and engine recommendation for dense and MoE
+placements, with three presets. It is the tuning engine of a larger "one-click local AI" idea,
+built as a standalone tool so it can be open-sourced on its own.
 
 MIT.
