@@ -293,6 +293,20 @@ const kctx = (n) => !n ? '?' : n >= 1048576 ? Math.round(n / 1048576) + 'M' : n 
 const tok = (n) => n == null ? '–' : nf1.format(n);
 const eta = (s) => !isFinite(s) || s < 0 ? '…' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : nf1.format(s / 3600) + ' h';
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const PRESETS = [
+  { id: 'speed', api: 'fastest', label: 'Speed', desc: 'Tudo pela velocidade: 8K de contexto e o KV pode cair para Q4.' },
+  { id: 'balanced', api: 'balanced', label: 'Balanced', desc: '32K de contexto e KV em 8 bits; equilíbrio entre gerar e ler o prompt.' },
+  { id: 'quality', api: 'quality', label: 'Quality', desc: 'O maior contexto que couber, KV em 8 bits e 1 GiB de folga.' },
+];
+const presetDef = (id) => PRESETS.find(p => p.id === id) || PRESETS[1];
+const presetApi = (id) => presetDef(id).api;
+const presetContext = (choice, id) => {
+  const p = presetDef(id || W?.preset);
+  const native = choice?.native_ctx || choice?.practical_ctx || 32768;
+  if (p.id === 'speed') return Math.min(8192, native);
+  if (p.id === 'balanced') return Math.min(32768, native);
+  return Math.min(choice?.practical_ctx || native, native);
+};
 
 let S = store.get(KEY_STATE, null);   // last /api/state (painted from cache first)
 let MODELS = null;                    // /api/models
@@ -448,7 +462,8 @@ function onJob() {
 }
 
 async function startInstall(choice, extra = {}) {
-  const body = { model: choice.id, quant: choice.quant, context: choice.context, start: choice.grade === 'ok', ...extra };
+  const body = { model: choice.id, quant: choice.quant, context: choice.context, start: choice.grade === 'ok',
+    preset: presetApi(W?.preset), ...extra };
   try {
     const d = await act('/api/install', body);
     buzz();
@@ -503,9 +518,14 @@ function finishWizard(to = '#/') { W.done = true; W.review = false; saveW(); loc
 function recChoice() {
   const r = S?.recommendation;
   if (!r || r.error) return null;
-  return { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb };
+  return { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb,
+    practical_ctx: r.practical_ctx, native_ctx: r.native_ctx };
 }
-function currentChoice() { return W?.choice || recChoice(); }
+function currentChoice() {
+  const c = W?.choice || recChoice();
+  if (!c) return c;
+  return { ...c, context: presetContext(c) };
+}
 function installedFor(choice) { return choice && (S?.installed || []).find(m => m.catalog_id === choice.id && (!m.quant || m.quant === choice.quant)); }
 function wizardJob() { return JOB && W?.jobId && JOB.id === W.jobId ? JOB : null; }
 
@@ -593,7 +613,11 @@ function wModel() {
       </div>
       ${cq && cq.grade === 'tight' ? `<div class="note warn" style="margin-top:10px">Encaixe justo: vai baixar e medir, mas não inicia sozinho no fim.</div>` : ''}
       <details class="disc" ${isRec ? '' : 'open'}><summary>Escolher outro modelo</summary><div class="pick" style="margin-top:8px">${list}</div></details>
-    </div>`;
+    </div>
+    <div class="card"><div class="card-h"><h2>Como medir</h2><span class="sub">dá para trocar aqui</span></div>
+      <div class="seg">${PRESETS.map(p => `<button data-preset="${p.id}" class="${p.id === (W?.preset || 'balanced') ? 'on' : ''}">${p.label}</button>`).join('')}</div>
+      <p class="why">${esc(presetDef(W?.preset).desc)} · contexto alvo ${kctx(choice.context)}</p></div>`;
+
   return { body, bar: bar(`<button class="pri lg" data-w="use">Usar ${esc(shortName(choice.name))}</button>`, `<button class="ghost" data-w="back">Voltar</button>`) };
 }
 const shortName = (n) => String(n).split(' / ').pop();
@@ -632,7 +656,8 @@ function wInstall() {
     <div class="card"><div class="facts" style="margin-top:0">
       <div><small>Tamanho</small><b>${gbn(choice.download_gb)}</b></div>
       <div><small>Já no disco</small><b>${inst ? gb(inst.bytes_done) : '0 GB'}</b></div>
-      <div><small>Disco livre</small><b>${nf0.format(S.hardware.disk_free_gib)} GB</b></div></div>
+      <div><small>Disco livre</small><b>${nf0.format(S.hardware.disk_free_gib)} GB</b></div>
+      <div><small>Perfil</small><b>${esc(presetDef(W?.preset).label)}</b></div></div>
       <div style="margin-top:10px"><small class="faint">Vai para</small><div class="path">${esc(dest)}</div></div>
       <p class="why">Depois do download o flagtune mede os flags (alguns minutos) e ${choice.grade === 'ok' ? 'abre o modelo' : 'para, sem iniciar'}.</p></div>
     ${note}`;
@@ -790,12 +815,20 @@ async function wizAction(a, el) {
 $('#v-onboard').addEventListener('click', (e) => {
   const b = e.target.closest('[data-w]');
   if (b && !b.disabled) { wizAction(b.dataset.w, b); return; }
+  const pr = e.target.closest('[data-preset]');
+  if (pr) {
+    W.preset = pr.dataset.preset;
+    if (W.choice) W.choice.context = presetContext(W.choice);
+    saveW(); buzz(); render(); return;
+  }
   const p = e.target.closest('[data-pick]');
   if (p) {
     if (p.getAttribute('aria-disabled') === 'true') { toast('Esse não cabe nesta máquina; escolha outro'); return; }
     const m = MODELS.models.find(x => x.id === p.dataset.pick);
     const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
-    W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb };
+    W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb,
+      practical_ctx: m.practical_ctx, native_ctx: m.native_ctx };
+    W.choice.context = presetContext(W.choice);
     saveW(); render();
   }
 });
@@ -1148,7 +1181,10 @@ async function boot() {
   if (!S) return;
   const hasModel = (S.installed || []).some(m => m.complete && m.tuned);
   if (!W) {
-    W = hasModel ? { done: true } : { step: 'welcome' };
+    W = hasModel ? { done: true, preset: 'balanced' } : { step: 'welcome', preset: 'balanced' };
+    saveW();
+  } else if (!W.preset) {
+    W.preset = 'balanced';
     saveW();
   }
   const active = (S.jobs || [])[0];

@@ -304,6 +304,7 @@ def test_state_has_hardware_and_one_recommendation(app_server, tmp_path):
     with urllib.request.urlopen(base + "/") as r:
         html = r.read().decode()
     assert r.status == 200 and "Instalar e conversar" in html and 'lang="pt-BR"' in html
+    assert "Como medir" in html and 'data-preset' in html
     for external in ("http://", "https://", "@import", "//cdn"):
         assert external not in html  # no CDN, no external fonts
     _s, tiers = get(base + "/api/tiers")
@@ -326,6 +327,18 @@ def test_dry_run_install_streams_resolving_and_planned_files(app_server, hub):
     assert last["tune_command"] and "tune" in last["tune_command"]
     assert hub.requests == []  # nothing downloaded
     assert not (app.cfg.models_dir / plan.model.id).exists()
+
+
+def test_selected_preset_reaches_the_tune_command(app_server, hub):
+    base, app = app_server()
+    seed_hub(hub, app)
+    status, started = post(base + "/api/install", {"dry_run": True, "preset": "quality"})
+    assert status == 202
+    last = events(base, started["job_id"])[-1]
+    cmd = last["tune_command"]
+    assert cmd[cmd.index("--preset") + 1] == "quality"
+    status, _body = post(base + "/api/install", {"dry_run": True, "preset": "turbo"})
+    assert status == 400
 
 
 def test_install_job_downloads_tunes_and_reuses_existing_files(app_server, hub, monkeypatch):

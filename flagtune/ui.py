@@ -27,7 +27,7 @@ import threading
 import time
 import types
 import urllib.error
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -35,6 +35,7 @@ from urllib.parse import urlparse
 
 from . import catalog as catalog_mod
 from . import install as install_mod
+from . import presets as presets_mod
 from . import serve as serve_mod
 from .engine import EngineError, find_binary
 from .hardware import detect
@@ -864,7 +865,10 @@ class App:
 
     def _install(self, job: Job) -> None:
         opts = job.options
-        cfg = self.cfg
+        preset_name = opts.get("preset") or self.cfg.preset
+        if preset_name not in presets_mod.PRESETS:
+            raise install_mod.InstallError("unknown preset %s" % preset_name)
+        cfg = replace(self.cfg, preset=preset_name)
         job.update(stage="resolving", message="Escolhendo modelo e listando arquivos no Hugging Face…")
         plan = self.plan(opts.get("model") or None, opts.get("quant") or None,
                          int(opts.get("context") or 0))
@@ -1145,7 +1149,10 @@ class UIHandler(serve_mod.GatewayHandler):
             return
         if path == "/api/install":
             opts = {k: body.get(k) for k in ("model", "quant", "context", "dry_run", "no_tune",
-                                             "start", "vision")}
+                                             "start", "vision", "preset")}
+            if opts.get("preset") and opts["preset"] not in presets_mod.PRESETS:
+                self._json({"error": "preset desconhecido: %s" % opts["preset"]}, 400)
+                return
             if opts.get("model") and opts.get("quant"):
                 try:
                     g = self.app.grade_for(opts["model"], opts["quant"], int(opts.get("context") or 0))
