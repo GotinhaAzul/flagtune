@@ -611,8 +611,10 @@ def test_models_endpoint_has_badges_recommended_and_manual_order(app_server):
     assert "dense" in by["qwen38-27b"]["badges"] and by["qwen38-27b"]["manual_rank"] == 2
     ink = by["inkling2-mini"]
     assert {"moe", "looped"} <= set(ink["badges"]) and ink["loop"]["passes"] == 48
-    assert ink["manual_noted"] and "ousado" in ink["personality"]
-    assert "previsível" in by["qwen38-27b"]["personality"]
+    assert ink["manual_noted"] and "context" in ink["manual_note"].lower()
+    for m in models:  # fit/architecture badges only
+        assert set(m["badges"]) <= {"recommended", "tight", "nofit", "moe", "dense", "looped"}
+        assert "personality" not in m
     q38 = {q["quant"]: q for q in by["qwen38-27b"]["quants"]}
     assert q38["IQ4_XS"]["grade"] == "no" and q38["IQ3_S"]["grade"] == "ok"
     assert data["manual"]["vram_gb"] == 16 and data["manual"]["ram_gb"] == 32

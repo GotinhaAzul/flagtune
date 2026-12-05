@@ -182,19 +182,17 @@ def test_tiers_text_has_the_three_sections():
     assert "16+32" in text
 
 
-# --- manual browse: loop/personality metadata, fit grades, manual order
+# --- manual browse: loop metadata, fit grades, manual order
 
 
 def by_id():
     return {m.id: m for m in catalog.load()}
 
 
-def test_looped_and_personality_metadata_load():
+def test_looped_metadata_loads():
     models = by_id()
     ink = models["inkling2-mini"]
     assert ink.looped and ink.loop["blocks"] == 24 and ink.loop["passes"] == 48
-    assert "ousado" in ink.personality["pt"] and "adventurous" in ink.personality["en"]
-    assert "previsível" in models["qwen38-27b"].personality["pt"]
     assert not models["qwen4-35b-a3b"].looped and not models["qwen38-27b"].looped
 
 
@@ -221,7 +219,7 @@ def test_manual_row_for_16_plus_32_is_qwen4_then_qwen38_with_inkling_noted():
     row = catalog.manual_row(tiers, 16311, 31952)
     ids = [r["model"] for r in row["models"]]
     assert ids == ["qwen4-35b-a3b", "qwen38-27b", "inkling2-mini"]
-    assert row["models"][2].get("noted") and row["models"][2].get("note")
+    assert row["models"][2].get("noted") and "context" in row["models"][2]["note"].lower()
     assert catalog.manual_row(tiers, 8192, 16384) is None
 
 

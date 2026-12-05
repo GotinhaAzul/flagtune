@@ -158,7 +158,6 @@
   .mcard.nofit { opacity: .62; }
   .mcard h3 { margin: 0; font-size: 17px; line-height: 1.25; }
   .mcard .rank { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .mcard .persona { font-size: 13.5px; color: #cfd8e6; border-left: 3px solid var(--accent2); padding-left: 9px; }
   .mcard .mnote { font-size: 12.5px; color: var(--muted); }
   .mcard .facts { grid-template-columns: 1fr 1fr; margin: 0; }
   .mcard select {
@@ -413,7 +412,6 @@ function renderHome() {
     $('#rec').innerHTML = `
       <div class="name">${esc(rec.name)}</div>
       <div class="badges" style="margin-bottom:8px">${badgeHtml(['recommended', rec.moe ? 'moe' : 'dense'].concat(rec.looped ? ['looped'] : []))}</div>
-      ${rec.personality ? `<div class="why" style="margin:0 0 8px">${esc(rec.personality)}</div>` : ''}
       <div class="chips">
         <span class="chip">${esc(rec.quant)}</span>
         <span class="chip ${fitCls}">${esc(rec.fit_label)}</span>
@@ -605,7 +603,6 @@ function renderCards() {
       ${rank ? `<div class="rank">${rank}</div>` : ''}
       <h3>${esc(m.name)}</h3>
       <div class="badges">${badgeHtml(badges, m)}</div>
-      ${m.personality ? `<div class="persona">${esc(m.personality)}</div>` : ''}
       ${m.manual_note ? `<div class="mnote">${esc(m.manual_note)}</div>` : ''}
       <div class="facts">
         <div><small>Download</small><b>${q.download_gb.toFixed(1)} GB</b></div>

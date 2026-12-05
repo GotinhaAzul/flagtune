@@ -58,10 +58,6 @@
       "evidence": "66.3 tok/s decode @64K, 1.3k prefill 8K (local, b12927)",
       "notes": "24 physical blocks / 48 passes: -ngl 49. -ot border layers or ncmoe for >64K; --no-op-offload is mandatory.",
       "loop": {"blocks": 24, "passes": 48, "source": "GGUF loop.count/start/end (inkling2_loop)"},
-      "personality": {
-        "en": "More adventurous and human: creative answers with a voice of its own; varies more between runs.",
-        "pt": "Mais ousado e humano: respostas criativas, com voz própria; varia mais de uma vez para outra."
-      },
       "tune_args": ["--no-op-offload"]
     },
     {
@@ -149,11 +145,7 @@
       "kv_source": "measured KV slope (17 of 65 layers)",
       "tiers": {"code": 2, "agentic": 2, "chat": 2, "vision": 1},
       "evidence": "41.5 tok/s with MTP @32K, 1k prefill (local)",
-      "notes": "MTP is a 1.5x decode win here; 32K with vision is the 16 GB ceiling.",
-      "personality": {
-        "en": "More predictable: direct, consistent and easy to steer.",
-        "pt": "Mais previsível: direto, consistente e fácil de controlar."
-      }
+      "notes": "MTP is a 1.5x decode win here; 32K with vision is the 16 GB ceiling."
     },
     {
       "id": "flint-1.1",

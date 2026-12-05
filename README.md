@@ -127,8 +127,8 @@ model, fitted to this machine with `catalog.fit_model`, with a quant selector an
 
 `catalog.fit_grade()` defines tight/no; `catalog.browse()` orders the list: Recommended first, then
 the owner's hand-ordered row for this budget (`manual` in `tiers.json`; for 16 GB + 32 GB:
-Qwen4, then Qwen3.8, with Inkling 2 Mini noted as the alternative voice), then the rest by grade
-and chat tier. A model's optional `personality` (pt/en) is shown on its card. Tight fits are
+Qwen4, then Qwen3.8, with Inkling 2 Mini noted for long context), then the rest by grade
+and chat tier. Tight fits are
 installed without auto-start unless the user ticks it; a no-fit install or start is refused with
 409 unless the request sends `force`, and even then it never auto-starts.
 

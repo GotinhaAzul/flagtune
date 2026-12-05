@@ -47,8 +47,6 @@ class Model:
     # Looped architectures run one block of weights several times per token,
     # e.g. {"blocks": 24, "passes": 48}. Empty for ordinary models.
     loop: Dict[str, object] = field(default_factory=dict)
-    # Short editorial note on how the model behaves, {"en": ..., "pt": ...}.
-    personality: Dict[str, str] = field(default_factory=dict)
 
     @property
     def tier_max(self) -> int:
@@ -221,7 +219,6 @@ def load(path: Optional[str] = None) -> List[Model]:
                 notes=raw.get("notes", ""),
                 tune_args=list(raw.get("tune_args", [])),
                 loop=dict(raw.get("loop") or {}),
-                personality=dict(raw.get("personality") or {}),
             )
         )
     return out
