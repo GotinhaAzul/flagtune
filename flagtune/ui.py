@@ -823,6 +823,28 @@ class App:
     def find_installed(self, model_id: str) -> Optional[dict]:
         return next((m for m in installed_models(self.cfg.models_dir) if m["id"] == model_id), None)
 
+    def uninstall_model(self, model_id: str) -> dict:
+        """Delete one downloaded model directory, stopping it first if needed."""
+        entry = self.find_installed(model_id)
+        if entry is None:
+            raise LookupError("modelo não instalado")
+        with self.jobs_lock:
+            busy = next((j for j in self.jobs.values()
+                         if not j.terminal and j.options.get("model") == entry.get("catalog_id")), None)
+        if busy is not None:
+            raise RuntimeError("há uma instalação deste modelo em andamento")
+        if not Path(entry["id"]).name == entry["id"]:
+            raise RuntimeError("nome de modelo inválido")
+        root = Path(self.cfg.models_dir).expanduser().resolve()
+        dest = (root / entry["id"]).resolve()
+        if dest.parent != root or dest.is_symlink() or not dest.is_dir():
+            raise RuntimeError("caminho de modelo inválido")
+        if self.runner.status().get("model_id") == entry["id"]:
+            self.runner.stop()
+        freed = sum(p.stat().st_size for p in dest.rglob("*") if p.is_file())
+        shutil.rmtree(dest)
+        return {"ok": True, "id": entry["id"], "freed_bytes": freed}
+
     # --- jobs
 
     def start_install(self, options: dict) -> Job:
@@ -1182,6 +1204,19 @@ class UIHandler(serve_mod.GatewayHandler):
                 return
             self.app.cancel_job(job)
             self._json({"ok": True, "job_id": job.id})
+            return
+        m = re.fullmatch(r"/api/models/([\w.\-]+)/uninstall", path)
+        if m:
+            try:
+                result = self.app.uninstall_model(m.group(1))
+            except LookupError as e:
+                self._json({"error": str(e)}, 404)
+            except RuntimeError as e:
+                self._json({"error": str(e)}, 409)
+            except OSError as e:
+                self._json({"error": "não consegui apagar: %s" % e}, 500)
+            else:
+                self._json(result)
             return
         m = re.fullmatch(r"/api/models/([\w.\-]+)/start", path)
         if m:

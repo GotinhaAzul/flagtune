@@ -304,7 +304,7 @@ def test_state_has_hardware_and_one_recommendation(app_server, tmp_path):
     with urllib.request.urlopen(base + "/") as r:
         html = r.read().decode()
     assert r.status == 200 and "Instalar e conversar" in html and 'lang="pt-BR"' in html
-    assert "Como medir" in html and 'data-preset' in html
+    assert "Como medir" in html and 'data-preset' in html and "Desinstalar" in html
     for external in ("http://", "https://", "@import", "//cdn"):
         assert external not in html  # no CDN, no external fonts
     _s, tiers = get(base + "/api/tiers")
@@ -502,6 +502,20 @@ def test_installed_discovery_reports_incomplete_and_untuned(tmp_path):
     assert found["a-done"]["context"] == 4096 and found["a-done"]["decode_tok_s"] == 99.5
     assert not found["b-partial"]["complete"] and not found["b-partial"]["tuned"]
     assert found["b-partial"]["bytes_done"] == 100
+
+
+def test_uninstall_deletes_only_the_installed_model(app_server):
+    base, app = app_server()
+    model_dir = _installed_model(app.cfg.models_dir, "tiny")
+    (model_dir / "extra.bin").write_bytes(b"x" * 4096)
+    status, body = post(base + "/api/models/tiny/uninstall", {})
+    assert status == 200 and body["ok"] is True and body["id"] == "tiny"
+    assert body["freed_bytes"] >= 4096
+    assert not model_dir.exists()
+    _s, state = get(base + "/api/state")
+    assert state["installed"] == []
+    status, _body = post(base + "/api/models/tiny/uninstall", {})
+    assert status == 404
 
 
 def test_start_chat_proxy_and_stop_with_a_fake_backend(app_server, tmp_path):

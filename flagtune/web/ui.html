@@ -906,10 +906,11 @@ function renderHome() {
     else if (!m.tuned) chip = '<span class="chip warn">sem medição</span>';
     else if (m.grade === 'tight') chip = '<span class="chip warn">encaixe justo</span>';
     let btn;
-    if (mine === 'running') btn = `<button data-i="chat">Conversar</button><button class="ghost" data-i="stop">Parar</button>`;
-    else if (mine === 'starting') btn = `<button class="ghost" data-i="stop">Parar</button>`;
-    else if (!m.complete) btn = `<button data-i="resume" data-id="${esc(m.id)}">Continuar</button>`;
-    else btn = `<button data-i="start" data-id="${esc(m.id)}">Iniciar</button>`;
+    const un = `<button class="ghost" data-i="uninstall" data-id="${esc(m.id)}">Desinstalar</button>`;
+    if (mine === 'running') btn = `<button data-i="chat">Conversar</button><button class="ghost" data-i="stop">Parar</button>${un}`;
+    else if (mine === 'starting') btn = `<button class="ghost" data-i="stop">Parar</button>${un}`;
+    else if (!m.complete) btn = `<button data-i="resume" data-id="${esc(m.id)}">Continuar</button>${un}`;
+    else btn = `<button data-i="start" data-id="${esc(m.id)}">Iniciar</button>${un}`;
     return `<div class="row">${face(m.catalog_id, '', mine === 'running')}<span class="dot ${dot}"></span><div class="main"><div class="t">${esc(m.name)}</div>
       <div class="sub">${esc(m.quant)} · contexto ${kctx(m.context)}${m.decode_tok_s ? ` · ${tok(m.decode_tok_s)} tok/s` : ''} · ${gb(m.bytes_total || 0)}</div></div>${chip}${btn}</div>`;
   }).join('') + (run.state === 'error' && run.error ? `<div class="note bad" style="margin-top:8px"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '')
@@ -925,6 +926,14 @@ $('#v-home').addEventListener('click', async (e) => {
   if (a === 'chat') location.hash = '#/chat';
   else if (a === 'job') location.hash = '#/job/' + JOB_ID;
   else if (a === 'stop') stopModel();
+  else if (a === 'uninstall') {
+    const m = S.installed.find(x => x.id === b.dataset.id);
+    if (!m) return;
+    const size = m.bytes_total ? gb(m.bytes_total) : 'os pesos baixados';
+    if (!confirm(`Desinstalar ${m.name} e apagar ${size}?` + (m.id === S.running.model_id ? ' O modelo será parado primeiro.' : '') + ' Não tem como voltar atrás.')) return;
+    try { const d = await act('/api/models/' + encodeURIComponent(m.id) + '/uninstall', {}); toast(`Desinstalado ${shortName(m.name)} · ${gb(d.freed_bytes)} liberados`); await refresh(); } catch {}
+    return;
+  }
   else if (a === 'start') {
     const m = b.dataset.id ? S.installed.find(x => x.id === b.dataset.id) : r.installed;
     if (m) guardedStart(m);
@@ -1025,6 +1034,7 @@ function renderModels() {
     else if (q.grade === 'no') act = `<button disabled>Não cabe</button><button class="ghost" data-m="force" data-id="${esc(m.id)}">baixar mesmo assim</button>`;
     else if (q.grade === 'tight') act = `<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-auto="${esc(m.id)}" ${autoStart[m.id] ? 'checked' : ''}> iniciar ao terminar</label><button class="pri" data-m="install" data-id="${esc(m.id)}">Instalar</button>`;
     else act = `<button class="pri" data-m="install" data-id="${esc(m.id)}">${inst && !inst.complete ? 'Continuar' : 'Instalar e conversar'}</button>`;
+    if (inst) act += `<button class="ghost" data-m="remove" data-id="${esc(inst.id)}">Desinstalar</button>`;
     return `<div class="card mcard ${m.recommended ? 'recd' : ''} ${q.grade === 'no' ? 'nofit' : ''}">
       <div class="head">${face(m.id, '', isRun)}<div class="main">${rank ? `<div class="rank">${rank}</div>` : ''}<h3>${esc(m.name)}</h3></div></div>
       <div class="tags">${tagHtml(badgesFor(m, q), m.loop)}</div>
@@ -1046,6 +1056,14 @@ $('#v-models').addEventListener('click', async (e) => {
   const a = b.dataset.m;
   if (a === 'chat') { location.hash = '#/chat'; return; }
   if (a === 'start') { const m = S.installed.find(x => x.id === b.dataset.id); if (m) guardedStart(m); return; }
+  if (a === 'remove') {
+    const m = S.installed.find(x => x.id === b.dataset.id);
+    if (!m) return;
+    const size = m.bytes_total ? gb(m.bytes_total) : 'os pesos baixados';
+    if (!confirm(`Desinstalar ${m.name} e apagar ${size}?` + (m.id === S.running.model_id ? ' O modelo será parado primeiro.' : '') + ' Não tem como voltar atrás.')) return;
+    try { const d = await act('/api/models/' + encodeURIComponent(m.id) + '/uninstall', {}); toast(`Desinstalado ${shortName(m.name)} · ${gb(d.freed_bytes)} liberados`); await refresh(); renderModels(); } catch {}
+    return;
+  }
   const m = MODELS.models.find(x => x.id === b.dataset.id);
   const q = m.quants.find(x => x.quant === (pickQuant[m.id] || m.quant)) || m.quants[0];
   const choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb };

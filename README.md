@@ -105,6 +105,11 @@ The look is the Lively UI kit (`flagtune/web/lively/`: `kit.css`, `kit.js`, `spr
 fonts), served by the same process under `/lively/`; the app script is a module so it never
 redeclares the kit's globals. It honours `prefers-reduced-motion`.
 
+Installed weights can be removed from the Início list or a model card with **Desinstalar**; it asks
+for confirmation, stops the model first if needed, and deletes only that model's directory under
+`models_dir`. The API is `POST /api/models/<id>/uninstall`; it refuses a model with an install job
+still running.
+
 During the tune, the job's `tune` field is parsed from the real `flagtune tune` output: the phase
 (`placement` probe, `screen`, `confirm`, `validate`, then the report), step i/n, the config being
 tried, every measurement, the placement probes, the best flags and tok/s so far, and whether the
