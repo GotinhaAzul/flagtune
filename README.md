@@ -58,12 +58,20 @@ so a wrong verdict points at one rule instead of a black box.
 
 The product goal is one download, not a catalog. `pick` reads a curated quality ladder
 (`catalog/tiers.json`) with three tables — RAM only, VRAM, and RAM + VRAM — and returns exactly one
-model and one quant:
+model and one quant. `install` is the whole one-click path: pick, download that one GGUF, tune it,
+and write a profile.
 
 ```
 flagtune pick
 flagtune tiers
+flagtune install
 ```
+
+`install` resolves the file set from the Hugging Face tree, checks split shards, downloads with
+resume and size/SHA verification, then runs the normal tune. `--dry-run` shows the files and the
+tune command without downloading; `--no-tune` stops after the download; `--vision` adds the mmproj;
+`--dir` changes the cache (default `~/.local/share/flagtune/models`). If `llama-bench` is not
+installed it keeps the download and prints the exact tune command.
 
 Each rung is the best model judged worth running at that memory budget, not the largest thing that
 loads. Above the VRAM-only tiers the model is expected to keep experts on the host: a 16 GB card
@@ -71,12 +79,11 @@ with 32 GB of RAM picks Qwen4-35B-A3B, exactly as this desktop runs it, rather t
 that fits entirely. `flagtune tiers` prints the whole ladder; `pick` selects the highest rung the
 machine reaches.
 
-The full catalog stays available as the advanced view:
+The full catalog stays available as a raw fit view (not the quality ladder):
 
 ```
 flagtune models
 flagtune models --vram-mib 8192 --ram-mib 16384 --use code
-flagtune models --matrix
 ```
 
 The catalog is editorial data in `catalog/models.json`: file sizes per quant, native and practical
@@ -89,14 +96,12 @@ never loads a model. Three outcomes:
   never marked partial).
 * `CPU` — RAM-only; useful for a small model, single-digit tok/s for a large one.
 
-Tiers are curation for ranking, not a benchmark: a model with no tier for the requested use is
-filtered out, and the matrix picks one model per use per hardware class. The KV slopes say whether
-they are measured or estimated in the JSON. `catalog/matrix.md` is generated with
-`flagtune models --matrix > catalog/matrix.md`; it is fit arithmetic, not a promise of tok/s.
+The `models` list is a budget check, not a ranking; the quality call lives in `catalog/tiers.json`.
+The KV slopes say whether they are measured or estimated in the JSON.
 
-This is the seed of the recommendation layer for the larger "one-click local AI" idea: detect
-hardware → pick a model/quant that fits → tune its flags → serve it. It stays standalone; nothing
-here reads `profiles.json` or calls a running gateway.
+This is the one-click layer: detect hardware → pick a model/quant from the ladder → install that
+single GGUF → tune its flags → serve it. It stays standalone; nothing here reads `profiles.json` or
+calls a running gateway.
 
 ## Why it is fast
 

@@ -19,7 +19,8 @@
       "kv_source": "measured load at 131K/ub1024",
       "tiers": {"long": 3, "agentic": 2, "chat": 3, "vision": 1},
       "evidence": "47-55 tok/s @131K on a 16 GB card (local); 1M native",
-      "notes": "Engram table: -ot per_layer_token_embd=CPU keeps 10.99 GiB off VRAM. 131K is the practical fit on 16 GB."
+      "notes": "Engram table: -ot per_layer_token_embd=CPU keeps 10.99 GiB off VRAM. 131K is the practical fit on 16 GB.",
+      "tune_args": ["--override-tensor", "per_layer_token_embd=CPU"]
     },
     {
       "id": "inkling2-mini",
@@ -37,7 +38,8 @@
       "kv_source": "measured at 64K load",
       "tiers": {"long": 2, "chat": 2, "agentic": 1, "vision": 1},
       "evidence": "66.3 tok/s decode @64K, 1.3k prefill 8K (local, b12927)",
-      "notes": "24 physical blocks / 48 passes: -ngl 49. -ot border layers or ncmoe for >64K; --no-op-offload is mandatory."
+      "notes": "24 physical blocks / 48 passes: -ngl 49. -ot border layers or ncmoe for >64K; --no-op-offload is mandatory.",
+      "tune_args": ["--no-op-offload"]
     },
     {
       "id": "gemma4-12b",

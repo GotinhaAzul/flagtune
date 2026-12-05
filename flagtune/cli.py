@@ -5,13 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import List, Optional
 
 from . import placement
 from . import presets as presets_mod
 from . import catalog as catalog_mod
+from . import install as install_mod
 from .context import ProbeResult, validate
 from .engines import format_of, recommend
 from .engine import BenchEngine, EngineError, find_binary
@@ -306,6 +309,149 @@ def _tiers(args) -> int:
     return 0
 
 
+def _tune_command(model, model_path: Path, context: int, args, profile: Path) -> List[str]:
+    cmd = [
+        sys.executable, "-m", "flagtune", "tune", str(model_path),
+        "--preset", args.preset, "--context", str(context),
+        "--max-seconds", str(args.max_seconds), "--json", str(profile),
+    ]
+    if args.llama_bin:
+        cmd += ["--llama-bin", args.llama_bin]
+    cmd += list(model.tune_args)
+    return cmd
+
+
+def _install(args) -> int:
+    try:
+        models = catalog_mod.load()
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        print("flagtune: catalog: %s" % e, file=sys.stderr)
+        return 2
+
+    hw = detect(args.vram_mib)
+    vram = args.vram_mib or hw.vram_total_mib
+    ram = args.ram_mib or hw.ram_total_mib
+    unified = hw.unified_memory
+
+    try:
+        if args.model:
+            model = next((m for m in models if m.id == args.model), None)
+            if model is None:
+                raise install_mod.InstallError("unknown catalog model %s" % args.model)
+            context = args.context or 32768
+            quant = args.quant
+            if quant and quant not in model.quants:
+                raise install_mod.InstallError(
+                    "%s has quants: %s" % (model.id, ", ".join(sorted(model.quants)))
+                )
+            if not quant:
+                fit = catalog_mod.pick_quant(model, vram, ram, context, unified, "full")
+                if fit is None:
+                    fit = catalog_mod.best_quant(model, vram, ram, context, unified)
+                if fit is None:
+                    raise install_mod.InstallError("%s does not fit this machine" % model.id)
+                quant = fit.quant
+            fit = catalog_mod.fit_model(model, quant, vram, ram, context, unified)
+        else:
+            fit, kind, rung = catalog_mod.pick_tier(models, vram, ram, unified)
+            if fit is None:
+                raise install_mod.InstallError("nothing in the catalog fits this machine")
+            model, quant = fit.model, fit.quant
+            context = args.context or fit.context
+            if args.context:
+                fit = catalog_mod.fit_model(model, quant, vram, ram, context, unified)
+        repo = args.repo or model.repo
+        if not repo:
+            raise install_mod.InstallError("%s has no Hugging Face repo" % model.id)
+        tree = install_mod.fetch_tree(repo)
+        files = install_mod.pick_files(tree, quant=quant, files=args.file, vision=args.vision)
+    except install_mod.InstallError as e:
+        print("flagtune: install: %s" % e, file=sys.stderr)
+        return 2
+
+    total = sum(f.size for f in files)
+    dest = Path(args.dir).expanduser() / model.id if args.dir else install_mod.DEFAULT_DIR / model.id
+    profile = dest / "profile.json"
+    first = dest / files[0].path
+    tune_cmd = _tune_command(model, first, context, args, profile)
+    status = {"full": "full GPU", "partial": "offload", "cpu": "CPU", "no": "tight"}[fit.status]
+
+    print("one model: %s · %s" % (model.name, quant))
+    print("repo:      %s" % repo)
+    print("files:     %d · %s" % (len(files), install_mod.human(total)))
+    print("dest:      %s" % dest)
+    print("fit:       %s at %dK" % (status, context // 1024))
+    if args.dry_run:
+        for f in files:
+            print("  %s  %s" % (f.path, install_mod.human(f.size)))
+        if not args.no_tune:
+            print("tune:      " + " ".join(tune_cmd))
+        print("dry run: nothing downloaded")
+        return 0
+
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("flagtune: pass --yes to download %s non-interactively" %
+                  install_mod.human(total), file=sys.stderr)
+            return 2
+        answer = input("download %s to %s? [y/N] " % (install_mod.human(total), dest))
+        if answer.strip().lower() not in ("y", "yes"):
+            print("cancelled")
+            return 1
+
+    state = {"i": 0, "last": {}, "next": {}}
+
+    def progress(remote, done, total_bytes):
+        key = remote.path
+        if key not in state["last"]:
+            state["i"] += 1
+            state["last"][key] = 0.0
+            state["next"][key] = 0
+        total_bytes = total_bytes or remote.size
+        pct = int(done * 100 / total_bytes) if total_bytes else 0
+        now = time.monotonic()
+        final = total_bytes and done >= total_bytes
+        if pct >= state["next"][key] or now - state["last"][key] >= 5 or final:
+            print("  [%d/%d] %s %3d%% %s/%s" % (
+                state["i"], len(files), key, pct,
+                install_mod.human(done), install_mod.human(total_bytes),
+            ), flush=True)
+            state["last"][key] = now
+            state["next"][key] = (pct // 5 + 1) * 5
+
+    try:
+        paths = install_mod.install_files(repo, files, dest, progress)
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "model.json").write_text(json.dumps({
+            "model": model.id,
+            "name": model.name,
+            "repo": repo,
+            "quant": quant,
+            "context": context,
+            "files": [{"path": f.path, "size": f.size, "sha256": f.sha256} for f in files],
+        }, indent=2) + "\n", encoding="utf-8")
+    except (install_mod.InstallError, OSError) as e:
+        print("flagtune: install: %s" % e, file=sys.stderr)
+        return 2
+
+    print("downloaded %d file(s) to %s" % (len(paths), dest), flush=True)
+    if args.no_tune:
+        print("next: %s" % " ".join(tune_cmd), flush=True)
+        return 0
+    try:
+        find_binary(args.llama_bin, "llama-bench")
+    except EngineError as e:
+        print("download complete; tune skipped: %s" % e, flush=True)
+        print("next: %s" % " ".join(tune_cmd), flush=True)
+        return 0
+    print("tuning ...", flush=True)
+    code = subprocess.run(tune_cmd).returncode
+    if code == 0:
+        print("profile: %s" % profile)
+    else:
+        print("tune exited %d; the download is kept" % code, file=sys.stderr)
+    return code
+
 
 def _models(args) -> int:
     try:
@@ -451,7 +597,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("tiers", help="print the RAM/VRAM quality ladder")
     p.add_argument("--catalog", help="path to models.json")
 
+    p = sub.add_parser("install", help="pick one model, download it, and tune it")
+    p.add_argument("--model", help="catalog id (default: pick for this machine)")
+    p.add_argument("--quant", help="override the quant")
+    p.add_argument("--context", type=int, default=0, help="override the tier context")
+    p.add_argument("--dir", help="download root (default ~/.local/share/flagtune/models)")
+    p.add_argument("--preset", choices=sorted(presets_mod.PRESETS), default="balanced")
+    p.add_argument("--llama-bin", help="directory with llama-bench/llama-server")
+    p.add_argument("--max-seconds", type=int, default=300)
+    p.add_argument("--no-tune", action="store_true", help="download only")
+    p.add_argument("--dry-run", action="store_true", help="resolve and print, download nothing")
+    p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    p.add_argument("--vision", action="store_true", help="also download the mmproj")
+    p.add_argument("--repo", help="override the Hugging Face repo")
+    p.add_argument("--file", action="append", help="exact Hugging Face path (repeatable)")
+    p.add_argument("--vram-mib", type=int, default=0)
+    p.add_argument("--ram-mib", type=int, default=0)
+
     args = ap.parse_args(argv)
+
+    if args.command == "install":
+        return _install(args)
 
     if args.command == "tiers":
         return _tiers(args)

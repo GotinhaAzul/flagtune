@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -43,6 +43,7 @@ class Model:
     tiers: Dict[str, int]
     evidence: str
     notes: str
+    tune_args: List[str] = field(default_factory=list)
 
     @property
     def tier_max(self) -> int:
@@ -209,6 +210,7 @@ def load(path: Optional[str] = None) -> List[Model]:
                 tiers={k: int(v) for k, v in raw["tiers"].items()},
                 evidence=raw.get("evidence", ""),
                 notes=raw.get("notes", ""),
+                tune_args=list(raw.get("tune_args", [])),
             )
         )
     return out
