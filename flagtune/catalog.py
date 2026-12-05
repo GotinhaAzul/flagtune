@@ -77,6 +77,112 @@ def catalog_path() -> Path:
     raise FileNotFoundError("catalog/models.json not found (set FLAGTUNE_CATALOG)")
 
 
+def tiers_path() -> Path:
+    env = os.environ.get("FLAGTUNE_TIERS")
+    candidates = []
+    if env:
+        candidates.append(Path(env))
+    here = Path(__file__).resolve().parent
+    candidates += [here.parent / "catalog" / "tiers.json", Path.cwd() / "catalog" / "tiers.json"]
+    for path in candidates:
+        if path.is_file():
+            return path
+    raise FileNotFoundError("catalog/tiers.json not found (set FLAGTUNE_TIERS)")
+
+
+def load_tiers(path: Optional[str] = None) -> dict:
+    source = Path(path) if path else tiers_path()
+    data = json.loads(source.read_text(encoding="utf-8"))
+    for key in ("ram", "vram", "combined"):
+        if key not in data:
+            raise ValueError("tiers.json: missing %s" % key)
+    return data
+
+
+def tier_candidates(tiers: dict, vram_mib: int, ram_mib: int, unified: bool = False):
+    """All reachable rungs, highest quality first."""
+    vram_gb = vram_mib * 1.048576 / 1000.0
+    ram_gb = ram_mib * 1.048576 / 1000.0
+    if unified:
+        rows = [(t["ram_gb"], 0, t, "ram") for t in tiers["ram"] if t["ram_gb"] <= ram_gb]
+    elif vram_mib > 0:
+        rows = [
+            (t["vram_gb"], t.get("ram_gb", 0), t, "combined")
+            for t in tiers["combined"]
+            if t["vram_gb"] <= vram_gb and t["ram_gb"] <= ram_gb
+        ]
+        rows += [
+            (t["vram_gb"], 0, t, "vram")
+            for t in tiers["vram"]
+            if t["vram_gb"] <= vram_gb
+        ]
+    else:
+        rows = [(t["ram_gb"], 0, t, "ram") for t in tiers["ram"] if t["ram_gb"] <= ram_gb]
+    return sorted(rows, key=lambda item: (item[0], item[1]), reverse=True)
+
+
+def tier_for(tiers: dict, vram_mib: int, ram_mib: int, unified: bool = False):
+    """Pick the highest quality rung the memory budget reaches."""
+    rows = tier_candidates(tiers, vram_mib, ram_mib, unified)
+    if not rows:
+        return None, None
+    _v, _r, row, kind = rows[0]
+    return row, kind
+
+
+def pick_tier(
+    models: List[Model],
+    vram_mib: int,
+    ram_mib: int,
+    unified: bool = False,
+    tiers: Optional[dict] = None,
+):
+    """Return (fit, kind, rung) from the curated quality ladder.
+
+    Walk down the ladder if the arithmetic says a rung cannot load (e.g. a
+    24 GB card with only 8 GB of RAM cannot host Qwen4's experts).
+    """
+    data = tiers if tiers is not None else load_tiers()
+    by_id = {m.id: m for m in models}
+    first = None
+    for _v, _r, rung, kind in tier_candidates(data, vram_mib, ram_mib, unified):
+        model = by_id.get(rung["model"])
+        if model is None:
+            raise ValueError("tiers.json references unknown model %s" % rung["model"])
+        context = min(int(rung.get("context", 32768)), model.practical_ctx)
+        fit = fit_model(model, rung["quant"], vram_mib, ram_mib, context, unified)
+        if first is None:
+            first = (fit, kind, rung)
+        if fit.status != "no":
+            return fit, kind, rung
+    return first if first is not None else (None, None, None)
+
+
+def tiers_text(tiers: dict, models: List[Model]) -> str:
+    by_id = {m.id: m for m in models}
+
+    def line(row: dict, budget: str) -> str:
+        model = by_id.get(row["model"])
+        name = model.name if model else row["model"]
+        return "  %-9s %s · %s · %dK" % (
+            budget, name, row["quant"], int(row.get("context", 0)) // 1024
+        )
+
+    out = ["RAM only"]
+    for row in tiers["ram"]:
+        out.append(line(row, "%d GB" % row["ram_gb"]))
+    out.append("")
+    out.append("VRAM (system RAM assumed available)")
+    for row in tiers["vram"]:
+        out.append(line(row, "%d GB" % row["vram_gb"]))
+    out.append("")
+    out.append("RAM + VRAM")
+    for row in tiers["combined"]:
+        out.append(line(row, "%d+%d" % (row["vram_gb"], row["ram_gb"])))
+    return "\n".join(out)
+
+
+
 def load(path: Optional[str] = None) -> List[Model]:
     source = Path(path) if path else catalog_path()
     data = json.loads(source.read_text(encoding="utf-8"))
@@ -110,8 +216,8 @@ def load(path: Optional[str] = None) -> List[Model]:
 
 def _caps(vram_mib: int, ram_mib: int, unified: bool) -> tuple:
     if unified:
-        return max(0, ram_mib - 4096), max(0, ram_mib - 2048)
-    return max(0, vram_mib - 512), max(0, ram_mib - 2048)
+        return max(0, ram_mib - 4096), max(0, ram_mib - 1024)
+    return max(0, vram_mib - 512), max(0, ram_mib - 1024)
 
 
 def fit_model(
@@ -129,7 +235,7 @@ def fit_model(
     vram_cap, ram_cap = _caps(vram_mib, ram_mib, unified)
 
     if not unified and vram_mib <= 0:
-        if total <= ram_cap * 0.9:
+        if total <= ram_cap * 0.95:
             return Fit(model, quant, "cpu", ctx, model.practical_ctx, weights, kv,
                        total, reason="CPU only; expect single-digit tok/s")
         return Fit(model, quant, "no", ctx, 0, weights, kv, total,

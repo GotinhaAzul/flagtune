@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "updated": "2026-12-05",
+  "note": "Quality ladder, not a fit-maximizer. Each rung is the best model judged worth running at that memory budget; context is set so the model loads with headroom and a usable cache. Offload to host RAM is allowed and expected above the VRAM tiers.",
+  "ram": [
+    {"ram_gb": 4, "model": "gemma4-e2b", "quant": "Q3_K_M", "context": 8192},
+    {"ram_gb": 6, "model": "gemma4-e2b", "quant": "Q4_K_M", "context": 8192},
+    {"ram_gb": 8, "model": "nemotron3.5-bolt-e4b", "quant": "UD-Q5_K_XL", "context": 8192},
+    {"ram_gb": 16, "model": "minicpm5-15b-a2.5b", "quant": "Q4_K_M", "context": 16384},
+    {"ram_gb": 32, "model": "inkling2-mini", "quant": "UD-IQ3_XXS", "context": 32768},
+    {"ram_gb": 64, "model": "qwen4-35b-a3b", "quant": "UD-IQ3_XXS", "context": 32768}
+  ],
+  "vram": [
+    {"vram_gb": 6, "model": "spark-x2.6", "quant": "Q8_0", "context": 16384},
+    {"vram_gb": 8, "model": "bonsai-2.5-27b", "quant": "PTQ1_0", "context": 16384},
+    {"vram_gb": 12, "model": "gemma4-12b", "quant": "Q4_K_M", "context": 131072},
+    {"vram_gb": 16, "model": "swift-1.5-qwen3.8-27b-gsq-rco", "quant": "IQ3_S-mtp", "context": 65536},
+    {"vram_gb": 24, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+    {"vram_gb": 32, "model": "qwen4-35b-a3b", "quant": "UD-IQ3_XXS", "context": 131072},
+    {"vram_gb": 48, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072}
+  ],
+  "combined": [
+    {"vram_gb": 6, "ram_gb": 8, "model": "spark-x2.6", "quant": "Q8_0", "context": 16384},
+    {"vram_gb": 8, "ram_gb": 8, "model": "bonsai-2.5-27b", "quant": "PTQ1_0", "context": 16384},
+    {"vram_gb": 8, "ram_gb": 16, "model": "bonsai-2.5-27b", "quant": "PTQ1_0", "context": 16384},
+    {"vram_gb": 8, "ram_gb": 32, "model": "inkling2-mini", "quant": "UD-IQ3_XXS", "context": 32768},
+    {"vram_gb": 12, "ram_gb": 16, "model": "gemma4-12b", "quant": "Q4_K_M", "context": 131072},
+    {"vram_gb": 12, "ram_gb": 32, "model": "inkling2-mini", "quant": "UD-IQ3_XXS", "context": 65536},
+    {"vram_gb": 16, "ram_gb": 16, "model": "swift-1.5-qwen3.8-27b-gsq-rco", "quant": "IQ3_S-mtp", "context": 65536},
+    {"vram_gb": 16, "ram_gb": 32, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+    {"vram_gb": 16, "ram_gb": 64, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+    {"vram_gb": 24, "ram_gb": 32, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+    {"vram_gb": 24, "ram_gb": 64, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+    {"vram_gb": 32, "ram_gb": 64, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072},
+    {"vram_gb": 48, "ram_gb": 128, "model": "qwen4-35b-a3b", "quant": "UD-IQ4_XS", "context": 131072}
+  ]
+}

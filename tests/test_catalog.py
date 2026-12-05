@@ -57,7 +57,6 @@ def test_chat_recommendation_on_16gb_starts_full_gpu():
     picks = catalog.recommend(catalog.load(), 16384, 32768, 32768, "chat")
     assert picks
     assert picks[0].status == "full"
-    assert picks[0].model.id in {"gemma4-12b", "nemotron3.5-bolt-e4b"}
 
 
 def test_code_recommendation_prefers_groot():
@@ -78,39 +77,90 @@ def test_matrix_markdown_has_a_row_per_class():
     assert "⤓" in text
 
 
-def test_pick_16gb_is_gemma_q4():
-    fit = catalog.pick_model(catalog.load(), 16384, 32768, 32768)
-    assert fit is not None
-    assert fit.model.id == "gemma4-12b"
-    assert fit.quant == "Q4_K_M"
+def tier(vram, ram, unified=False):
+    fit, kind, rung = catalog.pick_tier(catalog.load(), vram, ram, unified)
+    assert fit is not None and rung is not None
+    return fit, kind, rung
+
+
+def test_ram_ladder_follows_the_quality_table():
+    expected = [
+        (4096, "gemma4-e2b"),
+        (6144, "gemma4-e2b"),
+        (8192, "nemotron3.5-bolt-e4b"),
+        (16384, "minicpm5-15b-a2.5b"),
+        (32768, "inkling2-mini"),
+        (65536, "qwen4-35b-a3b"),
+    ]
+    for ram, model_id in expected:
+        fit, kind, _rung = tier(0, ram)
+        assert kind == "ram"
+        assert fit.model.id == model_id, (ram, fit.model.id)
+
+
+def test_vram_ladder_follows_the_quality_table():
+    expected = [
+        (6144, 8192, "spark-x2.6"),
+        (8192, 16384, "bonsai-2.5-27b"),
+        (12288, 8192, "gemma4-12b"),
+        (16384, 8192, "swift-1.5-qwen3.8-27b-gsq-rco"),
+        (49152, 131072, "qwen4-35b-a3b"),
+    ]
+    for vram, ram, model_id in expected:
+        fit, _kind, _rung = tier(vram, ram)
+        assert fit.model.id == model_id, (vram, ram, fit.model.id)
+
+
+def test_combined_ladder_uses_host_ram_to_raise_quality():
+    fit, kind, rung = tier(8192, 32768)
+    assert kind == "combined"
+    assert fit.model.id == "inkling2-mini"
+    assert fit.status == "partial"
+
+    fit, kind, rung = tier(16384, 32768)
+    assert kind == "combined"
+    assert fit.model.id == "qwen4-35b-a3b"
+    assert fit.status == "partial"
+
+    fit, kind, rung = tier(16384, 16384)
+    assert fit.model.id == "swift-1.5-qwen3.8-27b-gsq-rco"
     assert fit.status == "full"
 
 
-def test_pick_8gb_is_the_small_vision_model():
-    fit = catalog.pick_model(catalog.load(), 8192, 16384, 32768)
-    assert fit is not None
-    assert fit.model.id == "nemotron3.5-bolt-e4b"
+def test_16gb_32gb_desktop_picks_qwen4_for_quality():
+    fit, kind, rung = tier(16384, 31949)
+    assert kind == "combined"
+    assert rung["vram_gb"] == 16 and rung["ram_gb"] == 32
+    assert fit.model.id == "qwen4-35b-a3b"
+    assert fit.quant == "UD-IQ4_XS"
+    assert fit.status == "partial"
+
+
+def test_8gb_vram_16gb_ram_picks_bonsai():
+    fit, kind, rung = tier(8192, 16384)
+    assert kind == "combined"
+    assert fit.model.id == "bonsai-2.5-27b"
+    assert fit.quant == "PTQ1_0"
     assert fit.status == "full"
 
 
-def test_pick_48gb_is_the_large_moe():
-    fit = catalog.pick_model(catalog.load(), 49152, 131072, 32768)
-    assert fit is not None
+def test_48gb_vram_picks_qwen4_fully_resident():
+    fit, _kind, _rung = tier(49152, 131072)
     assert fit.model.id == "qwen4-35b-a3b"
     assert fit.quant == "UD-IQ4_XS"
     assert fit.status == "full"
 
 
-def test_pick_apple_32gb_drops_to_the_smaller_quant():
-    fit = catalog.pick_model(catalog.load(), 0, 32768, 32768, unified=True)
-    assert fit is not None
-    assert fit.model.id == "qwen4-35b-a3b"
-    assert fit.quant == "UD-IQ3_XXS"
+def test_unified_memory_uses_the_ram_ladder():
+    fit, kind, _rung = tier(0, 32768, unified=True)
+    assert kind == "ram"
+    assert fit.model.id == "inkling2-mini"
     assert fit.status == "full"
 
 
-def test_pick_cpu_prefers_the_smallest_s_tier():
-    fit = catalog.pick_model(catalog.load(), 0, 32768, 32768)
-    assert fit is not None
-    assert fit.model.id == "nemotron3.5-bolt-e4b"
-    assert fit.status == "cpu"
+def test_tiers_text_has_the_three_sections():
+    text = catalog.tiers_text(catalog.load_tiers(), catalog.load())
+    assert "RAM only" in text
+    assert "VRAM" in text
+    assert "RAM + VRAM" in text
+    assert "16+32" in text

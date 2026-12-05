@@ -237,10 +237,19 @@ def _pick(args) -> int:
     vram = args.vram_mib or hw.vram_total_mib
     ram = args.ram_mib or hw.ram_total_mib
     unified = args.unified or hw.unified_memory
-    fit = catalog_mod.pick_model(models, vram, ram, args.context, unified)
+    try:
+        fit, kind, rung = catalog_mod.pick_tier(models, vram, ram, unified)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        print("flagtune: tiers: %s" % e, file=sys.stderr)
+        return 2
+    if fit is None:
+        fit = catalog_mod.pick_model(models, vram, ram, 32768, unified)
+        kind, rung = "fallback", None
     if fit is None:
         print("flagtune: nothing in the catalog fits this machine safely", file=sys.stderr)
         return 3
+    if args.context:
+        fit = catalog_mod.fit_model(fit.model, fit.quant, vram, ram, args.context, unified)
 
     if args.json:
         print(json.dumps({
@@ -248,29 +257,54 @@ def _pick(args) -> int:
             "vram_mib": vram,
             "ram_mib": ram,
             "unified": unified,
-            "context": args.context,
+            "tier": {"kind": kind, "rung": rung} if rung else None,
             "one": _fit_dict(fit),
         }, indent=2))
         return 0
 
-    label = {"full": "full GPU", "partial": "offload", "cpu": "CPU"}[fit.status]
-    tier = catalog_mod.TIER_NAMES.get(fit.model.tiers.get("chat", 0), "-")
+    label = {"full": "full GPU", "partial": "offload", "cpu": "CPU",
+             "no": "tight"}[fit.status]
+    grade = catalog_mod.TIER_NAMES.get(fit.model.tiers.get("chat", 0), "-")
     print("one model for this machine")
     print("  %s · %s" % (fit.model.name, fit.quant))
+    if rung:
+        if kind == "ram":
+            budget = "RAM %d GB" % rung["ram_gb"]
+        elif kind == "vram":
+            budget = "VRAM %d GB" % rung["vram_gb"]
+        else:
+            budget = "%d GB VRAM + %d GB RAM" % (rung["vram_gb"], rung["ram_gb"])
+        print("  tier: %s" % budget)
     print("  %.1f GB download · %dK target · %s · up to %dK" % (
-        fit.model.quants[fit.quant], args.context // 1024, label, fit.max_ctx // 1024))
+        fit.model.quants[fit.quant], fit.context // 1024, label, fit.max_ctx // 1024))
     if fit.model.repo:
         print("  %s · %s · %s" % (
             fit.model.repo, fit.model.license, ", ".join(fit.model.modalities)))
     extra = ""
     if fit.status == "partial":
         extra = ", %.1f GiB on the host" % (fit.host_mib / 1024.0)
-    print("  why: tier %s chat, %s%s" % (tier, fit.reason, extra))
+    print("  why: chat tier %s, %s%s" % (grade, fit.reason, extra))
     if fit.model.evidence:
         print("  measured: %s" % fit.model.evidence)
+    if fit.model.notes:
+        print("  note: %s" % fit.model.notes)
+    if fit.status == "no":
+        print("  warning: the arithmetic is tight; expect mmap/swap to carry it")
     print("")
     print("next: download the GGUF, then `flagtune tune <model.gguf> --llama-bin DIR`")
     return 0
+
+
+def _tiers(args) -> int:
+    try:
+        models = catalog_mod.load(args.catalog)
+        tiers = catalog_mod.load_tiers()
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        print("flagtune: tiers: %s" % e, file=sys.stderr)
+        return 2
+    print(catalog_mod.tiers_text(tiers, models))
+    return 0
+
 
 
 def _models(args) -> int:
@@ -409,12 +443,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("pick", help="choose one model for this machine (beginner path)")
     p.add_argument("--vram-mib", type=int, default=0, help="override detected VRAM")
     p.add_argument("--ram-mib", type=int, default=0, help="override detected RAM")
-    p.add_argument("--context", type=int, default=32768, help="context to fit (default 32K)")
+    p.add_argument("--context", type=int, default=0, help="override the tier context")
     p.add_argument("--unified", action="store_true", help="Apple/unified memory")
     p.add_argument("--catalog", help="path to models.json")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("tiers", help="print the RAM/VRAM quality ladder")
+    p.add_argument("--catalog", help="path to models.json")
+
     args = ap.parse_args(argv)
+
+    if args.command == "tiers":
+        return _tiers(args)
 
     if args.command == "pick":
         return _pick(args)

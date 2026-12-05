@@ -156,5 +156,13 @@ def test_pick_returns_exactly_one_model(capsys):
     rc = cli.main(["pick", "--vram-mib", "16384", "--ram-mib", "32768", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert rc == 0
-    assert payload["one"]["id"] == "gemma4-12b"
-    assert payload["one"]["repo"] == "unsloth/gemma-4-12b-it-GGUF"
+    assert payload["tier"]["rung"]["ram_gb"] == 32
+    assert payload["one"]["id"] == "qwen4-35b-a3b"
+
+
+def test_tiers_cli_prints_the_ladder(capsys):
+    rc = cli.main(["tiers"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "RAM only" in out and "RAM + VRAM" in out
+    assert "16+32" in out

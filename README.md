@@ -56,17 +56,20 @@ so a wrong verdict points at one rule instead of a black box.
 
 ## One model (the beginner path)
 
-The product goal is one download, not a catalog. `pick` chooses exactly one model and one quant
-for this machine:
+The product goal is one download, not a catalog. `pick` reads a curated quality ladder
+(`catalog/tiers.json`) with three tables — RAM only, VRAM, and RAM + VRAM — and returns exactly one
+model and one quant:
 
 ```
 flagtune pick
+flagtune tiers
 ```
 
-It requires a full GPU fit (partial offload only when nothing fits fully), a model with a chat
-tier, and a sane quant — `Q4_K_M` first, then Q5/Q8/IQ4. The output is a repo, a download size, the
-context target, the license and the measured evidence behind the choice. On a CPU-only host it
-picks the smallest S-tier model instead of the largest.
+Each rung is the best model judged worth running at that memory budget, not the largest thing that
+loads. Above the VRAM-only tiers the model is expected to keep experts on the host: a 16 GB card
+with 32 GB of RAM picks Qwen4-35B-A3B, exactly as this desktop runs it, rather than a smaller model
+that fits entirely. `flagtune tiers` prints the whole ladder; `pick` selects the highest rung the
+machine reaches.
 
 The full catalog stays available as the advanced view:
 
