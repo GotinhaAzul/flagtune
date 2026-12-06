@@ -694,7 +694,7 @@ pub const CLASSES: [(&str, i64, i64, bool); 9] = [
     ("CPU only / 32 GB", 0, 32768, false),
 ];
 
-pub const MATRIX_USES: [(&str, &str); 4] = [("chat", "Chat"), ("long", "Longo"), ("code", "Código"), ("vision", "Visão/OCR")];
+pub const MATRIX_USES: [(&str, &str); 4] = [("chat", "Chat"), ("long", "Long context"), ("code", "Code"), ("vision", "Vision/OCR")];
 
 pub struct MatrixRow {
     pub class: &'static str,

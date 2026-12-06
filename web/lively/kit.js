@@ -20,7 +20,7 @@ function toast(text, ms = 2800) {
 }
 /** A tiny buzz on a phone for actions that start something. */
 const buzz = () => { try { navigator.vibrate?.(8); } catch {} };
-function copy(text) { (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => toast("Copiado"), () => prompt("Copie:", text)); }
+function copy(text) { (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => toast("Copied"), () => prompt("Copy:", text)); }
 
 /** POST that toasts the server's reason on failure, so callers only handle success. */
 async function post(url, body) {

@@ -86,43 +86,43 @@ fn oom_re() -> Regex {
 pub fn explain(error: &str) -> String {
     let low = error.to_lowercase();
     let s = if low.contains("llama-bench") || (low.contains("llama-server") && low.contains("could not find")) {
-        "O llama.cpp (o motor que roda o modelo) ainda não está instalado. O flagtune baixa a versão certa \
-         para a sua placa sozinho: clique em Instalar o llama.cpp (ou rode `flagtune llama`). Já tem um? \
-         Escolha a pasta dele aqui no app."
-    } else if low.contains("não enxergou a gpu") {
-        "O llama.cpp baixado não encontrou a GPU. Atualize o driver da placa de vídeo e tente de novo, \
-         ou escolha a pasta de um llama.cpp seu."
+        "llama.cpp (the engine that runs the model) is not installed yet. flagtune downloads the right build \
+         for your GPU by itself: click Install llama.cpp (or run `flagtune llama`). Already have one? \
+         Choose its folder here in the app."
+    } else if low.contains("did not see the gpu") {
+        "The downloaded llama.cpp did not find the GPU. Update the graphics driver and try again, \
+         or choose the folder of your own llama.cpp."
     } else if low.contains("llama.cpp releases") {
-        "Não consegui falar com o GitHub para baixar o llama.cpp. Verifique a internet e tente de novo."
+        "Could not reach GitHub to download llama.cpp. Check the internet connection and try again."
     } else if low.contains("nothing in the catalog fits") {
-        "Nenhum modelo do catálogo cabe nesta máquina deixando espaço para o sistema (o flagtune \
-         reserva 3 a 4 GB de RAM para o SO). Use um GGUF seu em Modelos → Trazer o seu, ou rode `flagtune local`."
+        "No catalog model fits this machine with room left for the system (flagtune keeps 3 to 4 GB \
+         of RAM for the OS). Use your own GGUF in Models → Bring your own, or run `flagtune local`."
     } else if low.contains("http error 404") {
-        "O Hugging Face respondeu 404: o repositório ou arquivo não existe mais. Atualize o flagtune ou escolha outro modelo."
+        "Hugging Face answered 404: the repository or file no longer exists. Update flagtune or choose another model."
     } else if low.contains("http error 401") || low.contains("http error 403") {
-        "O repositório é restrito (401/403). Aceite a licença no Hugging Face ou escolha outro modelo."
+        "The repository is gated (401/403). Accept the license on Hugging Face or choose another model."
     } else if low.contains("http error 416") {
-        "O arquivo parcial está maior que o remoto. Tente de novo; ele será baixado do zero."
+        "The partial file did not match the remote one. Try again; it is downloaded from the start."
     } else if low.contains("sha256 mismatch") || (low.contains("expected") && low.contains("bytes")) {
-        "O arquivo baixado não confere com o Hugging Face (tamanho/SHA). Tente de novo; o download recomeça daquele arquivo."
-    } else if low.contains("no space") || low.contains("espaço insuficiente") || low.contains("os error 28") {
-        "Disco cheio. Libere espaço e clique em Tentar de novo: o download continua de onde parou."
-    } else if oom_re().is_match(error) || low.contains("memória insuficiente") {
-        "A GPU ficou sem memória. Feche outros programas que usam a GPU (por exemplo outro servidor de modelos) e tente de novo."
+        "The downloaded file does not match Hugging Face (size/SHA) and was removed. Try again; that file downloads again."
+    } else if low.contains("no space") || low.contains("not enough disk space") || low.contains("os error 28") {
+        "The disk is full. Free some space and click Try again: the download continues where it stopped."
+    } else if oom_re().is_match(error) || low.contains("out of memory") {
+        "The GPU ran out of memory. Close other programs that use the GPU (another model server, for example) and try again."
     } else if low.contains("urlopen error") || low.contains("cannot list") || low.contains("timed out") {
-        "Sem conexão com o Hugging Face. Verifique a internet e tente de novo; o download continua."
+        "No connection to Hugging Face. Check the internet connection and try again; the download continues."
     } else {
-        "Veja o log abaixo. Tentar de novo retoma de onde parou."
+        "See the log below."
     };
     s.to_string()
 }
 
 pub fn fit_label(status: &str) -> (&'static str, &'static str) {
     match status {
-        "full" => ("full GPU", "Cabe inteiro na GPU"),
-        "partial" => ("offload", "GPU + RAM: parte dos especialistas fica na memória do sistema"),
-        "cpu" => ("CPU", "Roda só no processador (mais lento)"),
-        _ => ("tight", "Muito justo: pode usar swap"),
+        "full" => ("full GPU", "Fits entirely on the GPU"),
+        "partial" => ("offload", "GPU + RAM: some experts stay in system memory"),
+        "cpu" => ("CPU", "Runs on the processor only (slower)"),
+        _ => ("tight", "Very tight: may use swap"),
     }
 }
 
@@ -175,7 +175,7 @@ impl Runner {
             let exited = s.proc.as_ref().and_then(|p| p.lock().unwrap().try_wait().ok().flatten());
             if let Some(code) = exited {
                 s.state = "error".into();
-                s.error = format!("llama-server saiu (código {})", code.code().map(|c| c.to_string()).unwrap_or_else(|| "?".into()));
+                s.error = format!("llama-server exited (code {})", code.code().map(|c| c.to_string()).unwrap_or_else(|| "?".into()));
                 s.hint = explain(&tail_file(&s.log_path, 12));
             }
         }
@@ -246,11 +246,7 @@ impl Runner {
             s.hint.clear();
             s.command.clear();
             if !model.b("complete") || model.opt("model_path").is_none() {
-                return Self::fail(
-                    &mut s,
-                    "o download deste modelo está incompleto".into(),
-                    "Clique em Retomar para terminar o download.".into(),
-                );
+                return Self::fail(&mut s, "this model's download is incomplete".into(), "Click Resume to finish the download.".into());
             }
             let profile = model.opt("profile_path").and_then(|p| library::read_json(Path::new(&p)));
             let port = match serve::free_port("127.0.0.1", self.cfg.backend_port) {
@@ -282,7 +278,7 @@ impl Runner {
             s.log_path = log_path.to_string_lossy().into_owned();
             let log = match std::fs::File::create(&log_path) {
                 Ok(f) => f,
-                Err(e) => return Self::fail(&mut s, format!("não consegui criar o log: {e}"), explain(&e.to_string())),
+                Err(e) => return Self::fail(&mut s, format!("cannot create the log: {e}"), explain(&e.to_string())),
             };
             let log2 = log.try_clone().ok();
             let mut c = procs::command(&command[0]);
@@ -293,7 +289,7 @@ impl Runner {
             procs::new_group(&mut c);
             let child = match c.spawn() {
                 Ok(ch) => ch,
-                Err(e) => return Self::fail(&mut s, format!("não consegui iniciar o llama-server: {e}"), explain(&e.to_string())),
+                Err(e) => return Self::fail(&mut s, format!("cannot start llama-server: {e}"), explain(&e.to_string())),
             };
             let proc = Arc::new(Mutex::new(child));
             s.proc = Some(proc.clone());
@@ -310,7 +306,7 @@ impl Runner {
             Self::stop_locked(&mut s);
             s.state = "error".into();
             s.error = why.unwrap_or_else(|| {
-                format!("llama-server não ficou pronto (código {})", code.map(|c| c.to_string()).unwrap_or_else(|| "None".into()))
+                format!("llama-server did not become ready (code {})", code.map(|c| c.to_string()).unwrap_or_else(|| "None".into()))
             });
             s.hint = explain(&tail);
             return false;
@@ -781,13 +777,13 @@ pub struct Busy(pub String);
 
 fn cancelled_text(kind: &str) -> &'static str {
     match kind {
-        "install" | "hf" => "Cancelado. O que já foi baixado ficou guardado; Retomar continua de onde parou.",
-        "tune" => "Medição cancelada. O perfil anterior continua valendo.",
-        "import" => "Cancelado. O arquivo original não foi tocado.",
-        "export" => "Cancelado. Nada saiu da biblioteca.",
-        "llama" => "Cancelado. O que já foi baixado ficou guardado; tentar de novo continua de onde parou.",
-        "agent" => "Cancelado.",
-        _ => "Cancelado.",
+        "install" | "hf" => "Cancelled. What was downloaded is kept; Resume continues where it stopped.",
+        "tune" => "Tuning cancelled. The previous profile still applies.",
+        "import" => "Cancelled. The original file was not touched.",
+        "export" => "Cancelled. Nothing left the library.",
+        "llama" => "Cancelled. What was downloaded is kept; trying again continues where it stopped.",
+        "agent" => "Cancelled.",
+        _ => "Cancelled.",
     }
 }
 
@@ -831,7 +827,7 @@ pub fn normalize_repo(text: &str) -> Result<String, String> {
     let parts: Vec<&str> = t.split('/').collect();
     let t = if parts.len() >= 2 { parts[..2].join("/") } else { t };
     if !repo_re().is_match(&t) {
-        return Err("repositório inválido: use dono/nome, por exemplo unsloth/Qwen3-8B-GGUF".into());
+        return Err("invalid repository: use owner/name, for example unsloth/Qwen3-8B-GGUF".into());
     }
     Ok(t)
 }
@@ -1102,18 +1098,18 @@ impl App {
 
     /// Delete one library folder, stopping it first. Err((status, message)).
     pub fn uninstall_model(&self, id: &str) -> Result<Value, (u16, String)> {
-        let entry = self.find_installed(id).ok_or((404, "modelo não instalado".to_string()))?;
+        let entry = self.find_installed(id).ok_or((404, "model not installed".to_string()))?;
         if self.job_on(&entry).is_some() {
-            return Err((409, "há uma tarefa deste modelo em andamento".into()));
+            return Err((409, "a job for this model is running".into()));
         }
         if self.runner.status()["model_id"].as_str() == Some(&entry.s("id")) {
             self.runner.stop();
         }
         library::remove(&self.cfg.models_dir, &entry.s("id")).map_err(|e| match e {
             library::RemoveError::NotInstalled(m) => (404, m),
-            library::RemoveError::Invalid(_) => (409, "caminho de modelo inválido".into()),
+            library::RemoveError::Invalid(_) => (409, "invalid model path".into()),
             library::RemoveError::Busy(m) => (409, m),
-            library::RemoveError::Io(e) => (500, format!("não consegui apagar: {e}")),
+            library::RemoveError::Io(e) => (500, format!("cannot delete it: {e}")),
         })
     }
 
@@ -1257,7 +1253,7 @@ impl App {
         for g in data["groups"].as_array_mut().unwrap() {
             let fit = library::rough_fit(g["size"].as_u64().unwrap_or(0), vram, ram, unified);
             g["fit"] = json!(fit);
-            g["fit_label"] = json!(if fit == "no" { "não cabe" } else { fit_label(fit).0 });
+            g["fit_label"] = json!(if fit == "no" { "does not fit" } else { fit_label(fit).0 });
             let files = g.list("files");
             g["installed"] = library::hf_entry_for(&self.cfg.models_dir, repo, &files).map(|p| p["id"].clone()).unwrap_or(Value::Null);
         }
@@ -1371,7 +1367,7 @@ impl App {
             Ok(()) => {}
             Err(JobErr::Cancelled) => job.update(json!({"stage": "cancelled", "message": cancelled_text(&job.kind)})),
             Err(JobErr::Failed(msg)) => {
-                job.add_log(&format!("erro: {msg}"));
+                job.add_log(&format!("error: {msg}"));
                 job.update(json!({"stage": "error", "error": msg, "hint": explain(&msg)}));
             }
         }
@@ -1417,7 +1413,7 @@ impl App {
 
     fn spec_catalog(&self, job: &Arc<Job>, preset: &str) -> Result<Spec, JobErr> {
         let o = &job.options;
-        job.update(json!({"stage": "resolving", "message": "Escolhendo modelo e listando arquivos no Hugging Face…"}));
+        job.update(json!({"stage": "resolving", "message": "Choosing the model and listing its files on Hugging Face…"}));
         let plan = self.plan(
             o.opt("model").filter(|s| !s.is_empty()).as_deref(),
             o.opt("quant").filter(|s| !s.is_empty()).as_deref(),
@@ -1430,7 +1426,7 @@ impl App {
             "model": {"id": m.id, "name": m.name, "quant": plan.quant, "context": plan.context, "repo": plan.repo, "fit": plan.fit.status},
             "target": ident,
         }));
-        job.add_log(&format!("modelo: {} · {} · contexto {} · {}", m.name, plan.quant, plan.context, plan.repo));
+        job.add_log(&format!("model: {} · {} · context {} · {}", m.name, plan.quant, plan.context, plan.repo));
         let tree = install::fetch_tree(&plan.repo)?;
         Self::check_cancel(job)?;
         let files = install::pick_files(&tree, Some(&plan.quant), None, o.b("vision"))?;
@@ -1456,7 +1452,7 @@ impl App {
     fn spec_hf(&self, job: &Arc<Job>, preset: &str) -> Result<Spec, JobErr> {
         let o = &job.options;
         let repo = normalize_repo(&o.s("repo"))?;
-        job.update(json!({"stage": "resolving", "message": format!("Listando arquivos em {repo}…")}));
+        job.update(json!({"stage": "resolving", "message": format!("Listing files in {repo}…")}));
         let tree = install::fetch_tree(&repo)?;
         Self::check_cancel(job)?;
         let wanted: Vec<String> = o.list("files").into_iter().filter(|f| !f.is_empty()).collect();
@@ -1468,7 +1464,7 @@ impl App {
         )?;
         let main = main_file(&files).clone();
         if main.path.to_lowercase().contains("mmproj") {
-            return Err(JobErr::Failed("escolha um arquivo de modelo, não só o mmproj".into()));
+            return Err(JobErr::Failed("choose a model file, not only the mmproj".into()));
         }
         let paths_v: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         let prev = library::hf_entry_for(&self.cfg.models_dir, &repo, &paths_v);
@@ -1483,7 +1479,7 @@ impl App {
             "model": {"id": ident, "name": display.trim(), "quant": quant, "context": null, "repo": repo, "fit": null, "custom": true},
             "target": ident,
         }));
-        job.add_log(&format!("modelo: {} · {}", repo, paths_v.join(", ")));
+        job.add_log(&format!("model: {} · {}", repo, paths_v.join(", ")));
         let profile = dest.join("profile.json");
         let tcmd = if o.b("no_tune") {
             vec![]
@@ -1510,7 +1506,7 @@ impl App {
         if !o.b("dry_run") && (!spec.tcmd.is_empty() || o.b("start")) {
             self.ensure_llama(job)?;
             self.ensure_agent(job)?;
-            job.update(json!({"stage": "resolving", "message": "Preparando o download do modelo…", "bps": 0}));
+            job.update(json!({"stage": "resolving", "message": "Preparing the model download…", "bps": 0}));
         }
         let files = spec.files.clone();
         let do_tune = !spec.tcmd.is_empty();
@@ -1523,7 +1519,7 @@ impl App {
                 json!({
                     "path": f.path, "size": f.size, "have": if f.size > 0 { have.min(f.size) } else { have },
                     "sha256": !f.sha256.is_empty(),
-                    "state": if f.size > 0 && have == f.size { "pronto" } else if have > 0 { "parcial" } else { "pendente" },
+                    "state": if f.size > 0 && have == f.size { "done" } else if have > 0 { "partial" } else { "pending" },
                 })
             })
             .collect();
@@ -1533,21 +1529,21 @@ impl App {
             "dest": spec.dest.to_string_lossy(), "tune_command": spec.tcmd,
         }));
         for f in &files {
-            job.add_log(&format!("arquivo: {}  {}", f.path, install::human(f.size as f64)));
+            job.add_log(&format!("file: {}  {}", f.path, install::human(f.size as f64)));
         }
         if left < total {
-            job.add_log(&format!("já no disco: {} (será verificado e reaproveitado)", install::human((total - left) as f64)));
+            job.add_log(&format!("already on disk: {} (verified and reused)", install::human((total - left) as f64)));
         }
         if o.b("dry_run") {
-            job.add_log("simulação: nada foi baixado");
-            job.update(json!({"stage": "done", "message": format!("Simulação: {} arquivo(s), {}. Nada foi baixado.", files.len(), install::human(total as f64))}));
+            job.add_log("dry run: nothing was downloaded");
+            job.update(json!({"stage": "done", "message": format!("Dry run: {} file(s), {}. Nothing was downloaded.", files.len(), install::human(total as f64))}));
             return Ok(());
         }
         let _lock = library::lock_dir(&spec.dest)?;
         let free = paths::free_bytes(&spec.dest);
         if left + (512 << 20) > free {
             return Err(JobErr::Failed(format!(
-                "espaço insuficiente: faltam {}, livres {} em {}",
+                "not enough disk space: {} still to download, {} free in {}",
                 install::human(left as f64),
                 install::human(free as f64),
                 spec.dest.display()
@@ -1560,15 +1556,15 @@ impl App {
             let path = spec.dest.join(&remote.path);
             let have = if path.is_file() { paths::file_size(&path) } else { 0 };
             if remote.size > 0 && have == remote.size {
-                rows[i]["state"] = json!("verificando");
+                rows[i]["state"] = json!("verifying");
                 job.update(json!({
                     "stage": "verifying", "file": remote.path, "file_index": i + 1, "files": rows,
-                    "message": format!("Verificando arquivo já baixado ({})…", if remote.sha256.is_empty() { "tamanho" } else { "SHA-256" }),
+                    "message": format!("Checking the file already on disk ({})…", if remote.sha256.is_empty() { "size" } else { "SHA-256" }),
                 }));
             } else {
-                job.update(json!({"stage": "downloading", "file": remote.path, "file_index": i + 1, "message": format!("Baixando {} de {}", i + 1, files.len())}));
+                job.update(json!({"stage": "downloading", "file": remote.path, "file_index": i + 1, "message": format!("Downloading file {} of {}", i + 1, files.len())}));
                 if have > 0 {
-                    job.add_log(&format!("retomando {} a partir de {}", remote.path, install::human(have as f64)));
+                    job.add_log(&format!("resuming {} from {}", remote.path, install::human(have as f64)));
                 }
             }
             {
@@ -1576,19 +1572,19 @@ impl App {
                 let rows_ref = &mut rows;
                 let mut progress = |r: &RemoteFile, have: u64, _t: u64| {
                     rows_ref[i]["have"] = json!(have);
-                    rows_ref[i]["state"] = json!(if r.size > 0 && have >= r.size { "pronto" } else { "baixando" });
+                    rows_ref[i]["state"] = json!(if r.size > 0 && have >= r.size { "done" } else { "downloading" });
                     meter(done_before + have, json!({"files": rows_ref.clone()}));
                 };
                 install::download_file(&spec.repo, remote, &path, &mut progress, Some(&job.cancel))?;
             }
             rows[i]["have"] = json!(remote.size);
-            rows[i]["state"] = json!("pronto");
+            rows[i]["state"] = json!("done");
             done_before += remote.size;
             job.update(json!({"bytes_done": done_before, "files": rows}));
             job.add_log(&format!("ok: {}", remote.path));
         }
         (spec.manifest)()?; // again: a BYO manifest learns the native context from the file
-        job.add_log(&format!("download completo em {}", spec.dest.display()));
+        job.add_log(&format!("download complete in {}", spec.dest.display()));
         if do_tune {
             self.tune(job, &spec.tcmd, &spec.profile)?;
         }
@@ -1603,23 +1599,23 @@ impl App {
         Self::check_cancel(job)?;
         self.ensure_llama(job)?;
         let entry = self.find_installed(ident);
-        job.update(json!({"stage": "starting", "message": "Carregando o modelo na GPU com os flags ajustados…"}));
+        job.update(json!({"stage": "starting", "message": "Loading the model with the tuned flags…"}));
         let ok = entry.as_ref().map(|e| self.ensure_running(e)).unwrap_or(false);
         if !ok {
             Self::check_cancel(job)?;
             let st = self.runner.status();
-            let err = st["error"].as_str().filter(|s| !s.is_empty()).unwrap_or("llama-server não iniciou").to_string();
+            let err = st["error"].as_str().filter(|s| !s.is_empty()).unwrap_or("llama-server did not start").to_string();
             return Err(JobErr::Failed(err));
         }
-        job.add_log(&format!("rodando: {}", self.runner.command().join(" ")));
-        job.update(json!({"stage": "done", "message": "Pronto. O modelo está rodando."}));
+        job.add_log(&format!("running: {}", self.runner.command().join(" ")));
+        job.update(json!({"stage": "done", "message": "Ready. The model is running."}));
         Ok(())
     }
 
     /// Measure flags for an installed model into its profile.
     fn tune_entry(&self, job: &Arc<Job>, entry: &Value, preset: &str) -> JobResult {
         if !entry.b("complete") || entry.opt("model_path").is_none() {
-            return Err(JobErr::Failed("o download deste modelo está incompleto".into()));
+            return Err(JobErr::Failed("this model's download is incomplete".into()));
         }
         let models = self.models().unwrap_or_default();
         let cat = if entry.b("custom") { None } else { models.iter().find(|m| m.id == entry.s("catalog_id")) };
@@ -1657,14 +1653,14 @@ impl App {
             let _ = std::fs::remove_file(&tmp);
         }
         r?;
-        job.add_log(&format!("perfil: {}", dest.join("profile.json").display()));
+        job.add_log(&format!("profile: {}", dest.join("profile.json").display()));
         Ok(())
     }
 
     fn retune(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
         let o = job.options.clone();
         let preset = self.preset_for(&o)?;
-        let entry = self.find_installed(&o.s("model_id")).ok_or_else(|| JobErr::Failed("modelo não instalado".into()))?;
+        let entry = self.find_installed(&o.s("model_id")).ok_or_else(|| JobErr::Failed("model not installed".into()))?;
         job.update(json!({
             "model": {"id": entry.s("id"), "name": entry.get("name"), "quant": entry.get("quant"), "context": entry.get("context"), "custom": entry.get("custom")},
             "target": entry.s("id"), "dest": entry.s("dir"),
@@ -1673,7 +1669,7 @@ impl App {
         if o.b("start") {
             return self.start_after(job, &entry.s("id"));
         }
-        job.update(json!({"stage": "done", "message": "Flags medidos. O perfil novo vale a partir da próxima carga."}));
+        job.update(json!({"stage": "done", "message": "Flags measured. The new profile applies from the next load."}));
         Ok(())
     }
 
@@ -1682,17 +1678,17 @@ impl App {
         let preset = self.preset_for(&o)?;
         let (first, files) = library::resolve_source(&o.s("path"))?;
         if let Some(taken) = library::owner_of(&self.cfg.models_dir, &first) {
-            return Err(JobErr::Failed(format!("já está no flagtune como {}", taken.s("id"))));
+            return Err(JobErr::Failed(format!("already in flagtune as {}", taken.s("id"))));
         }
         let total: u64 = files.iter().map(|p| paths::file_size(p)).sum();
         let mut rows: Vec<Value> = files
             .iter()
-            .map(|p| json!({"path": paths::file_name(p), "size": paths::file_size(p), "have": 0, "state": "pendente"}))
+            .map(|p| json!({"path": paths::file_name(p), "size": paths::file_size(p), "have": 0, "state": "pending"}))
             .collect();
         let fname = paths::file_name(&first);
         let name = o.s("name");
         job.update(json!({
-            "stage": "copying", "message": "Copiando para a biblioteca (a origem fica como está)…",
+            "stage": "copying", "message": "Copying into the library (the original stays where it is)…",
             "model": {"name": if name.is_empty() { library::pretty_name(&library::model_stem(&fname)) } else { name.clone() },
                       "quant": library::guess_quant(&fname), "custom": true},
             "files": rows, "file_count": files.len(), "bytes_total": total, "dest": self.cfg.models_dir.to_string_lossy(),
@@ -1706,9 +1702,9 @@ impl App {
                     let have = done.saturating_sub(acc).min(size);
                     r["have"] = json!(have);
                     r["state"] = json!(if have >= size {
-                        "pronto"
+                        "done"
                     } else if have > 0 {
-                        "copiando"
+                        "copying"
                     } else {
                         "pendente"
                     });
@@ -1722,9 +1718,9 @@ impl App {
             "target": entry.s("id"), "dest": entry.s("dir"),
             "model": {"id": entry.s("id"), "name": entry.get("name"), "quant": entry.get("quant"), "custom": true},
         }));
-        job.add_log(&format!("copiado para {}", entry.s("dir")));
+        job.add_log(&format!("copied to {}", entry.s("dir")));
         if o.b("tune") {
-            let e = self.find_installed(&entry.s("id")).ok_or_else(|| JobErr::Failed("modelo não instalado".into()))?;
+            let e = self.find_installed(&entry.s("id")).ok_or_else(|| JobErr::Failed("model not installed".into()))?;
             self.tune_entry(job, &e, &preset)?;
         }
         if o.b("start") {
@@ -1736,17 +1732,17 @@ impl App {
 
     fn export_job(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
         let o = job.options.clone();
-        let entry = self.find_installed(&o.s("model_id")).ok_or_else(|| JobErr::Failed("modelo não instalado".into()))?;
+        let entry = self.find_installed(&o.s("model_id")).ok_or_else(|| JobErr::Failed("model not installed".into()))?;
         let move_ = o.b("move") && !entry.b("linked");
         if move_ && self.runner.status()["model_id"].as_str() == Some(&entry.s("id")) {
             self.runner.stop();
-            job.add_log("modelo desligado para poder mover os arquivos");
+            job.add_log("model stopped so its files can be moved");
         }
         let dest = paths::expand_user(&o.s("dest"));
         let target = dest.join(entry.s("id"));
         job.update(json!({
             "stage": if move_ { "moving" } else { "copying" },
-            "message": format!("{} para {}…", if move_ { "Movendo" } else { "Copiando" }, target.display()),
+            "message": format!("{} to {}…", if move_ { "Moving" } else { "Copying" }, target.display()),
             "model": {"id": entry.s("id"), "name": entry.get("name"), "quant": entry.get("quant")},
             "bytes_total": entry.i("bytes_total"), "file_count": entry.list("paths").len(), "dest": target.to_string_lossy(),
         }));
@@ -1755,11 +1751,11 @@ impl App {
             let mut progress = |done: u64, _t: u64, n: &str| meter(done, json!({"file": n}));
             library::export_bundle(&entry, &dest, move_, Some(&self.cfg.models_dir), &mut progress, Some(&job.cancel))?
         };
-        job.add_log(&format!("pronto: {}", out.display()));
+        job.add_log(&format!("done: {}", out.display()));
         let msg = if move_ {
-            format!("Movido para {}. Saiu da biblioteca; `flagtune import` traz de volta.", out.display())
+            format!("Moved to {}. It left the library; `flagtune import` brings it back.", out.display())
         } else {
-            format!("Copiado para {}. Rode ./run.sh lá dentro.", out.display())
+            format!("Copied to {}. Run ./run.sh inside it.", out.display())
         };
         job.update(json!({"stage": "done", "dest": out.to_string_lossy(), "message": msg}));
         Ok(())
@@ -1784,21 +1780,21 @@ impl App {
 
     /// Download, unpack and test the right llama.cpp build; remember its folder.
     fn install_llama(&self, job: &Arc<Job>, backend: Option<&str>) -> Result<llama::Plan, JobErr> {
-        job.update(json!({"stage": "resolving", "message": "Escolhendo o llama.cpp certo para esta máquina…"}));
+        job.update(json!({"stage": "resolving", "message": "Choosing the right llama.cpp for this machine…"}));
         let plan = llama::plan(&self.hardware(false), None, backend)?;
         Self::check_cancel(job)?;
         let total = plan.download_bytes();
         let mut rows: Vec<Value> = plan
             .files
             .iter()
-            .map(|f| json!({"path": f.path, "size": f.size, "have": 0, "sha256": !f.sha256.is_empty(), "state": "pendente"}))
+            .map(|f| json!({"path": f.path, "size": f.size, "have": 0, "sha256": !f.sha256.is_empty(), "state": "pending"}))
             .collect();
         job.add_log(&format!("llama.cpp {} · {} · {}", plan.tag, plan.label(), install::human(total as f64)));
         if !plan.present {
             job.update(json!({
                 "stage": "downloading", "file_count": plan.files.len(), "file_index": 1, "files": rows,
                 "bytes_total": total, "bytes_done": 0, "bps": 0, "dest": plan.dir.to_string_lossy(),
-                "message": format!("Baixando o llama.cpp ({}), o motor que roda o modelo: {}", plan.label(), install::human(total as f64)),
+                "message": format!("Downloading llama.cpp ({}), the engine that runs the model: {}", plan.label(), install::human(total as f64)),
             }));
         }
         let offsets: Vec<(String, u64)> = plan
@@ -1815,11 +1811,13 @@ impl App {
             let mut progress = |r: &RemoteFile, have: u64, _t: u64| {
                 let i = offsets.iter().position(|(p, _)| *p == r.path).unwrap_or(0);
                 rows[i]["have"] = json!(have);
-                rows[i]["state"] = json!(if r.size > 0 && have >= r.size { "pronto" } else { "baixando" });
+                rows[i]["state"] = json!(if r.size > 0 && have >= r.size { "done" } else { "downloading" });
                 meter(offsets[i].1 + have, json!({"files": rows.clone(), "file": r.path, "file_index": i + 1}));
             };
+            // A CPU build has no GPU to look for; say what the check really does.
+            let check = if plan.variant == "cpu" { "Checking that llama.cpp runs…" } else { "Checking that llama.cpp sees the GPU…" };
             let mut on_stage = |s: &str| {
-                let msg = if s == "extracting" { "Descompactando o llama.cpp…" } else { "Testando o llama.cpp na GPU…" };
+                let msg = if s == "extracting" { "Unpacking llama.cpp…" } else { check };
                 job.update(json!({"stage": "verifying", "message": msg}));
             };
             llama::install(&plan, &mut progress, &mut on_stage, Some(&job.cancel))?
@@ -1827,14 +1825,14 @@ impl App {
         let mut update = Map::new();
         update.insert("llama_bin".into(), json!(dir.to_string_lossy()));
         crate::settings::save(&update)?;
-        job.add_log(&format!("llama.cpp pronto em {}", dir.display()));
+        job.add_log(&format!("llama.cpp ready in {}", dir.display()));
         Ok(plan)
     }
 
     fn llama_job(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
         let backend = job.options.opt("backend").filter(|b| !b.is_empty());
         let plan = self.install_llama(job, backend.as_deref())?;
-        job.update(json!({"stage": "done", "message": format!("llama.cpp pronto: {} ({}).", plan.label(), plan.tag)}));
+        job.update(json!({"stage": "done", "message": format!("llama.cpp ready: {} ({}).", plan.label(), plan.tag)}));
         Ok(())
     }
 
@@ -1863,7 +1861,7 @@ impl App {
     fn agent_job(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
         let bin = self.install_agent(job)?;
         let v = crate::agent::version(&bin);
-        job.update(json!({"stage": "done", "message": format!("Pi {v} pronto. O modo agente já pode ser usado na conversa.")}));
+        job.update(json!({"stage": "done", "message": format!("Pi {v} ready. Agent mode can now be used in the chat.")}));
         Ok(())
     }
 
@@ -1871,18 +1869,18 @@ impl App {
     fn install_agent(&self, job: &Arc<Job>) -> Result<PathBuf, JobErr> {
         job.update(json!({
             "stage": "downloading", "file_count": 1, "file_index": 1, "files": [], "bytes_done": 0, "bytes_total": 0, "bps": 0,
-            "message": format!("Baixando o Pi {}, o agente da conversa…", crate::agent::PI_VERSION),
+            "message": format!("Downloading Pi {}, the chat's agent…", crate::agent::PI_VERSION),
         }));
         let bin = {
             let mut meter = Self::meter(job, 0);
             let mut progress = |r: &RemoteFile, have: u64, total: u64| meter(have, json!({"bytes_total": total, "file": r.path}));
             let mut on_stage = |s: &str| {
-                let msg = if s == "extracting" { "Descompactando o Pi…" } else { "Testando o Pi…" };
+                let msg = if s == "extracting" { "Unpacking Pi…" } else { "Checking that Pi runs…" };
                 job.update(json!({"stage": "verifying", "message": msg}));
             };
             crate::agent::install(&mut progress, &mut on_stage, Some(&job.cancel))?
         };
-        job.add_log(&format!("Pi {} em {}", crate::agent::version(&bin), bin.display()));
+        job.add_log(&format!("Pi {} in {}", crate::agent::version(&bin), bin.display()));
         Ok(bin)
     }
 
@@ -1895,7 +1893,7 @@ impl App {
         match self.install_agent(job) {
             Err(JobErr::Cancelled) => Err(JobErr::Cancelled),
             Err(JobErr::Failed(e)) => {
-                job.add_log(&format!("o Pi (modo agente) não foi instalado agora: {e}"));
+                job.add_log(&format!("Pi (agent mode) was not installed this time: {e}"));
                 Ok(())
             }
             Ok(_) => Ok(()),
@@ -1908,9 +1906,9 @@ impl App {
         let st = self.runner.status();
         if st["state"] == "running" || st["state"] == "starting" {
             self.runner.stop(); // measuring next to a loaded model gives wrong numbers (or an OOM)
-            job.add_log(&format!("desliguei {} para medir com a GPU livre", st["model_id"].as_str().unwrap_or("o modelo")));
+            job.add_log(&format!("stopped {} so the GPU is free for tuning", st["model_id"].as_str().unwrap_or("the model")));
         }
-        job.update(json!({"stage": "tuning", "message": "Medindo os melhores flags para a sua máquina (alguns minutos)…"}));
+        job.update(json!({"stage": "tuning", "message": "Measuring the best flags for your machine (a few minutes)…"}));
         self.run_tune(job, cmd, profile)
     }
 
@@ -1920,7 +1918,7 @@ impl App {
         let mut c = procs::command(&cmd[0]);
         c.args(&cmd[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("FLAGTUNE_CHILD", "1");
         procs::new_group(&mut c);
-        let mut child = c.spawn().map_err(|e| JobErr::Failed(format!("não consegui iniciar o tune: {e}")))?;
+        let mut child = c.spawn().map_err(|e| JobErr::Failed(format!("cannot start the tune: {e}")))?;
         *job.pid.lock().unwrap() = Some(child.id());
         // A cancel that landed between the last check and the spawn saw no pid.
         if job.cancel.load(Ordering::SeqCst) {
@@ -1968,11 +1966,11 @@ impl App {
             let text: Vec<String> = tail.into_iter().collect();
             let oom = oom_re().is_match(&text.join("\n"));
             return Err(JobErr::Failed(format!(
-                "tune saiu com código {code} (o download foi mantido){}",
-                if oom { ": memória insuficiente" } else { "" }
+                "tune exited with code {code} (the download was kept){}",
+                if oom { ": out of memory" } else { "" }
             )));
         }
-        job.add_log(&format!("perfil: {}", profile.display()));
+        job.add_log(&format!("profile: {}", profile.display()));
         Ok(())
     }
 
@@ -2180,6 +2178,12 @@ mod tests {
         assert!(explain("could not find llama-bench").contains("llama.cpp"));
         assert!(explain("HTTP Error 404: Not Found").contains("404"));
         assert!(explain("CUDA error: out of memory").contains("GPU"));
+        // The phrases other modules produce still map to their hints.
+        assert!(explain("llama.cpp (cuda-12.8) did not see the GPU: no devices").contains("graphics driver"));
+        assert!(explain("not enough disk space: 4 GB still to download, 1 GB free in /m").contains("disk is full"));
+        assert!(explain("tune exited with code 1 (the download was kept): out of memory").contains("ran out of memory"));
+        // An unknown error does not promise that retrying resumes anything.
+        assert_eq!(explain("something odd"), "See the log below.");
         assert_eq!(normalize_repo("https://huggingface.co/unsloth/Qwen3-8B-GGUF/tree/main").unwrap(), "unsloth/Qwen3-8B-GGUF");
         assert_eq!(normalize_repo("hf:org/name").unwrap(), "org/name");
         assert!(normalize_repo("nope").is_err());

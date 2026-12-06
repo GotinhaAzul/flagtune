@@ -20,5 +20,5 @@ flagtune connect --format opencode                 # paste-ready config: env|cur
   `X-Api-Key`) on `/v1`; errors are OpenAI-shaped JSON. `--api-only` hides the
   web page and `/api`.
 * Defaults: port 8090, internal llama-server ports from 18091. The startup line
-  prints the base URL and a ready `OPENAI_BASE_URL` snippet; the **Conectar** page
+  prints the base URL and a ready `OPENAI_BASE_URL` snippet; the **Use in other apps** page
   shows the same for every harness.

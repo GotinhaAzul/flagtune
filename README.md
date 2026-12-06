@@ -170,17 +170,16 @@ More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 
 ## Web app
 
-The desktop window and `flagtune ui` show the same local page (pt-BR,
-phone-friendly, no build step, no CDN) with two tabs, **Conversa** and
-**Modelos**, after a four-step first run. Before any install or tune, one screen
-asks how the model should run: **Velocidade**, **Equilíbrio** or **Qualidade**,
-with the context each one gives. The chat has an **Agente** switch: a
+The desktop window and `flagtune ui` show the same local page (English,
+phone-friendly, no build step, no CDN) with two tabs, **Chat** and
+**Models**, after a four-step first run. Before any install or tune, one screen
+asks how the model should run: **Speed**, **Balanced** or **Quality**,
+with the context each one gives. The chat has an **Agent** switch: a
 [Pi](https://pi.dev) agent that reads, writes and runs commands in one folder
 (Linux, macOS and Windows; sandboxed on Linux and macOS). The
 OpenAI-compatible endpoint and harness snippets sit behind the plug icon. The
 window talks to a server bound to `127.0.0.1` only; `flagtune ui --host` serves
-the same page to a browser on another device. The CLI and JSON output are
-English; the interface currently ships in Portuguese.
+the same page to a browser on another device.
 
 <p align="center">
   <img src="docs/hero.jpg" alt="the onboarding wizard with hardware checks" width="720">

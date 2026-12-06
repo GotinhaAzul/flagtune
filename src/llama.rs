@@ -379,7 +379,7 @@ pub fn verify(dir: &Path, variant: &str) -> Result<String, String> {
     let server = dir.join(paths::exe_name("llama-server"));
     let s = server.to_string_lossy().into_owned();
     let out = crate::procs::run_capture(&[&s, "--list-devices"], Duration::from_secs(90))
-        .ok_or_else(|| format!("llama-server não rodou ({s} --list-devices)"))?;
+        .ok_or_else(|| format!("llama-server did not run ({s} --list-devices)"))?;
     let want: &[&str] = match variant {
         v if v.starts_with("cuda") => &["CUDA"],
         "vulkan" => &["Vulkan"],
@@ -387,7 +387,7 @@ pub fn verify(dir: &Path, variant: &str) -> Result<String, String> {
         _ => &[],
     };
     if !want.is_empty() && !want.iter().any(|w| out.contains(w)) {
-        return Err(format!("o llama.cpp ({variant}) não enxergou a GPU: {}", out.trim().lines().last().unwrap_or("sem saída")));
+        return Err(format!("llama.cpp ({variant}) did not see the GPU: {}", out.trim().lines().last().unwrap_or("no output")));
     }
     Ok(out.trim().to_string())
 }
@@ -407,7 +407,7 @@ pub fn install(
     let need = plan.download_bytes() * 3; // archives + unpacked
     if need > free {
         return install::fail(format!(
-            "espaço insuficiente para o llama.cpp: precisa de {}, livres {}",
+            "not enough disk space for llama.cpp: needs {}, {} free",
             install::human(need as f64),
             install::human(free as f64)
         ));
@@ -427,7 +427,7 @@ pub fn install(
     }
     if !partial.join(paths::exe_name("llama-server")).is_file() {
         let _ = std::fs::remove_dir_all(&partial);
-        return install::fail("o pacote do llama.cpp não trouxe o llama-server");
+        return install::fail("the llama.cpp archive has no llama-server");
     }
     if plan.dir.exists() {
         std::fs::remove_dir_all(&plan.dir).map_err(io)?;

@@ -303,7 +303,7 @@ fn translate(rec: &Value) -> Vec<Value> {
             let m = &rec["message"];
             if m.get("role").and_then(|r| r.as_str()) == Some("assistant") && m.get("stopReason").and_then(|r| r.as_str()) == Some("error")
             {
-                let msg = m.get("errorMessage").and_then(|x| x.as_str()).unwrap_or("o modelo respondeu com erro");
+                let msg = m.get("errorMessage").and_then(|x| x.as_str()).unwrap_or("the model answered with an error");
                 vec![json!({"type": "error", "message": msg, "recoverable": false})]
             } else {
                 vec![]
@@ -324,9 +324,9 @@ fn translate(rec: &Value) -> Vec<Value> {
             "preview": result_text(&rec["result"]),
         })],
         "auto_retry_start" => {
-            vec![json!({"type": "notice", "message": format!("tentando de novo: {}", rec["errorMessage"].as_str().unwrap_or(""))})]
+            vec![json!({"type": "notice", "message": format!("retrying: {}", rec["errorMessage"].as_str().unwrap_or(""))})]
         }
-        "compaction_start" => vec![json!({"type": "notice", "message": "resumindo a conversa para caber no contexto…"})],
+        "compaction_start" => vec![json!({"type": "notice", "message": "summarizing the conversation to fit the context…"})],
         "agent_settled" => {
             vec![json!({"type": "done", "status": if rec["aborted"].as_bool().unwrap_or(false) { "Cancelled" } else { "Done" }})]
         }
@@ -394,7 +394,7 @@ impl Agent {
     fn write_models(&self, model: &str, context: i64) -> Result<(), String> {
         let gateway = self.gateway.lock().unwrap().clone();
         if gateway.is_empty() {
-            return Err("o gateway do flagtune ainda não tem endereço".into());
+            return Err("the flagtune gateway has no address yet".into());
         }
         let ctx = if context > 0 { context } else { 32768 };
         let cfg = json!({
@@ -423,7 +423,7 @@ impl Agent {
             // kernel) must not leave the agent unusable; the page says so,
             // and the log keeps why.
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths::log_dir().join("agent.log")) {
-                let _ = writeln!(f, "sandbox não iniciou ({}); seguindo sem sandbox", e.1);
+                let _ = writeln!(f, "sandbox did not start ({}); continuing without it", e.1);
             }
             r = self.spawn(model, context, false);
         }
@@ -443,9 +443,9 @@ impl Agent {
     }
 
     fn spawn(&self, model: &str, context: i64, boxed: bool) -> Result<Arc<Session>, (u16, String)> {
-        let bin = find_pi().ok_or((503, "o Pi não está instalado".to_string()))?;
+        let bin = find_pi().ok_or((503, "Pi is not installed".to_string()))?;
         let cwd = workspace();
-        std::fs::create_dir_all(&cwd).map_err(|e| (500, format!("não consegui criar a pasta {}: {e}", cwd.display())))?;
+        std::fs::create_dir_all(&cwd).map_err(|e| (500, format!("cannot create the folder {}: {e}", cwd.display())))?;
         self.write_models(model, context).map_err(|e| (500, e))?;
         let adir = agent_dir();
         let mut pi_args: Vec<String> = vec![
@@ -513,7 +513,7 @@ impl Agent {
             .create(true)
             .append(true)
             .open(&log_path)
-            .map_err(|e| (500, format!("não consegui criar o log: {e}")))?;
+            .map_err(|e| (500, format!("cannot create the log: {e}")))?;
         let _ = writeln!(log, "--- {id}: {}", argv.join(" "));
         let mut c = procs::command(&argv[0]);
         c.args(&argv[1..]).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log);
@@ -522,9 +522,9 @@ impl Agent {
             c.env("FLAGTUNE_API_KEY", &self.api_key);
         }
         procs::new_group(&mut c);
-        let mut child = c.spawn().map_err(|e| (500, format!("não consegui iniciar o Pi: {e}")))?;
-        let stdin = child.stdin.take().ok_or((500, "sem stdin".to_string()))?;
-        let stdout = child.stdout.take().ok_or((500, "sem stdout".to_string()))?;
+        let mut child = c.spawn().map_err(|e| (500, format!("cannot start Pi: {e}")))?;
+        let stdin = child.stdin.take().ok_or((500, "no stdin".to_string()))?;
+        let stdout = child.stdout.take().ok_or((500, "no stdout".to_string()))?;
         let s = Arc::new(Session {
             id,
             model: model.into(),
@@ -559,13 +559,13 @@ impl Agent {
                 }
                 let was_busy = reader.log.lock().unwrap().busy;
                 if was_busy {
-                    reader.push(json!({"type": "error", "message": "o agente saiu no meio da resposta", "recoverable": false}));
+                    reader.push(json!({"type": "error", "message": "the agent exited in the middle of the answer", "recoverable": false}));
                     reader.push(json!({"type": "done", "status": "Error"}));
                 }
                 reader.log.lock().unwrap().alive = false;
                 reader.cond.notify_all();
                 if let Some(tx) = ready.take() {
-                    let _ = tx.send(Err("o Pi fechou ao iniciar".into()));
+                    let _ = tx.send(Err("Pi closed while starting".into()));
                 }
             })
             .map_err(|e| (500, e.to_string()))?;
@@ -587,7 +587,7 @@ impl Agent {
             }
             Err(_) => {
                 s.kill();
-                Err(tail("o Pi não respondeu".into()))
+                Err(tail("Pi did not answer".into()))
             }
         }
     }
@@ -595,11 +595,11 @@ impl Agent {
     /// Send one prompt; returns the event id the turn's events start after.
     pub fn turn(&self, id: &str, prompt: &str) -> Result<Value, (u16, String)> {
         let s =
-            self.get(id).filter(|s| s.log.lock().unwrap().alive).ok_or((404, "a sessão do agente acabou; comece uma nova".to_string()))?;
+            self.get(id).filter(|s| s.log.lock().unwrap().alive).ok_or((404, "the agent session ended; start a new one".to_string()))?;
         {
             let mut g = s.log.lock().unwrap();
             if g.busy {
-                return Err((409, "o agente ainda está trabalhando; espere ou pare".into()));
+                return Err((409, "the agent is still working; wait or stop it".into()));
             }
             g.busy = true;
         }
@@ -612,7 +612,7 @@ impl Agent {
     }
 
     pub fn cancel(&self, id: &str) -> Result<Value, (u16, String)> {
-        let s = self.get(id).ok_or((404, "sessão desconhecida".to_string()))?;
+        let s = self.get(id).ok_or((404, "unknown session".to_string()))?;
         let busy = s.log.lock().unwrap().busy;
         if busy {
             s.send(json!({"type": "abort"})).map_err(|e| (404, e))?;
@@ -634,7 +634,7 @@ pub fn install(
         return Ok(bin);
     }
     let Some((name, sha)) = asset() else {
-        return fail(format!("o Pi não tem versão para {} {}", std::env::consts::OS, std::env::consts::ARCH));
+        return fail(format!("Pi has no build for {} {}", std::env::consts::OS, std::env::consts::ARCH));
     };
     let io = |e: std::io::Error| crate::install::InstallError::Failed(format!("instalando o Pi: {e}"));
     let root = install_dir();
@@ -650,7 +650,7 @@ pub fn install(
     crate::llama::extract(&archive, &partial)?;
     if !partial.join(paths::exe_name("pi")).is_file() {
         let _ = std::fs::remove_dir_all(&partial);
-        return fail("o pacote do Pi não trouxe o executável pi");
+        return fail("the Pi archive has no pi executable");
     }
     if dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(io)?;
@@ -660,7 +660,7 @@ pub fn install(
     if version(&bin).is_empty() {
         // Not runnable: remove it so `find_pi` does not pick it up; the archive stays for a retry.
         let _ = std::fs::remove_dir_all(&dir);
-        return fail(format!("o Pi foi instalado, mas não rodou ({})", bin.display()));
+        return fail(format!("Pi was installed but did not run ({})", bin.display()));
     }
     let _ = std::fs::remove_file(&archive);
     let _ = std::fs::remove_dir(root.join("downloads"));

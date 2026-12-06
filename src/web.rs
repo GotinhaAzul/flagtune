@@ -269,7 +269,7 @@ fn json_body(req: &Request) -> Result<Map<String, Value>, String> {
     }
     match serde_json::from_slice::<Value>(&req.body) {
         Ok(Value::Object(m)) => Ok(m),
-        Ok(_) => Err("esperado um objeto JSON".into()),
+        Ok(_) => Err("expected a JSON object".into()),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -352,7 +352,7 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
     if let Some(rel) = path.strip_prefix("/lively/") {
         return match STATIC.iter().find(|(p, _, _)| *p == rel) {
             Some((_, ct, body)) => r.bytes(200, body, ct, &[("Cache-Control", "no-cache".into())]),
-            None => r.json(404, &json!({"error": "não encontrado"})),
+            None => r.json(404, &json!({"error": "not found"})),
         };
     }
     if path.starts_with("/v1/") || path == "/v1" {
@@ -376,12 +376,12 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
     let jobs = Regex::new(r"^/api/jobs/([\w-]+)(/events)?$").unwrap();
     if let Some(c) = jobs.captures(path) {
         return match app.get_job(&c[1]) {
-            None => r.json(404, &json!({"error": "job não encontrado"})),
+            None => r.json(404, &json!({"error": "job not found"})),
             Some(job) if c.get(2).is_some() => events(&job, r),
             Some(job) => r.json(200, &job.snapshot(200)),
         };
     }
-    r.json(404, &json!({"error": "não encontrado"}))
+    r.json(404, &json!({"error": "not found"}))
 }
 
 fn model_cards(app: &App) -> Vec<Value> {
@@ -430,14 +430,14 @@ fn gateway_get(app: &App, req: &Request, r: &mut Resp) {
 
 fn export_get(app: &App, ident: &str, name: Option<&str>, r: &mut Resp) {
     let Some(entry) = app.find_installed(ident).filter(|e| e.opt("model_path").is_some()) else {
-        return r.json(404, &json!({"error": "modelo não instalado"}));
+        return r.json(404, &json!({"error": "model not installed"}));
     };
     let server = app.llama()["server"].as_str().unwrap_or("llama-server").to_string();
     let Some(name) = name else {
         return r.json(200, &library::export_info(&entry, &server));
     };
     let Some((_, ctype)) = EXPORT_FILES.iter().find(|(n, _)| *n == name) else {
-        return r.json(404, &json!({"error": "não encontrado"}));
+        return r.json(404, &json!({"error": "not found"}));
     };
     let text = match name {
         "run.sh" => library::run_script(&entry, false),
@@ -445,7 +445,7 @@ fn export_get(app: &App, ident: &str, name: Option<&str>, r: &mut Resp) {
         "llama-swap.yaml" => library::llama_swap(&entry, &server),
         _ => match entry.opt("profile_path").and_then(|p| std::fs::read_to_string(p).ok()) {
             Some(t) => t,
-            None => return r.json(404, &json!({"error": "este modelo ainda não foi medido"})),
+            None => return r.json(404, &json!({"error": "this model has not been tuned yet"})),
         },
     };
     let filename = if name == "Modelfile" { "Modelfile".to_string() } else { format!("{}-{}", entry.s("id"), name) };
@@ -459,7 +459,7 @@ fn export_get(app: &App, ident: &str, name: Option<&str>, r: &mut Resp) {
 
 fn export_tar(app: &App, ident: &str, r: &mut Resp) {
     let Some(entry) = app.find_installed(ident).filter(|e| e.b("complete")) else {
-        return r.json(404, &json!({"error": "modelo não instalado ou incompleto"}));
+        return r.json(404, &json!({"error": "model not installed or incomplete"}));
     };
     let ok = r.head(
         200,
@@ -528,14 +528,14 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         return gateway_post(app, req, r, path);
     }
     if !same_origin(req) {
-        return r.json(403, &json!({"error": "origem não permitida"}));
+        return r.json(403, &json!({"error": "origin not allowed"}));
     }
     if path == "/api/chat/completions" {
         return gateway_post(app, req, r, "/v1/chat/completions");
     }
     let body = match json_body(req) {
         Ok(b) => b,
-        Err(e) => return r.json(400, &json!({"error": format!("JSON inválido: {e}")})),
+        Err(e) => return r.json(400, &json!({"error": format!("invalid JSON: {e}")})),
     };
     let bodyv = Value::Object(body.clone());
     match path {
@@ -561,7 +561,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             if crate::agent::asset().is_none() {
                 return r.json(
                     400,
-                    &json!({"error": "o Pi não tem versão pronta para este sistema; instale-o de pi.dev e reinicie o flagtune"}),
+                    &json!({"error": "Pi has no ready-made build for this system; install it from pi.dev and restart flagtune"}),
                 );
             }
             return job_reply(r, app.start_agent_install());
@@ -572,7 +572,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
                 st["model_id"].as_str().map(String::from)
             });
             let Some(model) = model else {
-                return r.json(409, &json!({"error": "inicie um modelo antes de usar o agente"}));
+                return r.json(409, &json!({"error": "start a model before using the agent"}));
             };
             let context = app.find_installed(&model).map(|e| e.i("context")).unwrap_or(0);
             return match app.agent.create_session(&model, context) {
@@ -586,7 +586,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         }
         "/api/llama/install" => {
             if app.cfg.llama_bin.is_some() {
-                return r.json(409, &json!({"error": "a pasta do llama.cpp foi fixada com --llama-bin"}));
+                return r.json(409, &json!({"error": "the llama.cpp folder was set with --llama-bin"}));
             }
             let backend = bodyv.opt("backend").filter(|b| !b.is_empty());
             if let Some(b) = &backend {
@@ -617,7 +617,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
     let cancel = Regex::new(r"^/api/jobs/([\w-]+)/cancel$").unwrap();
     if let Some(c) = cancel.captures(path) {
         return match app.get_job(&c[1]) {
-            None => r.json(404, &json!({"error": "job não encontrado"})),
+            None => r.json(404, &json!({"error": "job not found"})),
             Some(job) => {
                 app.cancel_job(&job);
                 r.json(200, &json!({"ok": true, "job_id": job.id}))
@@ -634,7 +634,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             };
         }
         let Some(entry) = app.find_installed(ident) else {
-            return r.json(404, &json!({"error": "modelo não instalado"}));
+            return r.json(404, &json!({"error": "model not installed"}));
         };
         match action {
             "start" => return post_start(app, &entry, &bodyv, r),
@@ -644,23 +644,23 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
                     return r.json(400, &json!({"error": format!("preset desconhecido: {preset}")}));
                 }
                 if !entry.b("complete") {
-                    return r.json(409, &json!({"error": "o download deste modelo está incompleto"}));
+                    return r.json(409, &json!({"error": "this model's download is incomplete"}));
                 }
                 return job_reply(r, app.start_tune(&entry, json!({"preset": preset, "start": bodyv.b("start")})));
             }
             _ => {
                 let dest = bodyv.s("dest").trim().to_string();
                 if dest.is_empty() || !crate::paths::expand_user(&dest).is_absolute() {
-                    return r.json(400, &json!({"error": "informe uma pasta de destino absoluta, por exemplo ~/modelos"}));
+                    return r.json(400, &json!({"error": "give an absolute destination folder, for example ~/models"}));
                 }
                 if !entry.b("complete") {
-                    return r.json(409, &json!({"error": "o download deste modelo está incompleto"}));
+                    return r.json(409, &json!({"error": "this model's download is incomplete"}));
                 }
                 return job_reply(r, app.start_export(&entry, json!({"dest": dest, "move": bodyv.b("move")})));
             }
         }
     }
-    r.json(404, &json!({"error": "não encontrado"}))
+    r.json(404, &json!({"error": "not found"}))
 }
 
 fn pick(body: &Value, keys: &[&str]) -> Value {
@@ -678,7 +678,7 @@ fn bad_preset(opts: &Value) -> Option<String> {
 fn job_reply(r: &mut Resp, started: Result<Arc<Job>, Busy>) {
     match started {
         Ok(job) => r.json(202, &json!({"job_id": job.id, "events": format!("/api/jobs/{}/events", job.id)})),
-        Err(Busy(id)) => r.json(409, &json!({"error": "já existe uma tarefa em andamento", "job_id": id})),
+        Err(Busy(id)) => r.json(409, &json!({"error": "another job is already running", "job_id": id})),
     }
 }
 
@@ -689,13 +689,13 @@ fn post_install(app: &Arc<App>, body: &Value, r: &mut Resp) {
     }
     if let (Some(model), Some(quant)) = (opts.opt("model").filter(|s| !s.is_empty()), opts.opt("quant").filter(|s| !s.is_empty())) {
         let Some(g) = app.grade_for(&model, &quant, opts.i("context")) else {
-            return r.json(400, &json!({"error": "modelo/quant desconhecido no catálogo"}));
+            return r.json(400, &json!({"error": "unknown catalog model/quant"}));
         };
         if g["grade"] == "no" && !opts.b("dry_run") {
             if !body.b("force") {
                 return r.json(
                     409,
-                    &json!({"error": format!("este modelo não cabe nesta máquina ({}); envie force para baixar mesmo assim", g.s("reason")), "grade": "no"}),
+                    &json!({"error": format!("this model does not fit this machine ({}); send force to download it anyway", g.s("reason")), "grade": "no"}),
                 );
             }
             opts["start"] = json!(false); // never auto-start a model that does not fit
@@ -707,7 +707,7 @@ fn post_install(app: &Arc<App>, body: &Value, r: &mut Resp) {
 fn post_import_local(app: &Arc<App>, body: &Value, r: &mut Resp) {
     let path = body.s("path").trim().to_string();
     if path.is_empty() {
-        return r.json(400, &json!({"error": "informe o caminho de um .gguf ou de uma pasta"}));
+        return r.json(400, &json!({"error": "give the path of a .gguf file or a folder"}));
     }
     let mode = body.opt("mode").filter(|m| !m.is_empty()).unwrap_or_else(|| "link".into());
     let name = body.s("name");
@@ -732,11 +732,11 @@ fn post_import_local(app: &Arc<App>, body: &Value, r: &mut Resp) {
 
 fn post_start(app: &Arc<App>, entry: &Value, body: &Value, r: &mut Resp) {
     if app.graded(entry.clone())["grade"] == "no" && !body.b("force") {
-        return r.json(409, &json!({"error": "este modelo não cabe nesta máquina; envie force para tentar", "grade": "no"}));
+        return r.json(409, &json!({"error": "this model does not fit this machine; send force to try anyway", "grade": "no"}));
     }
     if let Some(busy) = app.gpu_job() {
         if busy.stage() == "tuning" {
-            return r.json(409, &json!({"error": "há uma medição de flags usando a GPU; espere terminar", "job_id": busy.id}));
+            return r.json(409, &json!({"error": "a tune is using the GPU; wait for it to finish", "job_id": busy.id}));
         }
     }
     let (a, e) = (app.clone(), entry.clone());
@@ -761,7 +761,7 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
         } else {
             let p = crate::paths::expand_user(&dir);
             if let Err(e) = crate::engine::find_binary(Some(&p.to_string_lossy()), "llama-server") {
-                return r.json(400, &json!({"error": format!("não achei o llama-server nessa pasta: {e}")}));
+                return r.json(400, &json!({"error": format!("no llama-server in that folder: {e}")}));
             }
             update.insert("llama_bin".into(), json!(p.to_string_lossy()));
         }
@@ -773,16 +773,16 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
         } else {
             let p = crate::paths::expand_user(&dir);
             if !p.is_absolute() {
-                return r.json(400, &json!({"error": "use um caminho absoluto, por exemplo ~/projetos/site"}));
+                return r.json(400, &json!({"error": "use an absolute path, for example ~/projects/site"}));
             }
             if let Err(e) = std::fs::create_dir_all(&p) {
-                return r.json(400, &json!({"error": format!("não consegui usar essa pasta: {e}")}));
+                return r.json(400, &json!({"error": format!("cannot use that folder: {e}")}));
             }
             update.insert("agent_dir".into(), json!(p.to_string_lossy()));
         }
     }
     if let Err(e) = crate::settings::save(&update) {
-        return r.json(500, &json!({"error": format!("não consegui salvar: {e}")}));
+        return r.json(500, &json!({"error": format!("cannot save: {e}")}));
     }
     r.json(200, &json!({"ok": true, "settings": crate::settings::load(), "llama": app.llama(), "agent": app.agent.status()}));
 }
@@ -790,7 +790,7 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
 /// Stream one agent session's events as SSE, replaying those after `after`.
 fn agent_events(app: &App, id: &str, req: &Request, r: &mut Resp) {
     let Some(s) = app.agent.get(id) else {
-        return r.json(404, &json!({"error": "a sessão do agente acabou; comece uma nova"}));
+        return r.json(404, &json!({"error": "the agent session ended; start a new one"}));
     };
     let mut after: u64 = req.q("after").or_else(|| req.header("Last-Event-ID")).and_then(|a| a.parse().ok()).unwrap_or(0);
     let headers =
@@ -964,6 +964,29 @@ mod tests {
         assert!(err["error"]["message"].as_str().unwrap().contains("no model installed"));
         assert_eq!(get(&format!("{}/lively/kit.js", s.base), &[]).0, 200);
         assert_eq!(get(&format!("{}/lively/../Cargo.toml", s.base), &[]).0, 404);
+    }
+
+    /// The interface is English; a few pt-BR words that used to be on it must not come back.
+    #[test]
+    fn the_page_is_english() {
+        let s = server(|_| {});
+        let page = ureq::get(&format!("{}/", s.base)).call().unwrap().into_string().unwrap();
+        let kit = ureq::get(&format!("{}/lively/kit.js", s.base)).call().unwrap().into_string().unwrap();
+        assert!(page.contains("<html lang=\"en\">"));
+        // Whole words only: `newConversation` is an identifier, not text.
+        let says = |text: &str, word: &str| {
+            text.match_indices(word).any(|(i, _)| {
+                let before = text[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+                let after = text[i + word.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+                before && after
+            })
+        };
+        for marker in ["Modelos", "Conversa", "Apagar", "Baixar", "Escolher", "não", "Você", "Carregando"] {
+            assert!(!says(&page, marker), "page still says {marker:?}");
+            assert!(!says(&kit, marker), "kit.js still says {marker:?}");
+        }
+        let (_, st) = get(&format!("{}/api/state", s.base), &[]);
+        assert!(!st["llama"]["hint"].as_str().unwrap().contains("não"));
     }
 
     #[test]

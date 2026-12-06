@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -261,12 +261,12 @@
   <header class="topbar" id="topbar">
     <a class="brand" href="#/chat" aria-label="flagtune"><span class="mark" id="brandMark"></span><span class="word">flag<b>tune</b></span></a>
     <nav class="pills" id="pills">
-      <a href="#/chat" data-nav="chat"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 0 16c-1.4 0-2.7-.35-3.8-1L4 20l1-4.2A8 8 0 0 1 12 4z"/></svg>Conversa</a>
-      <a href="#/models" data-nav="models"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Modelos</a>
+      <a href="#/chat" data-nav="chat"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 0 16c-1.4 0-2.7-.35-3.8-1L4 20l1-4.2A8 8 0 0 1 12 4z"/></svg>Chat</a>
+      <a href="#/models" data-nav="models"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Models</a>
     </nav>
     <span class="grow"></span>
     <a class="status" id="topStatus" href="#/models"><span class="dot"></span><span>…</span></a>
-    <a class="plug" href="#/connect" title="Usar em outros apps (API compatível com OpenAI)" aria-label="Conectar outros apps"><svg viewBox="0 0 24 24"><path d="M9 7V4M15 7V4M7 7h10v4a5 5 0 0 1-10 0zM12 16v4"/></svg></a>
+    <a class="plug" href="#/connect" title="Use in other apps (OpenAI-compatible API)" aria-label="Connect other apps"><svg viewBox="0 0 24 24"><path d="M9 7V4M15 7V4M7 7h10v4a5 5 0 0 1-10 0zM12 16v4"/></svg></a>
   </header>
 
   <main>
@@ -275,7 +275,7 @@
       <div class="wiz-top">
         <span class="brand"><span class="mark" id="brandMark2"></span></span>
         <div class="steps" id="wizSteps"></div>
-        <button class="ghost" id="wizSkip">Pular</button>
+        <button class="ghost" id="wizSkip">Skip</button>
       </div>
       <div class="wiz-body" id="wizBody"></div>
       <div class="wiz-bar" id="wizBar"></div>
@@ -289,16 +289,16 @@
         <div class="inner">
           <div class="prefs" id="prefs" hidden>
             <div class="grid3">
-              <label>temperatura <input id="temp" type="number" value="0.7" min="0" max="2" step="0.05"></label>
-              <label>máx. tokens <input id="max" type="number" value="2048" min="32" max="32768" step="32"></label>
-              <label class="wide">instrução do sistema <input id="system" type="text" value="Você é um assistente local, direto e útil. Responda no idioma do usuário."></label>
+              <label>temperature <input id="temp" type="number" value="0.7" min="0" max="2" step="0.05"></label>
+              <label>max tokens <input id="max" type="number" value="2048" min="32" max="32768" step="32"></label>
+              <label class="wide">system prompt <input id="system" type="text" value="You are a local assistant: direct and helpful. Answer in the user's language."></label>
             </div>
-            <label>pasta do agente <span class="inline"><input type="text" id="agentDir" autocomplete="off" spellcheck="false"><button id="agentDirSave">Usar</button></span></label>
+            <label>agent folder <span class="inline"><input type="text" id="agentDir" autocomplete="off" spellcheck="false"><button id="agentDirSave">Use</button></span></label>
           </div>
           <div class="agentbar" id="agentBar" hidden></div>
           <div class="composer">
-            <textarea id="input" rows="1" placeholder="Mensagem"></textarea>
-            <div class="bar"><button class="agent-chip" id="agentToggle" title="O agente lê, escreve e roda comandos numa pasta, com o Pi"><i></i>Agente</button><button class="ghost" id="clear">Nova conversa</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Enviar"></button></div>
+            <textarea id="input" rows="1" placeholder="Message"></textarea>
+            <div class="bar"><button class="agent-chip" id="agentToggle" title="The agent reads, writes and runs commands in a folder, with Pi"><i></i>Agent</button><button class="ghost" id="clear">New chat</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Send"></button></div>
           </div>
         </div>
       </div>
@@ -307,12 +307,12 @@
     <!-- models: what is here, what fits -->
     <section class="view" id="v-models" hidden>
       <div class="page">
-        <div class="tuner"><canvas class="px" id="scene"></canvas><div class="over"><div><span class="eyebrow" id="hwLine">sinal</span><div class="st" id="heroStatus"></div></div><div class="readout" id="heroReadout"></div></div></div>
+        <div class="tuner"><canvas class="px" id="scene"></canvas><div class="over"><div><span class="eyebrow" id="hwLine">signal</span><div class="st" id="heroStatus"></div></div><div class="readout" id="heroReadout"></div></div></div>
         <div id="homeJob"></div>
         <div id="recCard"></div>
         <div class="card lib" id="library"></div>
         <div class="card cat" id="catalog"></div>
-        <div class="quiet"><a href="#/models/add">Adicionar um GGUF</a><a href="#/connect">Usar em outros apps</a><button id="reviewHome">Rever introdução</button></div>
+        <div class="quiet"><a href="#/models/add">Add a GGUF</a><a href="#/connect">Use in other apps</a><button id="reviewHome">Replay the introduction</button></div>
       </div>
     </section>
 
@@ -324,13 +324,13 @@
     <!-- add a GGUF: one field, path or Hugging Face repo -->
     <section class="view" id="v-add" hidden>
       <div class="page">
-        <div><a href="#/models" class="sub">← Modelos</a><h1 style="margin-top:10px;font-size:26px">Adicionar um GGUF</h1>
-          <p class="mut" style="margin:6px 0 0">Um arquivo desta máquina (fica onde está, nada é copiado) ou um repositório do Hugging Face.</p></div>
+        <div><a href="#/models" class="sub">← Models</a><h1 style="margin-top:10px;font-size:26px">Add a GGUF</h1>
+          <p class="mut" style="margin:6px 0 0">A file on this machine (it stays where it is; nothing is copied) or a Hugging Face repository.</p></div>
         <div class="card">
-          <div class="inline"><input type="text" id="addInput" placeholder="~/Downloads/modelo.gguf  ou  unsloth/Qwen3-8B-GGUF" autocomplete="off" spellcheck="false"><button class="pri" id="addGo">Continuar</button></div>
+          <div class="inline"><input type="text" id="addInput" placeholder="~/Downloads/model.gguf  or  unsloth/Qwen3-8B-GGUF" autocomplete="off" spellcheck="false"><button class="pri" id="addGo">Continue</button></div>
           <div id="hfList"></div>
         </div>
-        <div class="card found"><div class="card-h"><h2>Encontrados nesta máquina</h2><button class="ghost" id="scanRefresh">Procurar de novo</button></div><div id="scanList"></div></div>
+        <div class="card found"><div class="card-h"><h2>Found on this machine</h2><button class="ghost" id="scanRefresh">Search again</button></div><div id="scanList"></div></div>
       </div>
     </section>
 
@@ -342,20 +342,20 @@
     <!-- connect other apps: reachable, not in the way -->
     <section class="view" id="v-connect" hidden>
       <div class="page">
-        <div><a href="#/chat" class="sub">← Voltar</a><h1 style="margin-top:10px;font-size:26px">Usar em outros apps</h1>
-          <p class="mut" style="margin:6px 0 0">Qualquer app compatível com OpenAI fala com o flagtune neste endereço. O campo <span class="mono">model</span> escolhe o modelo; outro instalado é carregado na hora.</p></div>
+        <div><a href="#/chat" class="sub">← Back</a><h1 style="margin-top:10px;font-size:26px">Use in other apps</h1>
+          <p class="mut" style="margin:6px 0 0">Any OpenAI-compatible app talks to flagtune at this address. The <span class="mono">model</span> field picks the model; another installed one is loaded on demand.</p></div>
         <div class="card conn-hero" id="connHero"></div>
         <div class="card"><div class="seg" id="snipSeg"></div><div id="snipBody"></div>
-          <details class="disc"><summary>Sem a interface</summary>
-            <p class="why">Para deixar só a API rodando (servidor, tmux, serviço): carrega o modelo, espera ficar pronto e serve <span class="mono">/v1</span>.</p>
+          <details class="disc"><summary>Without the interface</summary>
+            <p class="why">To keep only the API running (a server, tmux, a service): it loads the model, waits until it is ready and serves <span class="mono">/v1</span>.</p>
             <div id="serveCmds"></div></details></div>
       </div>
     </section>
   </main>
 
   <nav class="dock" id="dock">
-    <a href="#/chat" data-nav="chat"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 0 16c-1.4 0-2.7-.35-3.8-1L4 20l1-4.2A8 8 0 0 1 12 4z"/></svg>Conversa</a>
-    <a href="#/models" data-nav="models"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Modelos</a>
+    <a href="#/chat" data-nav="chat"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 0 16c-1.4 0-2.7-.35-3.8-1L4 20l1-4.2A8 8 0 0 1 12 4z"/></svg>Chat</a>
+    <a href="#/models" data-nav="models"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Models</a>
   </nav>
 </div>
 <div class="sheet" id="sheet" hidden><div class="sheet-card" id="sheetCard" role="dialog" aria-modal="true"></div></div>
@@ -370,8 +370,8 @@
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const TERMINAL = ['done', 'error', 'cancelled'];
 const KEY_W = 'flagtune.onboarding', KEY_STATE = 'flagtune.state', KEY_CHAT = 'flagtune.chat', KEY_SNIP = 'flagtune.snippet', KEY_AGENT = 'flagtune.agent';
-const nf1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const gb = (bytes) => bytes == null ? '?' : bytes < 1e9 ? nf0.format(bytes / 1e6) + ' MB' : nf1.format(bytes / 1e9) + ' GB';
 const gbn = (n) => n == null ? '?' : nf1.format(n) + ' GB';
 const mib = (m) => nf1.format(m / 1024) + ' GB';
@@ -381,12 +381,12 @@ const eta = (s) => !isFinite(s) || s < 0 ? '…' : s < 90 ? Math.round(s) + ' s'
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const tilde = (p) => String(p || '').replace(/^\/home\/[^/]+|^\/Users\/[^/]+/, '~');
 const PRESETS = [
-  { id: 'speed', api: 'fastest', label: 'Velocidade', lead: 'Respostas mais rápidas, memória curta.', desc: 'Contexto de 8K; o cache do contexto pode cair para 4 bits.',
-    good: 'Perguntas curtas e conversa rápida.', bars: [3, 1, 2] },
-  { id: 'balanced', api: 'balanced', label: 'Equilíbrio', lead: 'Rápido e com memória longa. O padrão.', desc: 'Até 64K de contexto, cache em 8 bits; desce até caber.',
-    good: 'O dia a dia: código, textos, documentos médios.', bars: [2, 2, 3] },
-  { id: 'quality', api: 'quality', label: 'Qualidade', lead: 'O máximo de contexto que a máquina aguenta.', desc: 'O maior contexto que couber, cache em 8 bits e 1 GB de folga na GPU.',
-    good: 'Documentos longos e o agente em projetos grandes.', bars: [1, 3, 3] },
+  { id: 'speed', api: 'fastest', label: 'Speed', lead: 'Fastest answers, short memory.', desc: '8K context; the context cache may drop to 4 bits.',
+    good: 'Short questions and quick chat.', bars: [3, 1, 2] },
+  { id: 'balanced', api: 'balanced', label: 'Balanced', lead: 'Fast, with a long memory. The default.', desc: 'Up to 64K of context, 8-bit cache; steps down until it fits.',
+    good: 'Everyday work: code, writing, medium documents.', bars: [2, 2, 3] },
+  { id: 'quality', api: 'quality', label: 'Quality', lead: 'As much context as the machine can hold.', desc: 'The largest context that fits, 8-bit cache and 1 GB of GPU headroom.',
+    good: 'Long documents and the agent on large projects.', bars: [1, 3, 3] },
 ];
 const presetDef = (id) => PRESETS.find(p => p.id === id || p.api === id) || PRESETS[1];
 const presetApi = (id) => presetDef(id).api;
@@ -398,12 +398,12 @@ const presetContext = (choice, id) => {
   return Math.min(choice?.practical_ctx || native, native);
 };
 
-const BAR_NAMES = ['velocidade', 'contexto', 'precisão'];
+const BAR_NAMES = ['speed', 'context', 'precision'];
 /* three cards: the choice between speed, balance and quality, with the context each gives this model */
 function profileCards(choice, sel) {
   return `<div class="pp-grid">${PRESETS.map(p => `<button class="pp ${presetDef(sel).id === p.id ? 'on' : ''}" data-pp="${p.id}">
     <span class="ph"><b>${p.label}</b>${p.id === 'balanced' ? tagHtml(['recommended']) : ''}<span class="radio"></span></span>
-    <span class="ctx">${choice ? (p.id === 'quality' ? 'até ' : '') + kctx(presetContext(choice, p.id)) : '–'}<small>contexto</small></span>
+    <span class="ctx">${choice ? (p.id === 'quality' ? 'up to ' : '') + kctx(presetContext(choice, p.id)) : '–'}<small>context</small></span>
     <span class="lead2">${esc(p.lead)}</span>
     <span class="bars">${p.bars.map((n, i) => `<div><span>${BAR_NAMES[i]}</span>${[1, 2, 3].map(k => `<i class="${k <= n ? 'on' : ''}"></i>`).join('')}</div>`).join('')}</span>
     <span class="good">${esc(p.good)}<br><span class="faint">${esc(p.desc)}</span></span></button>`).join('')}</div>`;
@@ -426,16 +426,16 @@ async function api(path, body) {
 }
 async function act(path, body, ok) {
   try { const d = await api(path, body); if (ok) toast(ok); return d; }
-  catch (e) { if (e.status !== 409 || !e.data?.job_id) toast('Não deu certo: ' + e.message, 6000); throw e; }
+  catch (e) { if (e.status !== 409 || !e.data?.job_id) toast('That did not work: ' + e.message, 6000); throw e; }
 }
 /* clipboard: the async API needs https or localhost; on a tailnet address fall back to a hidden field */
-function copyText(text, what = 'Copiado') {
+function copyText(text, what = 'Copied') {
   const done = () => toast(what);
   const fallback = () => {
     const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0';
     document.body.appendChild(ta); ta.select();
     let ok = false; try { ok = document.execCommand('copy'); } catch {}
-    ta.remove(); ok ? done() : prompt('Copie:', text);
+    ta.remove(); ok ? done() : prompt('Copy:', text);
   };
   if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 }
@@ -449,12 +449,12 @@ const ICON = {
   plus: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4 4L19 7"/></svg>',
 };
-const codeBlock = (text, label = 'Copiar') => `<div class="codewrap"><pre class="code">${esc(text)}</pre><button class="copy" data-copy="${esc(text)}">${ICON.copy}${label}</button></div>`;
+const codeBlock = (text, label = 'Copy') => `<div class="codewrap"><pre class="code">${esc(text)}</pre><button class="copy" data-copy="${esc(text)}">${ICON.copy}${label}</button></div>`;
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { e.preventDefault(); copyText(b.dataset.copy); buzz(); } });
 /* a tuner-style LED meter: decode speed as lit cells (log scale up to ~150 tok/s) */
 function leds(v, cells = 16) {
   const lit = !v ? 0 : Math.max(1, Math.min(cells, Math.round(cells * Math.log1p(v) / Math.log1p(150))));
-  return `<span class="leds" title="${v ? tok(v) + ' tok/s' : 'sem medição'}">${Array.from({ length: cells }, (_, i) => `<i class="${i < lit ? 'on' + (i >= cells - 3 ? ' hi' : '') : ''}"></i>`).join('')}</span>`;
+  return `<span class="leds" title="${v ? tok(v) + ' tok/s' : 'not measured'}">${Array.from({ length: cells }, (_, i) => `<i class="${i < lit ? 'on' + (i >= cells - 3 ? ' hi' : '') : ''}"></i>`).join('')}</span>`;
 }
 
 /* ---------- identity: every model gets a sprite and a colour ---------- */
@@ -474,26 +474,26 @@ const shortName = (n) => String(n || '').split(' / ').pop();
 
 /* ---------- fit, in plain words ---------- */
 const TAGS = {
-  recommended: ['Recomendado', 'rec', 'O melhor que roda bem nesta máquina.'],
-  tight: ['Justo', 'tight', 'Carrega pela conta, mas com pouca folga de memória.'],
-  nofit: ['Não cabe', 'nofit', 'Pela conta de memória (pesos + cache + margem) não carrega aqui.'],
+  recommended: ['Recommended', 'rec', 'The best model that runs well on this machine.'],
+  tight: ['Tight', 'tight', 'The arithmetic says it loads, with little memory to spare.'],
+  nofit: ['Does not fit', 'nofit', 'By the memory arithmetic (weights + cache + margin) it does not load here.'],
 };
 const tagHtml = (keys) => keys.map(k => { const [label, cls, title] = TAGS[k]; return `<span class="tag ${cls}" title="${esc(title)}">${label}</span>`; }).join('');
-function ptReason(r) {
+function plainReason(r) {
   r = String(r || '');
   let m;
-  if ((m = r.match(/needs ([\d.]+) GiB VRAM \+ KV; no safe offload/))) return `precisa de ${nf1.format(+m[1])} GB de VRAM mais o cache`;
-  if (r === 'does not fit in RAM') return 'não cabe na RAM';
-  if (r.startsWith('CPU only')) return 'só na CPU; espere poucos tokens por segundo';
+  if ((m = r.match(/needs ([\d.]+) GiB VRAM \+ KV; no safe offload/))) return `needs ${nf1.format(+m[1])} GB of VRAM plus the cache`;
+  if (r === 'does not fit in RAM') return 'does not fit in RAM';
+  if (r.startsWith('CPU only')) return 'CPU only; expect a few tokens per second';
   if (r === 'fully resident' || r === 'experts on the host') return '';
   return r;
 }
 function reasonFor(q) {
-  if (q.grade === 'no') return 'Não cabe: ' + ptReason(q.reason);
-  if (q.grade === 'tight') return 'Cabe com pouca folga';
+  if (q.grade === 'no') return 'Does not fit: ' + plainReason(q.reason);
+  if (q.grade === 'tight') return 'Fits with little room to spare';
   return q.fit_text;
 }
-const FLAG_HELP = { ngl: 'camadas na GPU', ncmoe: 'camadas de especialistas na RAM', ub: 'lote de prompt', kv: 'precisão do cache', fa: 'flash attention', t: 'threads da CPU' };
+const FLAG_HELP = { ngl: 'layers on the GPU', ncmoe: 'expert layers in RAM', ub: 'prompt batch', kv: 'cache precision', fa: 'flash attention', t: 'CPU threads' };
 const flagChips = (map) => Object.entries(map || {}).map(([k, v]) => `<span class="chip" title="${esc(FLAG_HELP[k] || k)}">${esc(k)}=${esc(v)}</span>`).join('');
 function profileFlags(flags) {
   if (!flags) return {};
@@ -510,7 +510,7 @@ function view() {
   if (h.startsWith('#/models/add') || h.startsWith('#/models/own')) return 'add';
   if (h.startsWith('#/models')) return 'models';
   if (h.startsWith('#/connect')) return 'connect';
-  if (h.startsWith('#/perfil')) return 'profile';
+  if (h.startsWith('#/profile') || h.startsWith('#/perfil')) return 'profile';  // #/perfil: links saved by 0.2.x
   if (h.startsWith('#/job/')) return 'job';
   return 'chat';
 }
@@ -532,7 +532,7 @@ addEventListener('hashchange', route);
 /* ---------- state ---------- */
 async function refresh(force) {
   try { S = await api('/api/state' + (force ? '?refresh=1' : '')); store.set(KEY_STATE, S); }
-  catch { patch('#topStatus', `<span class="dot bad"></span><span>flagtune sem resposta</span>`); return; }
+  catch { patch('#topStatus', `<span class="dot bad"></span><span>flagtune is not answering</span>`); return; }
   const active = (S.jobs || [])[0];
   if (active && active.id !== JOB_ID && (view() === 'onboard' || !JOB_ID || TERMINAL.includes(JOB?.stage))) attachJob(active.id);
   render();
@@ -556,15 +556,15 @@ function attachJob(id) {
   };
 }
 let lastStage = null;
-const KIND_DONE = { llama: 'llama.cpp instalado', install: 'Instalado e medido', hf: 'Baixado e medido', tune: 'Flags medidos', import: 'Na biblioteca', export: 'Pronto', agent: 'Agente instalado' };
+const KIND_DONE = { llama: 'llama.cpp installed', install: 'Installed and tuned', hf: 'Downloaded and tuned', tune: 'Flags measured', import: 'In the library', export: 'Done', agent: 'Agent installed' };
 function onJob() {
   const j = JOB;
   if (W && W.jobId === j.id && !W.done && !j.dry_run && W.step === 'setup' && (j.stage === 'starting' || j.stage === 'done')) { W.step = 'ready'; saveW(); }
   if (j.stage !== lastStage) {
-    if (j.stage === 'tuning' && lastStage && lastStage !== 'queued') toast(j.kind === 'tune' ? 'Medindo os flags' : 'Download completo. Medindo os flags');
-    if (j.stage === 'done' && lastStage && !j.dry_run) toast(j.start ? 'Pronto: o modelo está rodando' : (KIND_DONE[j.kind] || 'Pronto'));
-    if (j.stage === 'cancelled' && lastStage) toast('Cancelado');
-    if (j.stage === 'error' && lastStage) toast('Parou com erro: ' + (j.error || '').slice(0, 80), 6000);
+    if (j.stage === 'tuning' && lastStage && lastStage !== 'queued') toast(j.kind === 'tune' ? 'Measuring the flags' : 'Download complete. Measuring the flags');
+    if (j.stage === 'done' && lastStage && !j.dry_run) toast(j.message || (j.start ? 'Ready: the model is running' : (KIND_DONE[j.kind] || 'Done')));
+    if (j.stage === 'cancelled' && lastStage) toast(j.message || 'Cancelled');
+    if (j.stage === 'error' && lastStage) toast('Stopped with an error: ' + (j.error || '').slice(0, 80), 6000);
     lastStage = j.stage;
   }
   if (TERMINAL.includes(j.stage)) { refresh(); if (j.kind !== 'install') MODELS = null; }
@@ -577,45 +577,45 @@ async function startJob(path, body, msg) {
     lastStage = null; attachJob(d.job_id);
     return d.job_id;
   } catch (e) {
-    if (e.status === 409 && e.data?.job_id) { attachJob(e.data.job_id); toast('Já existe uma tarefa em andamento'); location.hash = '#/job/' + e.data.job_id; return null; }
+    if (e.status === 409 && e.data?.job_id) { attachJob(e.data.job_id); toast('Another job is already running'); location.hash = '#/job/' + e.data.job_id; return null; }
     return null;
   }
 }
 async function startInstall(choice, extra = {}) {
   const body = { model: choice.id, quant: choice.quant, context: choice.context, start: choice.grade === 'ok', preset: presetApi(W?.preset), ...extra };
-  return startJob('/api/install', body, `Download começou: ${shortName(choice.name)}`);
+  return startJob('/api/install', body, `Download started: ${shortName(choice.name)}`);
 }
 async function cancelJob() { if (JOB_ID) await act('/api/jobs/' + JOB_ID + '/cancel', {}).catch(() => {}); }
 async function startModel(id, force) {
   try { await act('/api/models/' + encodeURIComponent(id) + '/start', force ? { force: true } : {}); buzz(); }
   catch { return; }
   const name = (S?.installed || []).find(m => m.id === id)?.name || id;
-  toast(`Carregando ${shortName(name)} (a primeira carga leva até um minuto)`);
+  toast(`Loading ${shortName(name)} (the first load can take a minute)`);
   await refresh();
   const t = setInterval(async () => {
     await refresh();
     const st = S?.running?.state;
-    if (st === 'running') { clearInterval(t); toast(`${shortName(name)} está pronto`); if (view() !== 'onboard' && !SHEET) location.hash = '#/chat'; }
+    if (st === 'running') { clearInterval(t); toast(`${shortName(name)} is ready`); if (view() !== 'onboard' && !SHEET) location.hash = '#/chat'; }
     else if (st !== 'starting') clearInterval(t);
   }, 1500);
 }
 function guardedStart(m) {
   if (m.grade === 'no') {
-    if (!confirm(`${m.name} não cabe nesta máquina pela conta de memória. Tentar mesmo assim? Pode falhar por falta de memória.`)) return;
+    if (!confirm(`${m.name} does not fit this machine by the memory arithmetic. Try anyway? It may fail for lack of memory.`)) return;
     return startModel(m.id, true);
   }
-  if (m.grade === 'tight' && !confirm(`${m.name} cabe com pouca folga. Pode falhar se outro programa estiver usando a GPU. Iniciar?`)) return;
+  if (m.grade === 'tight' && !confirm(`${m.name} fits with little room to spare. It may fail if another program is using the GPU. Start it?`)) return;
   return startModel(m.id);
 }
-async function stopModel() { await act('/api/stop', {}, 'Modelo desligado; a GPU está livre').catch(() => {}); refresh(); }
+async function stopModel() { await act('/api/stop', {}, 'Model stopped; the GPU is free').catch(() => {}); refresh(); }
 async function uninstall(m) {
   const msg = m.linked
-    ? `Tirar ${m.name} da lista? O arquivo fica onde está:\n${m.model_path}`
-    : `Apagar ${m.name} (${m.bytes_total ? gb(m.bytes_total) : 'os pesos baixados'})?` + (m.id === S.running.model_id ? ' O modelo será desligado primeiro.' : '') + ' Não tem como voltar atrás.';
+    ? `Remove ${m.name} from the list? The file stays where it is:\n${m.model_path}`
+    : `Delete ${m.name} (${m.bytes_total ? gb(m.bytes_total) : 'the downloaded weights'})?` + (m.id === S.running.model_id ? ' The model is stopped first.' : '') + ' This cannot be undone.';
   if (!confirm(msg)) return false;
   try {
     const d = await act('/api/models/' + encodeURIComponent(m.id) + '/uninstall', {});
-    toast(d.linked ? `${shortName(m.name)} saiu da lista; o arquivo ficou` : `${shortName(m.name)} apagado · ${gb(d.freed_bytes)} liberados`);
+    toast(d.linked ? `${shortName(m.name)} left the list; the file stayed` : `${shortName(m.name)} deleted · ${gb(d.freed_bytes)} freed`);
     await refresh(); MODELS = null; return true;
   } catch { return false; }
 }
@@ -631,22 +631,22 @@ function loadLlamaPlan() {
 }
 function llamaForm() {
   if (S?.llama?.from_cli) return '';
-  return `<details class="disc" style="margin-top:8px"><summary>Já tenho o llama.cpp</summary>
-    <label class="field" style="margin-top:8px"><span>Pasta com llama-server e llama-bench</span>
-    <div class="inline"><input type="text" id="llamaDir" value="${esc(S?.llama?.configured || '')}" placeholder="~/llama.cpp/build/bin" autocomplete="off" spellcheck="false"><button data-llama="set">Usar</button></div></label></details>`;
+  return `<details class="disc" style="margin-top:8px"><summary>I already have llama.cpp</summary>
+    <label class="field" style="margin-top:8px"><span>Folder with llama-server and llama-bench</span>
+    <div class="inline"><input type="text" id="llamaDir" value="${esc(S?.llama?.configured || '')}" placeholder="~/llama.cpp/build/bin" autocomplete="off" spellcheck="false"><button data-llama="set">Use</button></div></label></details>`;
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-llama]'); if (!b) return;
   e.preventDefault();
   const dir = ($('#llamaDir')?.value || '').trim();
   b.disabled = true;
-  try { await api('/api/settings', { llama_bin: dir }); await refresh(true); toast(S?.llama?.ok ? 'llama.cpp encontrado' : 'Pasta salva'); }
-  catch (err) { toast('Não deu certo: ' + err.message, 6000); }
+  try { await api('/api/settings', { llama_bin: dir }); await refresh(true); toast(S?.llama?.ok ? 'llama.cpp found' : 'Folder saved'); }
+  catch (err) { toast('That did not work: ' + err.message, 6000); }
   finally { b.disabled = false; }
 });
 
 /* ---------- first run: three steps ---------- */
-const STEPS = [['model', 'Modelo'], ['profile', 'Perfil'], ['setup', 'Preparar'], ['ready', 'Conversar']];
+const STEPS = [['model', 'Model'], ['profile', 'Profile'], ['setup', 'Prepare'], ['ready', 'Chat']];
 const stepIdx = (s) => Math.max(0, STEPS.findIndex(x => x[0] === s));
 function goStep(step) { W.step = step; saveW(); render(); scrollTo(0, 0); }
 function finishWizard(to = '#/chat') { W.done = true; W.review = false; saveW(); location.hash = to; }
@@ -665,16 +665,16 @@ function wizardJob() { return JOB && W?.jobId && JOB.id === W.jobId ? JOB : null
 function hwChecks() {
   const h = S.hardware, r = S.recommendation || {};
   const rows = [];
-  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', 'nenhuma', 'Roda no processador, mais devagar.']);
-  if (h.vram_total_mib) rows.push([h.vram_total_mib >= 6000 ? 'ok' : 'warn', 'VRAM', `${mib(h.vram_total_mib)} (${mib(h.vram_free_mib)} livres)`,
-    h.vram_free_mib < h.vram_total_mib * 0.5 ? 'Outro programa está usando metade ou mais da GPU agora.' : '']);
-  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? 'Pouca RAM limita o tamanho do modelo.' : '']);
+  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', 'none', 'Runs on the processor, more slowly.']);
+  if (h.vram_total_mib) rows.push([h.vram_total_mib >= 6000 ? 'ok' : 'warn', 'VRAM', `${mib(h.vram_total_mib)} (${mib(h.vram_free_mib)} free)`,
+    h.vram_free_mib < h.vram_total_mib * 0.5 ? 'Another program is using half or more of the GPU right now.' : '']);
+  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? 'Little RAM limits the model size.' : '']);
   const needGiB = (r.download_gb || 0) * 0.932 + 1;
-  rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', 'Disco', `${nf0.format(h.disk_free_gib)} GB livres`,
-    r.download_gb && h.disk_free_gib < needGiB ? `O modelo recomendado precisa de ${gbn(r.download_gb)}.` : '']);
+  rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', 'Disk', `${nf0.format(h.disk_free_gib)} GB free`,
+    r.download_gb && h.disk_free_gib < needGiB ? `The recommended model needs ${gbn(r.download_gb)}.` : '']);
   rows.push(S.llama.ok ? ['ok', 'llama.cpp', h.backends?.join(', ') || h.backend, '']
-    : S.llama.can_install ? ['ok', 'llama.cpp', 'vem junto', '']
-    : ['bad', 'llama.cpp', 'não encontrado', S.llama.hint]);
+    : S.llama.can_install ? ['ok', 'llama.cpp', 'included', '']
+    : ['bad', 'llama.cpp', 'not found', S.llama.hint]);
   return rows;
 }
 function renderWizard() {
@@ -696,11 +696,11 @@ function wModel() {
   const r = S.recommendation;
   const checks = hwChecks();
   const bad = checks.filter(c => c[0] === 'bad').length;
-  const machine = `<details class="disc" ${bad ? 'open' : ''}><summary>Sua máquina${bad ? ` · ${plural(bad, 'item pede ação', 'itens pedem ação')}` : ''}</summary><div class="check" style="margin-top:6px">
+  const machine = `<details class="disc" ${bad ? 'open' : ''}><summary>Your machine${bad ? ` · ${plural(bad, 'item needs attention', 'items need attention')}` : ''}</summary><div class="check" style="margin-top:6px">
       ${checks.map(([st, k, v, note]) => `<div class="row"><span class="dot ${st}"></span><div class="main"><div class="t">${k}</div>${note ? `<div class="sub" style="white-space:normal">${md2(note)}</div>` : ''}</div><span class="v" title="${esc(v)}">${esc(v)}</span></div>`).join('')}
       ${S.llama.ok || S.llama.can_install ? '' : llamaForm()}</div></details>`;
-  if (!r || r.error) return { body: `<h1>Nenhum modelo do catálogo cabe aqui</h1><div class="note bad">${esc(r?.error || 'sem recomendação')}</div><div class="card">${machine}</div>`,
-    bar: bar(`<button class="pri lg" data-w="own">Adicionar um GGUF</button>`, `<button class="ghost" data-w="recheck">Verificar de novo</button>`) };
+  if (!r || r.error) return { body: `<h1>No catalog model fits here</h1><div class="note bad">${esc(r?.error || 'no recommendation')}</div><div class="card">${machine}</div>`,
+    bar: bar(`<button class="pri lg" data-w="own">Add a GGUF</button>`, `<button class="ghost" data-w="recheck">Check again</button>`) };
   const choice = currentChoice();
   const isRec = choice.id === r.id && choice.quant === r.quant;
   const models = MODELS?.models || [];
@@ -714,57 +714,57 @@ function wModel() {
       <span class="sub" style="white-space:normal">${esc(reasonFor(q))}</span></span>${m.recommended ? tagHtml(['recommended']) : ''}</button>`;
   }).join('') : LOADING;
   const hour = new Date().getHours();
-  const hi = hour < 5 ? 'Boa noite' : hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+  const hi = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const inst = installedFor(choice);
   const body = `
     <div class="hello">${spriteSvg({ sprite: 'radio', color: '#9a7cff' }, 'ps-live')}
-      <h1>${hi}. Este é o modelo para a sua máquina.</h1>
-      <p class="lead">O flagtune baixa, mede os melhores flags e abre a conversa. Tudo roda aqui; a internet só serve para baixar.</p></div>
+      <h1>${hi}. This is the model for your machine.</h1>
+      <p class="lead">flagtune downloads it, measures the best flags and opens the chat. Everything runs here; the internet is only used to download.</p></div>
     <div class="card">
       <div style="display:flex;gap:12px;align-items:center">${face(choice.id, 'lg', true)}
         <div style="min-width:0"><div style="font-weight:600;font-size:17px">${esc(shortName(choice.name))}</div>
         <div class="tags" style="margin-top:4px">${isRec ? tagHtml(['recommended']) : cq?.grade === 'tight' ? tagHtml(['tight']) : ''}</div></div></div>
       <p class="why">${esc(isRec ? r.fit_text : (cq ? reasonFor(cq) : ''))}</p>
       <div class="facts"><div><small>Download</small><b>${gbn(choice.download_gb)}</b></div>
-        <div><small>Onde roda</small><b>${esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div></div>
-      <details class="disc"><summary>Escolher outro modelo</summary>
+        <div><small>Where it runs</small><b>${esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div></div>
+      <details class="disc"><summary>Choose another model</summary>
         <div class="pick" style="margin-top:8px">${list}</div></details>
       ${machine}
     </div>`;
   const can = S.llama.ok || S.llama.can_install;
   const ready = inst?.complete && inst.tuned;
-  return { body, bar: bar(`<button class="pri lg" data-w="${ready ? 'start' : 'profile'}" ${can ? '' : 'disabled'}>${ready ? `Usar ${esc(shortName(choice.name))}` : 'Continuar'}</button>`, `<button class="ghost" data-w="own">Já tenho um GGUF</button>`) };
+  return { body, bar: bar(`<button class="pri lg" data-w="${ready ? 'start' : 'profile'}" ${can ? '' : 'disabled'}>${ready ? `Use ${esc(shortName(choice.name))}` : 'Continue'}</button>`, `<button class="ghost" data-w="own">I already have a GGUF</button>`) };
 }
 
 function wProfile() {
   const choice = currentChoice();
   const inst = installedFor(choice);
-  const label = inst?.complete ? 'Medir e usar' : inst?.bytes_done ? 'Continuar download' : `Baixar e preparar · ${gbn(choice.download_gb)}`;
-  const body = `<div><h1>Como ${esc(shortName(choice.name))} deve rodar?</h1>
-      <p class="lead" style="margin-top:6px">O flagtune mede os flags para o perfil escolhido. Dá para trocar depois: é só medir de novo.</p></div>
+  const label = inst?.complete ? 'Tune and use' : inst?.bytes_done ? 'Continue the download' : `Download and prepare · ${gbn(choice.download_gb)}`;
+  const body = `<div><h1>How should ${esc(shortName(choice.name))} run?</h1>
+      <p class="lead" style="margin-top:6px">flagtune measures the flags for the profile you choose. You can change it later by measuring again.</p></div>
     ${profileCards(choice, W?.preset)}`;
-  return { body, bar: bar(`<button class="pri lg" data-w="install">${label}</button>`, `<button class="ghost" data-w="back">Voltar</button>`, presetDef(W?.preset).label) };
+  return { body, bar: bar(`<button class="pri lg" data-w="install">${label}</button>`, `<button class="ghost" data-w="back">Back</button>`, presetDef(W?.preset).label) };
 }
 
 function jobDownloadHtml(j) {
   const indet = j.stage === 'resolving' || j.stage === 'queued' || j.stage === 'verifying' || !j.bytes_total;
   const moving = ['downloading', 'copying', 'moving'].includes(j.stage);
-  const speed = moving && j.bps > 0 ? `${nf1.format(j.bps / 1e6)} MB/s · faltam ${eta((j.bytes_total - j.bytes_done) / j.bps)}` : '';
+  const speed = moving && j.bps > 0 ? `${nf1.format(j.bps / 1e6)} MB/s · ${eta((j.bytes_total - j.bytes_done) / j.bps)}` : '';
   return `<div class="card">
-    ${phaseHtml(j.message || 'Começando…')}
+    ${phaseHtml(j.message || 'Starting…')}
     <div class="bignum" style="margin-top:10px">${indet ? '' : `${Math.floor(j.percent || 0)}<small> %</small>`}</div>
     <div class="meter ${indet ? 'indet' : ''}" style="margin-top:8px"><i style="width:${j.percent || 0}%"></i></div>
-    <div class="stats">${j.bytes_total ? `<span>${gb(j.bytes_done)} de ${gb(j.bytes_total)}</span>` : ''}${speed ? `<span>${speed}</span>` : ''}</div>
-    <details class="disc"><summary>Detalhes</summary>
+    <div class="stats">${j.bytes_total ? `<span>${gb(j.bytes_done)} of ${gb(j.bytes_total)}</span>` : ''}${speed ? `<span>${speed}</span>` : ''}</div>
+    <details class="disc"><summary>Details</summary>
       ${j.dest ? `<div class="path" style="margin-top:8px">${esc(j.dest)}</div>` : ''}
       ${(j.files || []).map(f => `<div class="row" style="padding:6px 0"><div class="main"><div class="t mono">${esc(f.path)}</div></div><span class="chip">${esc(f.state)} · ${gb(f.size)}</span></div>`).join('')}
       <pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
 }
 const PHASES = [
-  ['placement', 'Divisão GPU/RAM', 'Testa divisões entre GPU e RAM. Só quando o modelo não cabe inteiro na GPU.'],
-  ['screen', 'Triagem', 'Roda cada configuração rapidinho para ranquear.'],
-  ['confirm', 'Confirmação', 'Repete as duas melhores com carga normal, três vezes.'],
-  ['validate', 'Contexto', 'Abre o vencedor no contexto completo para garantir que carrega.'],
+  ['placement', 'GPU/RAM split', 'Tries splits between GPU and RAM. Only when the model does not fit entirely on the GPU.'],
+  ['screen', 'Screening', 'Runs each configuration briefly to rank them.'],
+  ['confirm', 'Confirmation', 'Repeats the best two under a normal load, three times.'],
+  ['validate', 'Context', 'Opens the winner at the full context to make sure it loads.'],
 ];
 function tunePhasesHtml(t, jobStage) {
   const order = PHASES.map(p => p[0]);
@@ -776,15 +776,15 @@ function tunePhasesHtml(t, jobStage) {
     else if (seen || idx < curIdx) dot = 'ok';
     if (k === 'placement') {
       const ok = t.probes.filter(p => p.ok).length;
-      if (t.probes.length) right = `${ok}/${t.probes.length} cabem`;
-      else if (curIdx > 0 && curIdx < 99 || t.phase === 'report') { right = 'não precisou'; dot = ''; }
+      if (t.probes.length) right = `${ok}/${t.probes.length} fit`;
+      else if (curIdx > 0 && curIdx < 99 || t.phase === 'report') { right = 'not needed'; dot = ''; }
     }
     if (k === 'screen' && seen) { const n = t.rows.filter(r => r.stage === 'screen').length; right = t.phase === 'screen' && t.total ? `${t.step}/${t.total}` : plural(n, 'config', 'configs'); }
     if (k === 'confirm' && seen) right = `${t.rows.filter(r => r.stage === 'confirm' && r.ok).length}/2`;
     if (k === 'validate') {
       if (t.validated === true) { right = `${kctx(t.context)} ok`; dot = 'ok'; }
-      else if (t.validated === false) { right = 'não validado'; dot = 'warn'; }
-      else if (t.phase === 'report') right = 'pulado';
+      else if (t.validated === false) { right = 'not validated'; dot = 'warn'; }
+      else if (t.phase === 'report') right = 'skipped';
     }
     return `<div class="row"><span class="dot ${dot}"></span><div class="main"><div class="t">${label}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><span class="r">${esc(right)}</span></div>`;
   }).join('');
@@ -793,15 +793,15 @@ function jobTuneHtml(j) {
   const t = j.tune || { phase: 'starting', seen: [], rows: [], probes: [], best: null };
   const b = t.best;
   const bestHtml = b ? `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>
-      <div style="min-width:0"><span class="eyebrow">${b.final ? 'vencedor' : 'melhor até agora'}</span>
+      <div style="min-width:0"><span class="eyebrow">${b.final ? 'winner' : 'best so far'}</span>
       <div class="bignum" style="margin-top:6px">${tok(b.tg)} <small>tok/s</small></div>
-      <div class="stats" style="margin-top:4px"><span>${nf0.format(b.pp)} tok/s lendo o prompt</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
+      <div class="stats" style="margin-top:4px"><span>${nf0.format(b.pp)} tok/s reading the prompt</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
       <div class="flagchips">${flagChips(b.flag_map)}</div>`
-    : `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>${phaseHtml(t.phase === 'starting' ? 'Lendo o modelo e planejando…' : 'Primeira medida a caminho…')}</div>`;
+    : `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>${phaseHtml(t.phase === 'starting' ? 'Reading the model and planning…' : 'First measurement on the way…')}</div>`;
   const rows = (t.rows || []).filter(r => r.ok !== null);
   return `<div class="card">${bestHtml}<div class="phases" style="margin-top:10px">${tunePhasesHtml(t, j.stage)}</div>
-      <details class="disc"><summary>Medidas e log</summary>
-        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>etapa</th><th>flags</th><th>gera</th><th>prompt</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? 'triagem' : 'confirm.'}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : 'falhou'}</td><td>${r.ok ? nf0.format(r.pp) : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
+      <details class="disc"><summary>Measurements and log</summary>
+        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>stage</th><th>flags</th><th>generate</th><th>prompt</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? 'screen' : 'confirm'}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : 'failed'}</td><td>${r.ok ? nf0.format(r.pp) : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
         <pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
 }
 let painter = null, paintedFor = null;
@@ -822,17 +822,17 @@ function wSetup() {
   if (!job) {
     const inst = installedFor(choice);
     if (inst?.complete && inst.tuned) { setTimeout(() => goStep('ready')); return { body: LOADING, bar: '' }; }
-    return { body: `<h1>Preparando ${name}</h1>${phaseHtml('Reconectando…')}`, bar: bar(`<button class="pri lg" data-w="install">Começar de novo</button>`, `<button class="ghost" data-w="back">Voltar</button>`) };
+    return { body: `<h1>Preparing ${name}</h1>${phaseHtml('Reconnecting…')}`, bar: bar(`<button class="pri lg" data-w="install">Start again</button>`, `<button class="ghost" data-w="back">Back</button>`) };
   }
-  let note = '', primary = `<button class="danger lg" data-w="cancel">Cancelar</button>`;
-  if (job.stage === 'error') { note = `<div class="note bad"><b>${esc(job.error)}</b><br>${md2(job.hint)}</div>`; primary = `<button class="pri lg" data-w="install">Tentar de novo</button>`; }
-  else if (job.stage === 'cancelled') { note = `<div class="note warn">Cancelado. O que já baixou ficou guardado.</div>`; primary = `<button class="pri lg" data-w="install">Continuar</button>`; }
+  let note = '', primary = `<button class="danger lg" data-w="cancel">Cancel</button>`;
+  if (job.stage === 'error') { note = `<div class="note bad"><b>${esc(job.error)}</b><br>${md2(job.hint)}</div>`; primary = `<button class="pri lg" data-w="install">Try again</button>`; }
+  else if (job.stage === 'cancelled') { note = `<div class="note warn">${esc(job.message || 'Cancelled. What was downloaded is kept.')}</div>`; primary = `<button class="pri lg" data-w="install">Continue</button>`; }
   const tuning = job.stage === 'tuning' || (job.tune && TERMINAL.includes(job.stage) && job.tune.seen?.length);
-  const title = tuning ? `Medindo os melhores flags` : `Baixando ${name}`;
-  const lead = tuning ? 'Testa configurações reais do llama.cpp na sua GPU e fica com a mais rápida que cabe. Leva alguns minutos.'
-    : 'Pode fechar esta página: o download continua. Depois vem a medição, e a conversa abre sozinha.';
+  const title = tuning ? `Measuring the best flags` : `Downloading ${name}`;
+  const lead = tuning ? 'Tries real llama.cpp configurations on your GPU and keeps the fastest one that fits. It takes a few minutes.'
+    : 'You can close this page: the download continues. Tuning comes next, then the chat opens by itself.';
   return { body: `<div><h1>${title}</h1><p class="lead" style="margin-top:6px">${lead}</p></div>${note}${tuning ? jobTuneHtml(job) : jobDownloadHtml(job)}`,
-    bar: bar(primary, TERMINAL.includes(job.stage) ? `<button class="ghost" data-w="back">Escolher outro</button>` : '') };
+    bar: bar(primary, TERMINAL.includes(job.stage) ? `<button class="ghost" data-w="back">Choose another</button>` : '') };
 }
 function wReady() {
   const choice = currentChoice();
@@ -841,23 +841,23 @@ function wReady() {
   const run = S.running;
   const mine = inst && run.model_id === inst.id;
   const summary = inst ? `<div class="card"><div style="display:flex;gap:12px;align-items:center">${face(inst.catalog_id, 'lg', run.state === 'running' && mine)}
-      <div style="min-width:0;flex:1"><div style="font-weight:600;font-size:17px">${esc(shortName(inst.name))}</div><div class="sub">contexto ${kctx(inst.context)}</div></div>${leds(inst.decode_tok_s)}</div>
-      <div class="facts"><div><small>Gerando</small><b>${tok(inst.decode_tok_s)} tok/s</b></div><div><small>Lendo</small><b>${inst.prefill_tok_s ? nf0.format(inst.prefill_tok_s) : '–'} tok/s</b></div></div></div>` : '';
+      <div style="min-width:0;flex:1"><div style="font-weight:600;font-size:17px">${esc(shortName(inst.name))}</div><div class="sub">context ${kctx(inst.context)}</div></div>${leds(inst.decode_tok_s)}</div>
+      <div class="facts"><div><small>Generating</small><b>${tok(inst.decode_tok_s)} tok/s</b></div><div><small>Reading</small><b>${inst.prefill_tok_s ? nf0.format(inst.prefill_tok_s) : '–'} tok/s</b></div></div></div>` : '';
   if ((job && job.stage === 'starting') || (run.state === 'starting' && mine)) {
-    return { body: `<div class="hello">${spriteSvg({ sprite: faceOf(choice.id)[0], color: faceOf(choice.id)[1] }, 'ps-live')}<h1>Carregando ${esc(shortName(choice.name))}</h1></div>${phaseHtml('Na GPU com os flags medidos (a primeira carga leva até um minuto)…')}${summary}`,
-      bar: bar(`<button class="pri lg" disabled>Carregando…</button>`) };
+    return { body: `<div class="hello">${spriteSvg({ sprite: faceOf(choice.id)[0], color: faceOf(choice.id)[1] }, 'ps-live')}<h1>Loading ${esc(shortName(choice.name))}</h1></div>${phaseHtml('With the measured flags (the first load can take a minute)…')}${summary}`,
+      bar: bar(`<button class="pri lg" disabled>Loading…</button>`) };
   }
-  if (run.state === 'running' && mine) return { body: `<div><h1>Pronto.</h1><p class="lead" style="margin-top:6px">Estes são os números medidos nesta máquina.</p></div>${summary}`, bar: bar(`<button class="pri lg" data-w="chat">Abrir conversa</button>`) };
+  if (run.state === 'running' && mine) return { body: `<div><h1>Ready.</h1><p class="lead" style="margin-top:6px">These are the numbers measured on this machine.</p></div>${summary}`, bar: bar(`<button class="pri lg" data-w="chat">Open the chat</button>`) };
   if (inst?.complete) {
     const err = run.state === 'error' && mine ? `<div class="note bad"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '';
-    return { body: `<div><h1>Pronto para iniciar</h1></div>${err}${summary}`, bar: bar(`<button class="pri lg" data-w="start">Iniciar e conversar</button>`) };
+    return { body: `<div><h1>Ready to start</h1></div>${err}${summary}`, bar: bar(`<button class="pri lg" data-w="start">Start and chat</button>`) };
   }
-  return { body: `<h1>Quase lá</h1><p class="lead">O modelo ainda não terminou de instalar.</p>`, bar: bar(`<button class="pri lg" data-w="tosetup">Ver o download</button>`) };
+  return { body: `<h1>Almost there</h1><p class="lead">The model has not finished installing yet.</p>`, bar: bar(`<button class="pri lg" data-w="tosetup">See the download</button>`) };
 }
 async function wizAction(a, el) {
   const choice = currentChoice();
   if (a === 'back') goStep('model');
-  else if (a === 'recheck') { await refresh(true); toast(S?.llama?.ok ? 'llama.cpp encontrado' : 'Ainda não encontrei o llama.cpp'); }
+  else if (a === 'recheck') { await refresh(true); toast(S?.llama?.ok ? 'llama.cpp found' : 'llama.cpp still not found'); }
   else if (a === 'tosetup') goStep('setup');
   else if (a === 'profile') { W.choice = choice; saveW(); goStep('profile'); }
   else if (a === 'own') finishWizard('#/models/add');
@@ -866,7 +866,7 @@ async function wizAction(a, el) {
     W.choice = choice; saveW();
     const inst = installedFor(choice);
     const id = inst?.complete && !inst.tuned
-      ? await startJob(`/api/models/${encodeURIComponent(inst.id)}/tune`, { preset: presetApi(W.preset), start: true }, 'Medindo os flags')
+      ? await startJob(`/api/models/${encodeURIComponent(inst.id)}/tune`, { preset: presetApi(W.preset), start: true }, 'Measuring the flags')
       : await startInstall(choice);
     if (id) { W.jobId = id; goStep('setup'); }
     el.disabled = false;
@@ -882,7 +882,7 @@ $('#v-onboard').addEventListener('click', (e) => {
   if (pr) { W.preset = pr.dataset.pp; if (W.choice) W.choice.context = presetContext(W.choice); saveW(); buzz(); render(); return; }
   const p = e.target.closest('[data-pick]');
   if (p) {
-    if (p.getAttribute('aria-disabled') === 'true') { toast('Esse não cabe nesta máquina'); return; }
+    if (p.getAttribute('aria-disabled') === 'true') { toast('That one does not fit this machine'); return; }
     const m = MODELS.models.find(x => x.id === p.dataset.pick);
     const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
     W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb, practical_ctx: m.practical_ctx, native_ctx: m.native_ctx };
@@ -897,13 +897,13 @@ $('#reviewHome').onclick = () => { W = W || {}; W.step = 'model'; W.review = tru
 const QSEL = {}; // model id -> quant picked with the "+"; survives the state poll re-render
 function defaultQuant(m) { return m.quants.find(x => x.quant === m.quant) || m.quants[0]; }
 function chosenQuant(m) { return m.quants.find(x => x.quant === QSEL[m.id]) || defaultQuant(m); }
-function quantHref(id, quant) { return `#/perfil/install/${encodeURIComponent(id)}?quant=${encodeURIComponent(quant)}`; }
+function quantHref(id, quant) { return `#/profile/install/${encodeURIComponent(id)}?quant=${encodeURIComponent(quant)}`; }
 function quantFit(q) {
-  if (q.grade === 'no') return 'não cabe nesta máquina';
-  if (q.grade === 'tight') return 'cabe justo';
-  if (q.status === 'full') return 'cabe inteiro';
+  if (q.grade === 'no') return 'does not fit this machine';
+  if (q.grade === 'tight') return 'tight fit';
+  if (q.status === 'full') return 'fits entirely';
   if (q.status === 'partial') return 'GPU + RAM';
-  return 'cabe';
+  return 'fits';
 }
 function quantTrigger(id) { return [...document.querySelectorAll('[data-qbtn]')].find(b => b.dataset.qbtn === id) || null; }
 let QPOP = null; // {id, el, off}
@@ -920,8 +920,8 @@ function openQuant(id) {
   const sel = chosenQuant(m).quant;
   const el = document.createElement('div');
   el.className = 'qpop'; el.id = 'qpop'; el.setAttribute('role', 'menu');
-  el.setAttribute('aria-label', 'Quantização');
-  el.innerHTML = `<div class="qpop-h" aria-hidden="true">Quantização</div>` + m.quants.map(q => {
+  el.setAttribute('aria-label', 'Quantization');
+  el.innerHTML = `<div class="qpop-h" aria-hidden="true">Quantization</div>` + m.quants.map(q => {
     const off = q.grade === 'no';
     return `<button class="qopt" role="menuitemradio" aria-checked="${q.quant === sel}" data-q="${esc(q.quant)}" ${off ? 'disabled' : ''}>
       <span class="qmain"><span class="qname">${esc(q.quant)}</span><span class="qmeta">${gbn(q.download_gb)}<span class="qfit ${esc(q.grade)}">${esc(quantFit(q))}</span></span></span>
@@ -983,16 +983,16 @@ addEventListener('keydown', (e) => {
 });
 
 /* ---------- models ---------- */
-const jobVerb = (j) => j.stage === 'tuning' ? 'Medindo' : j.kind === 'agent' ? 'Instalando o Pi' : j.kind === 'llama' ? 'Instalando o llama.cpp' : j.kind === 'export' || j.kind === 'import' ? 'Copiando' : 'Baixando';
+const jobVerb = (j) => j.stage === 'tuning' ? 'Tuning' : j.kind === 'agent' ? 'Installing Pi' : j.kind === 'llama' ? 'Installing llama.cpp' : j.kind === 'export' || j.kind === 'import' ? 'Copying' : 'Downloading';
 function libraryRow(m, run) {
   const mine = run.model_id === m.id ? run.state : null;
   let dot = '', chip = '', btn;
-  if (mine === 'running') { dot = 'ok'; chip = '<span class="chip ok">no ar</span>'; btn = `<button class="pri" data-i="chat">Conversar</button>`; }
-  else if (mine === 'starting') { dot = 'working'; chip = '<span class="chip">carregando</span>'; btn = `<button class="ghost" data-i="stop">Parar</button>`; }
-  else if (!m.complete) { dot = 'warn'; chip = `<span class="chip warn">${m.bytes_total ? Math.floor(m.bytes_done * 100 / m.bytes_total) + '%' : 'incompleto'}</span>`; btn = m.source === 'catalog' ? `<button data-i="resume" data-id="${esc(m.id)}">Continuar</button>` : ''; }
-  else { if (mine === 'error') { dot = 'bad'; chip = '<span class="chip bad">erro</span>'; } btn = `<button data-i="start" data-id="${esc(m.id)}">Iniciar</button>`; }
+  if (mine === 'running') { dot = 'ok'; chip = '<span class="chip ok">live</span>'; btn = `<button class="pri" data-i="chat">Chat</button>`; }
+  else if (mine === 'starting') { dot = 'working'; chip = '<span class="chip">loading</span>'; btn = `<button class="ghost" data-i="stop">Stop</button>`; }
+  else if (!m.complete) { dot = 'warn'; chip = `<span class="chip warn">${m.bytes_total ? Math.floor(m.bytes_done * 100 / m.bytes_total) + '%' : 'incomplete'}</span>`; btn = m.source === 'catalog' ? `<button data-i="resume" data-id="${esc(m.id)}">Resume</button>` : ''; }
+  else { if (mine === 'error') { dot = 'bad'; chip = '<span class="chip bad">error</span>'; } btn = `<button data-i="start" data-id="${esc(m.id)}">Start</button>`; }
   return `<div class="row press" data-open="${esc(m.id)}">${face(m.catalog_id, '', mine === 'running')}<span class="dot ${dot}"></span><div class="main"><div class="t">${esc(shortName(m.name))}</div>
-    <div class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s · ` : m.complete && !m.tuned ? 'sem medição · ' : ''}contexto ${kctx(m.context)} · ${gb(m.bytes_total || 0)}</div></div>${m.decode_tok_s ? leds(m.decode_tok_s, 10) : ''}${chip}<span class="btns">${btn}<button class="ghost icon-btn" data-open="${esc(m.id)}" title="Mais">${ICON.more}</button></span></div>`;
+    <div class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s · ` : m.complete && !m.tuned ? 'not tuned · ' : ''}context ${kctx(m.context)} · ${gb(m.bytes_total || 0)}</div></div>${m.decode_tok_s ? leds(m.decode_tok_s, 10) : ''}${chip}<span class="btns">${btn}<button class="ghost icon-btn" data-open="${esc(m.id)}" title="More">${ICON.more}</button></span></div>`;
 }
 function renderModels() {
   if (!S) { patch('#library', LOADING); return; }
@@ -1000,52 +1000,52 @@ function renderModels() {
   const active = JOB && !TERMINAL.includes(JOB.stage) ? JOB : null;
   const runInst = (S.installed || []).find(m => m.id === run.model_id);
   let st;
-  if (run.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(run.name))} no ar</span>`;
-  else if (run.state === 'starting') st = `<span class="dot working"></span><span>Carregando ${esc(shortName(run.name))}…</span>`;
+  if (run.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(run.name))} live</span>`;
+  else if (run.state === 'starting') st = `<span class="dot working"></span><span>Loading ${esc(shortName(run.name))}…</span>`;
   else if (active) st = `<span class="dot working"></span><span>${jobVerb(active)}${['downloading', 'copying', 'moving'].includes(active.stage) && active.percent ? ' · ' + Math.floor(active.percent) + '%' : ''}</span>`;
-  else if (run.state === 'error') st = `<span class="dot bad"></span><span>O modelo não abriu</span>`;
-  else st = `<span class="dot"></span><span>Nenhum modelo carregado</span>`;
+  else if (run.state === 'error') st = `<span class="dot bad"></span><span>The model did not start</span>`;
+  else st = `<span class="dot"></span><span>No model loaded</span>`;
   patch('#heroStatus', st);
   patch('#hwLine', esc(h.has_gpu ? `${(h.gpu_name || h.gpu_vendor || '').replace(/^NVIDIA (GeForce )?/, '')}${h.vram_total_mib ? ' · ' + nf0.format(h.vram_total_mib / 1024) + ' GB' : ''} · ${nf0.format(h.ram_total_mib / 1024)} GB RAM` : `CPU · ${nf0.format(h.ram_total_mib / 1024)} GB RAM`));
   const live = active?.stage === 'tuning' && active.tune?.best ? active.tune.best.tg : null;
-  patch('#heroReadout', run.state === 'running' && runInst?.decode_tok_s ? `<b>${tok(runInst.decode_tok_s)}</b><small>tok/s</small>` : live ? `<b>${tok(live)}</b><small>até agora</small>` : '');
+  patch('#heroReadout', run.state === 'running' && runInst?.decode_tok_s ? `<b>${tok(runInst.decode_tok_s)}</b><small>tok/s</small>` : live ? `<b>${tok(live)}</b><small>so far</small>` : '');
   drawScene();
   patch('#homeJob', active ? `<a class="card row press" href="#/job/${esc(active.id)}" style="padding:14px 20px">
       <span class="dot working"></span><div class="main"><div class="t">${jobVerb(active)} ${esc(shortName(active.model?.name || ''))}</div>
-      <div class="meter ${active.stage === 'tuning' ? 'indet' : ''}" style="margin-top:8px"><i style="width:${active.percent || 0}%"></i></div></div><span class="chip acc">ver</span></a>` : '');
+      <div class="meter ${active.stage === 'tuning' ? 'indet' : ''}" style="margin-top:8px"><i style="width:${active.percent || 0}%"></i></div></div><span class="chip acc">view</span></a>` : '');
   // the recommendation, only while it is not here yet
   const recInst = r && !r.error ? r.installed : null;
   if (r && !r.error && !(recInst && recInst.complete)) {
-    const label = 'Continuar download';
+    const label = 'Continue the download';
     const rm = (MODELS?.models || []).find(x => x.id === r.id);
     const rq = rm ? chosenQuant(rm) : null;
     const q = rq || { quant: r.quant, download_gb: r.download_gb, fit_text: r.fit_text, grade: 'ok' };
     const multi = !!rm && rm.quants.length > 1;
-    const href = QSEL[r.id] ? quantHref(r.id, q.quant) : `#/perfil/install/${esc(r.id)}`;
-    patch('#recCard', `<div class="card rec-card"><span class="eyebrow">recomendado para esta máquina</span>
-      ${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(r.id)}" title="Escolher quantização" aria-label="Escolher quantização">${ICON.plus}</button>` : ''}
+    const href = QSEL[r.id] ? quantHref(r.id, q.quant) : `#/profile/install/${esc(r.id)}`;
+    patch('#recCard', `<div class="card rec-card"><span class="eyebrow">recommended for this machine</span>
+      ${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(r.id)}" title="Choose a quantization" aria-label="Choose a quantization">${ICON.plus}</button>` : ''}
       <div class="head">${face(r.id, 'lg', false)}<div style="min-width:0;flex:1"><div style="font-weight:600;font-size:18px;letter-spacing:-.02em">${esc(shortName(r.name))}</div>
-      <div class="sub" style="white-space:normal">${esc(q.quant)} · ${esc(q.fit_text)} · contexto ${kctx(presetContext(r))}</div></div></div>
-      <div class="actions">${active ? `<a class="btn pri lg" href="#/job/${esc(active.id)}">Ver tarefa</a>` : `${recInst && !recInst.complete ? `<button class="pri lg" data-i="resume" data-id="${esc(recInst.id)}">${label}</button>` : `<a class="btn pri lg" href="${href}">Instalar · ${gbn(q.download_gb)}</a>`}`}</div></div>`);
+      <div class="sub" style="white-space:normal">${esc(q.quant)} · ${esc(q.fit_text)} · context ${kctx(presetContext(r))}</div></div></div>
+      <div class="actions">${active ? `<a class="btn pri lg" href="#/job/${esc(active.id)}">See the job</a>` : `${recInst && !recInst.complete ? `<button class="pri lg" data-i="resume" data-id="${esc(recInst.id)}">${label}</button>` : `<a class="btn pri lg" href="${href}">Install · ${gbn(q.download_gb)}</a>`}`}</div></div>`);
   } else patch('#recCard', '');
   const list = S.installed || [];
-  patch('#library', list.length ? `<div class="card-h"><h2>Seus modelos</h2></div>` + list.map(m => libraryRow(m, run)).join('')
+  patch('#library', list.length ? `<div class="card-h"><h2>Your models</h2></div>` + list.map(m => libraryRow(m, run)).join('')
     + (run.state === 'error' && run.error ? `<div class="note bad" style="margin-top:8px"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '')
-    : emptyArt('Nenhum modelo ainda. Instale o recomendado acima.', 'sprout'));
+    : emptyArt('No models yet. Install the recommended one above.', 'sprout'));
   // the rest of the catalog, compact
   if (!MODELS) { patch('#catalog', LOADING); return; }
   if (MODELS.error) { patch('#catalog', `<div class="note bad">${esc(MODELS.error)}</div>`); return; }
   const have = new Set(list.map(m => m.catalog_id));
   const rest = MODELS.models.filter(m => !have.has(m.id) && !(m.recommended && r && !r.error));
   $('#catalog').hidden = !rest.length;
-  patch('#catalog', `<div class="card-h"><h2>Outros que cabem</h2><span class="sub">pela conta de memória desta máquina</span></div>` + rest.map(m => {
+  patch('#catalog', `<div class="card-h"><h2>Others that fit</h2><span class="sub">by this machine's memory arithmetic</span></div>` + rest.map(m => {
     const q = chosenQuant(m);
     const tags = q.grade === 'tight' ? tagHtml(['tight']) : q.grade === 'no' ? tagHtml(['nofit']) : '';
     const multi = m.quants.length > 1;
-    const href = QSEL[m.id] ? quantHref(m.id, q.quant) : `#/perfil/install/${esc(m.id)}`;
+    const href = QSEL[m.id] ? quantHref(m.id, q.quant) : `#/profile/install/${esc(m.id)}`;
     return `<div class="row ${q.grade === 'no' ? 'nofit' : ''}">${face(m.id)}<div class="main"><div class="t">${esc(shortName(m.name))}</div>
       <div class="sub">${esc(q.quant)} · ${gbn(q.download_gb)} · ${esc(reasonFor(q))}${m.manual_note ? ' · ' + esc(m.manual_note) : ''}</div></div>${tags}
-      <span class="btns">${q.grade === 'no' ? '' : `<a class="btn" href="${href}">Instalar</a>`}${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(m.id)}" title="Escolher quantização" aria-label="Escolher quantização">${ICON.plus}</button>` : ''}</span></div>`;
+      <span class="btns">${q.grade === 'no' ? '' : `<a class="btn" href="${href}">Install</a>`}${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(m.id)}" title="Choose a quantization" aria-label="Choose a quantization">${ICON.plus}</button>` : ''}</span></div>`;
   }).join(''));
 }
 async function homeAction(a, b) {
@@ -1058,7 +1058,7 @@ async function homeAction(a, b) {
     const choice = m ? { id: m.catalog_id, quant: m.quant, context: m.context, name: m.name, grade: m.grade || 'ok' }
       : { id: r.id, quant: r.quant, context: presetContext(r), name: r.name, grade: 'ok', download_gb: r.download_gb };
     const left = m && m.bytes_total ? gb(m.bytes_total - m.bytes_done) : gbn(choice.download_gb);
-    if (!confirm(`Baixar ${left}? Dá para cancelar; o que já baixou fica guardado.`)) return;
+    if (!confirm(`Download ${left}? You can cancel; what was downloaded is kept.`)) return;
     const id = await startInstall(choice);
     if (id) location.hash = '#/job/' + id;
   }
@@ -1123,31 +1123,31 @@ async function loadScan(force) {
   try { OWN.scan = await api('/api/scan' + (force ? '?refresh=1' : '')); } catch (e) { OWN.scan = { error: e.message, found: [] }; }
   OWN.scanning = false; render();
 }
-const fitWord = (f) => ({ full: 'cabe na GPU', partial: 'GPU + RAM', cpu: 'só CPU', no: 'não cabe' }[f] || '');
+const fitWord = (f) => ({ full: 'fits on the GPU', partial: 'GPU + RAM', cpu: 'CPU only', no: 'does not fit' }[f] || '');
 const isRepo = (t) => /huggingface\.co\//i.test(t) || (/^[\w.-]+\/[\w.-]+$/.test(t) && !/\.gguf$/i.test(t));
 function renderAdd() {
   const sc = OWN.scan;
   let found;
-  if (OWN.scanning && !sc) found = phaseHtml('Procurando GGUFs nas pastas de sempre…');
+  if (OWN.scanning && !sc) found = phaseHtml('Looking for GGUFs in the usual folders…');
   else if (!sc) found = '';
   else if (sc.error) found = `<div class="note bad">${esc(sc.error)}</div>`;
-  else if (!sc.found.length) found = emptyArt('Nenhum GGUF em ' + (sc.roots.length ? sc.roots.map(tilde).join(', ') : 'Downloads, cache do Hugging Face ou LM Studio') + '.', 'ghost');
+  else if (!sc.found.length) found = emptyArt('No GGUF in ' + (sc.roots.length ? sc.roots.map(tilde).join(', ') : 'Downloads, the Hugging Face cache or LM Studio') + '.', 'ghost');
   else found = sc.found.map(r => `<div class="row">${face(r.name)}<div class="main"><div class="t">${esc(r.label || r.name)}</div>
       <div class="sub">${esc(r.quant || 'gguf')} · ${gb(r.bytes)} · ${esc(tilde(r.dir))}</div></div>
-      ${r.registered ? '<span class="chip ok">adicionado</span>' : `<button data-found="${esc(r.path)}">Adicionar</button>`}</div>`).join('');
+      ${r.registered ? '<span class="chip ok">added</span>' : `<button data-found="${esc(r.path)}">Add</button>`}</div>`).join('');
   patch('#scanList', found);
   const hf = OWN.hf;
   let hl = '';
-  if (OWN.hfLoading) hl = phaseHtml('Lendo os arquivos do repositório…');
+  if (OWN.hfLoading) hl = phaseHtml('Reading the repository\'s files…');
   else if (hf?.error) hl = `<div class="note bad" style="margin-top:10px">${esc(hf.error)}</div>`;
   else if (hf) {
-    if (!hf.groups.length) hl = '<div class="note warn" style="margin-top:10px">Esse repositório não tem arquivos .gguf.</div>';
+    if (!hf.groups.length) hl = '<div class="note warn" style="margin-top:10px">That repository has no .gguf files.</div>';
     else {
       const sel = hf.groups.find(g => g.key === OWN.hfSel) || null;
       hl = `<div class="pick" style="margin-top:10px;max-height:320px;overflow:auto">${hf.groups.map(g => `<button class="opt ${g.key === OWN.hfSel ? 'sel' : ''}" data-hf="${esc(g.key)}">
-          <span class="main"><span class="t mono" style="font-size:13px">${esc(g.quant)}${g.mtp ? ' · MTP' : ''} <span class="faint">· ${gb(g.size)}</span></span><span class="sub">${esc(fitWord(g.fit))}${g.installed ? ' · já baixado' : ''}</span></span></button>`).join('')}</div>
-        <div class="inline" style="margin-top:8px">${hf.mmproj.length ? `<label class="check-l"><input type="checkbox" id="hfVision" ${OWN.hfVision ? 'checked' : ''}> visão (${gb(hf.mmproj[0].size)})</label>` : ''}<span class="grow" style="flex:1"></span>
-          <button class="pri" id="hfGet" ${sel ? '' : 'disabled'}>Baixar${sel ? ' ' + gb(sel.size + (OWN.hfVision && hf.mmproj[0] ? hf.mmproj[0].size : 0)) : ''}</button></div>`;
+          <span class="main"><span class="t mono" style="font-size:13px">${esc(g.quant)}${g.mtp ? ' · MTP' : ''} <span class="faint">· ${gb(g.size)}</span></span><span class="sub">${esc(fitWord(g.fit))}${g.installed ? ' · already downloaded' : ''}</span></span></button>`).join('')}</div>
+        <div class="inline" style="margin-top:8px">${hf.mmproj.length ? `<label class="check-l"><input type="checkbox" id="hfVision" ${OWN.hfVision ? 'checked' : ''}> vision (${gb(hf.mmproj[0].size)})</label>` : ''}<span class="grow" style="flex:1"></span>
+          <button class="pri" id="hfGet" ${sel ? '' : 'disabled'}>Download${sel ? ' ' + gb(sel.size + (OWN.hfVision && hf.mmproj[0] ? hf.mmproj[0].size : 0)) : ''}</button></div>`;
     }
   }
   patch('#hfList', hl);
@@ -1155,7 +1155,7 @@ function renderAdd() {
 async function addLocal(path) {
   try {
     const d = await act('/api/import/local', { path, mode: 'link' });
-    buzz(); toast(`${shortName(d.model.name)} adicionado; o arquivo ficou onde estava`);
+    buzz(); toast(`${shortName(d.model.name)} added; the file stayed where it was`);
     $('#addInput').value = ''; OWN.scan = null; await refresh(); loadScan(true);
     location.hash = '#/models'; openSheet(d.model.id);
   } catch {}
@@ -1171,7 +1171,7 @@ async function loadHf(repo) {
 }
 function addGo() {
   const t = $('#addInput').value.trim();
-  if (!t) { toast('Cole o caminho de um .gguf ou dono/nome do repositório'); $('#addInput').focus(); return; }
+  if (!t) { toast('Paste the path of a .gguf file or a repository owner/name'); $('#addInput').focus(); return; }
   if (isRepo(t)) loadHf(t); else { OWN.hf = null; renderAdd(); addLocal(t); }
 }
 $('#addGo').onclick = addGo;
@@ -1183,8 +1183,8 @@ $('#hfList').addEventListener('click', async (e) => {
   if (row) { OWN.hfSel = row.dataset.hf; renderAdd(); return; }
   if (e.target.closest('#hfGet')) {
     const g = OWN.hf.groups.find(x => x.key === OWN.hfSel); if (!g) return;
-    if (g.fit === 'no' && !confirm(`Esse arquivo (${gb(g.size)}) provavelmente não cabe nesta máquina. Baixar mesmo assim?`)) return;
-    const id = await startJob('/api/import/hf', { repo: OWN.hf.repo, files: g.files, vision: OWN.hfVision, start: g.fit === 'full' || g.fit === 'partial' }, `Baixando ${g.label}`);
+    if (g.fit === 'no' && !confirm(`That file (${gb(g.size)}) probably does not fit this machine. Download it anyway?`)) return;
+    const id = await startJob('/api/import/hf', { repo: OWN.hf.repo, files: g.files, vision: OWN.hfVision, start: g.fit === 'full' || g.fit === 'partial' }, `Downloading ${g.label}`);
     if (id) location.hash = '#/job/' + id;
   }
 });
@@ -1193,7 +1193,7 @@ $('#hfList').addEventListener('change', (e) => { if (e.target.id === 'hfVision')
 /* ---------- job page ---------- */
 function renderJobPage() {
   const j = JOB;
-  if (!j) { patch('#jobPage', `<h1 style="font-size:22px">Tarefa</h1>${phaseHtml('Conectando…')}`); return; }
+  if (!j) { patch('#jobPage', `<h1 style="font-size:22px">Job</h1>${phaseHtml('Connecting…')}`); return; }
   const name = j.model ? shortName(j.model.name || '') : '';
   let main;
   if (j.stage === 'tuning' || (j.tune && TERMINAL.includes(j.stage) && !j.dry_run && j.tune.seen.length)) main = jobTuneHtml(j);
@@ -1205,12 +1205,12 @@ function renderJobPage() {
   else if (j.stage === 'done') note = `<div class="note ok">${md2(j.message)}</div>`;
   let btns;
   const canRetry = ['install', 'hf', 'tune', 'llama', 'agent'].includes(j.kind);
-  if (!TERMINAL.includes(j.stage)) btns = `<button class="danger lg" data-j="cancel">Cancelar</button>`;
-  else if (j.stage === 'done' && (j.start || j.kind === 'agent') && !j.dry_run) btns = `<button class="pri lg" data-j="chat">Conversar</button>`;
-  else if (j.stage === 'done') btns = `<button class="pri lg" data-j="models">Ver modelos</button>`;
-  else btns = `${canRetry ? `<button class="pri lg" data-j="retry">${j.stage === 'cancelled' ? 'Continuar' : 'Tentar de novo'}</button>` : ''}<button class="ghost" data-j="models">Voltar</button>`;
-  const title = j.stage === 'tuning' ? 'Medindo os flags' : { llama: 'Instalando o llama.cpp', agent: 'Instalando o Pi', tune: 'Medição', import: 'Copiando', export: 'Copiando para fora', hf: 'Baixando do Hugging Face' }[j.kind] || 'Instalação';
-  patch('#jobPage', `<div><span class="eyebrow">tarefa</span><h1 style="font-size:24px;margin-top:8px">${title}</h1>${name ? `<div class="sub">${esc(name)}</div>` : ''}</div>${note}${main}<div class="actions" style="margin-top:0">${btns}</div>`);
+  if (!TERMINAL.includes(j.stage)) btns = `<button class="danger lg" data-j="cancel">Cancel</button>`;
+  else if (j.stage === 'done' && (j.start || j.kind === 'agent') && !j.dry_run) btns = `<button class="pri lg" data-j="chat">Chat</button>`;
+  else if (j.stage === 'done') btns = `<button class="pri lg" data-j="models">See the models</button>`;
+  else btns = `${canRetry ? `<button class="pri lg" data-j="retry">${j.stage === 'cancelled' ? 'Continue' : 'Try again'}</button>` : ''}<button class="ghost" data-j="models">Back</button>`;
+  const title = j.stage === 'tuning' ? 'Measuring the flags' : { llama: 'Installing llama.cpp', agent: 'Installing Pi', tune: 'Tune', import: 'Copying', export: 'Copying out', hf: 'Downloading from Hugging Face' }[j.kind] || 'Install';
+  patch('#jobPage', `<div><span class="eyebrow">job</span><h1 style="font-size:24px;margin-top:8px">${title}</h1>${name ? `<div class="sub">${esc(name)}</div>` : ''}</div>${note}${main}<div class="actions" style="margin-top:0">${btns}</div>`);
   paintTune();
 }
 $('#v-job').addEventListener('click', async (e) => {
@@ -1238,11 +1238,11 @@ function openSheet(id) {
   SHEET = { id, preset: presetDef(m.preset || W?.preset || 'balanced').id, info: null };
   $('#sheetCard').innerHTML = `<div class="sh-pad"><div class="sh-head" id="shHead"></div><div id="shBody"></div>
     <div class="sh-sec" id="shTune"></div>
-    <div class="sh-sec"><details class="disc" style="border:0;margin:0;padding:0"><summary>Usar fora do flagtune</summary><div id="shCmd" style="margin-top:8px">${LOADING}</div><div class="dl" id="shDl"></div><div id="shFiles"></div></details></div>
+    <div class="sh-sec"><details class="disc" style="border:0;margin:0;padding:0"><summary>Use outside flagtune</summary><div id="shCmd" style="margin-top:8px">${LOADING}</div><div class="dl" id="shDl"></div><div id="shFiles"></div></details></div>
     <div class="actions" style="margin-top:0" id="shDanger"></div></div>`;
   $('#sheet').hidden = false; document.body.style.overflow = 'hidden';
   renderSheet();
-  api('/api/models/' + encodeURIComponent(id) + '/export').then(d => { if (SHEET?.id === id) { SHEET.info = d; renderSheet(); } }).catch(() => { if (SHEET?.id === id) patch('#shCmd', '<div class="sub">Sem comando: o download não terminou.</div>'); });
+  api('/api/models/' + encodeURIComponent(id) + '/export').then(d => { if (SHEET?.id === id) { SHEET.info = d; renderSheet(); } }).catch(() => { if (SHEET?.id === id) patch('#shCmd', '<div class="sub">No command: the download has not finished.</div>'); });
 }
 function closeSheet() { SHEET = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
 function renderSheet() {
@@ -1251,31 +1251,31 @@ function renderSheet() {
   if (!m) { closeSheet(); return; }
   const run = S.running, mine = run.model_id === m.id ? run.state : null;
   patch('#shHead', `${face(m.catalog_id, 'lg', mine === 'running')}<div class="main"><div class="t">${esc(shortName(m.name))}</div>
-    <div class="sub">${esc(m.quant || 'gguf')} · ${gb(m.bytes_total || 0)}${m.linked ? ' · arquivo seu' : ''}</div></div>
-    <button class="ghost icon-btn" data-s="close" title="Fechar">${ICON.x}</button>`);
+    <div class="sub">${esc(m.quant || 'gguf')} · ${gb(m.bytes_total || 0)}${m.linked ? ' · your file' : ''}</div></div>
+    <button class="ghost icon-btn" data-s="close" title="Close">${ICON.x}</button>`);
   const err = mine === 'error' ? `<div class="note bad"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '';
   let primary;
-  if (!m.complete) primary = '<span class="sub">Download incompleto.</span>';
-  else if (mine === 'running') primary = `<button class="pri" data-s="chat">Conversar</button><button data-s="stop">Desligar</button>`;
-  else if (mine === 'starting') primary = `<button disabled>Carregando…</button><button class="ghost" data-s="stop">Parar</button>`;
-  else primary = `<button class="pri" data-s="start">Iniciar</button>`;
-  patch('#shBody', `${err}<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${leds(m.decode_tok_s)}<span class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s gerando · ${nf0.format(m.prefill_tok_s || 0)} lendo` : 'ainda sem números desta máquina'}</span></div>
-    <div class="facts"><div><small>Contexto</small><b>${kctx(m.context)}</b></div><div><small>Onde roda</small><b>${m.fit_status === 'full' ? 'GPU' : m.fit_status === 'partial' ? 'GPU + RAM' : m.fit_status === 'cpu' ? 'CPU' : m.fit_status === 'no' ? 'não cabe' : '–'}</b></div></div>
+  if (!m.complete) primary = '<span class="sub">Download incomplete.</span>';
+  else if (mine === 'running') primary = `<button class="pri" data-s="chat">Chat</button><button data-s="stop">Stop</button>`;
+  else if (mine === 'starting') primary = `<button disabled>Loading…</button><button class="ghost" data-s="stop">Stop</button>`;
+  else primary = `<button class="pri" data-s="start">Start</button>`;
+  patch('#shBody', `${err}<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${leds(m.decode_tok_s)}<span class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s generating · ${nf0.format(m.prefill_tok_s || 0)} reading` : 'no numbers from this machine yet'}</span></div>
+    <div class="facts"><div><small>Context</small><b>${kctx(m.context)}</b></div><div><small>Where it runs</small><b>${m.fit_status === 'full' ? 'GPU' : m.fit_status === 'partial' ? 'GPU + RAM' : m.fit_status === 'cpu' ? 'CPU' : m.fit_status === 'no' ? 'does not fit' : '–'}</b></div></div>
     <div class="actions">${primary}</div>`);
   const tuning = JOB && !TERMINAL.includes(JOB.stage) && JOB.target === m.id;
-  patch('#shTune', !m.complete ? '' : tuning ? `<a class="btn" href="#/job/${esc(JOB.id)}">Ver a medição em andamento</a>`
-    : `<div class="card-h" style="margin:0"><h2>${m.tuned ? 'Medir de novo' : 'Medir os flags'}</h2><span class="sub">${m.tuned ? 'substitui a medição atual' : 'deixa o modelo mais rápido'}</span></div>
-      <div class="inline"><span class="sub" style="flex:1">${m.tuned ? `Perfil atual: <b>${presetDef(m.preset).label}</b>` : 'Ainda com flags conservadores.'}</span>
-      <button class="${m.tuned ? '' : 'pri'}" data-s="tune" ${S.llama.ok ? '' : 'disabled title="llama.cpp não encontrado"'}>${m.tuned ? 'Trocar perfil' : 'Escolher perfil'}</button></div>`);
+  patch('#shTune', !m.complete ? '' : tuning ? `<a class="btn" href="#/job/${esc(JOB.id)}">See the running tune</a>`
+    : `<div class="card-h" style="margin:0"><h2>${m.tuned ? 'Tune again' : 'Measure the flags'}</h2><span class="sub">${m.tuned ? 'replaces the current tune' : 'makes the model faster'}</span></div>
+      <div class="inline"><span class="sub" style="flex:1">${m.tuned ? `Current profile: <b>${presetDef(m.preset).label}</b>` : 'Still on conservative flags.'}</span>
+      <button class="${m.tuned ? '' : 'pri'}" data-s="tune" ${S.llama.ok ? '' : 'disabled title="llama.cpp not found"'}>${m.tuned ? 'Change profile' : 'Choose a profile'}</button></div>`);
   const info = SHEET.info;
   if (info) {
-    patch('#shCmd', codeBlock(info.command, 'Copiar comando'));
+    patch('#shCmd', codeBlock(info.command, 'Copy the command'));
     const base = '/api/models/' + encodeURIComponent(m.id);
     patch('#shDl', `<a class="btn" href='${base}/export/run.sh' download>${ICON.dl}run.sh</a><a class="btn" href='${base}/export/Modelfile' download>${ICON.dl}Modelfile</a>
-      ${m.complete ? `<a class="btn" href='${base}.tar' download title="Pesos, run.sh, Modelfile e perfil">${ICON.dl}Tudo (.tar)</a>` : ''}`);
+      ${m.complete ? `<a class="btn" href='${base}.tar' download title="Weights, run.sh, Modelfile and profile">${ICON.dl}Everything (.tar)</a>` : ''}`);
   }
   patch('#shFiles', (m.paths || []).map(p => `<div class="path" style="margin-top:8px">${esc(p)}</div>`).join(''));
-  patch('#shDanger', `<span class="grow" style="flex:1"></span><button class="ghost danger" data-s="remove">${m.linked ? 'Tirar da lista' : 'Apagar'}</button>`);
+  patch('#shDanger', `<span class="grow" style="flex:1"></span><button class="ghost danger" data-s="remove">${m.linked ? 'Remove from the list' : 'Delete'}</button>`);
 }
 $('#sheet').addEventListener('click', async (e) => {
   if (e.target === $('#sheet')) { closeSheet(); return; }
@@ -1286,7 +1286,7 @@ $('#sheet').addEventListener('click', async (e) => {
   else if (a === 'chat') { closeSheet(); location.hash = '#/chat'; }
   else if (a === 'stop') stopModel();
   else if (a === 'start') guardedStart(m);
-  else if (a === 'tune') { closeSheet(); location.hash = '#/perfil/tune/' + encodeURIComponent(m.id); }
+  else if (a === 'tune') { closeSheet(); location.hash = '#/profile/tune/' + encodeURIComponent(m.id); }
   else if (a === 'remove') { if (await uninstall(m)) closeSheet(); }
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && SHEET) closeSheet(); });
@@ -1294,7 +1294,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && SHEET) closeSheet
 /* ---------- profile: speed, balance or quality, before installing or measuring ---------- */
 let PROF = null; // {key, preset}
 function profileTarget() {
-  const m = location.hash.match(/^#\/perfil\/(install|tune)\/([^?]+)(?:\?(.*))?$/);
+  const m = location.hash.match(/^#\/(?:profile|perfil)\/(install|tune)\/([^?]+)(?:\?(.*))?$/);
   if (!m) return null;
   const id = decodeURIComponent(m[2]);
   const params = new URLSearchParams(m[3] || '');
@@ -1314,22 +1314,22 @@ function profileTarget() {
 }
 function renderProfile() {
   const t = profileTarget();
-  if (!t) { patch('#profilePage', `<a href="#/models" class="sub">← Modelos</a>${emptyArt('Esse modelo não está mais aqui.', 'ghost')}`); return; }
+  if (!t) { patch('#profilePage', `<a href="#/models" class="sub">← Models</a>${emptyArt('That model is no longer here.', 'ghost')}`); return; }
   if (t.loading) { patch('#profilePage', LOADING); return; }
   const key = location.hash;
   if (!PROF || PROF.key !== key) PROF = { key, preset: presetDef(t.preset || W?.preset || 'balanced').id };
   const p = presetDef(PROF.preset);
   const tight = t.mode === 'install' && t.q.grade === 'tight';
   const multi = t.mode === 'install' && t.model.quants.length > 1;
-  const primary = t.mode === 'tune' ? `Medir com ${p.label}` : `Baixar e preparar · ${gbn(t.q.download_gb)}`;
-  patch('#profilePage', `<div><a href="#/models" class="sub">← Modelos</a>
-      <div style="display:flex;gap:12px;align-items:center;margin-top:12px">${face(t.face, 'lg', false)}<div style="min-width:0"><span class="eyebrow">${t.mode === 'tune' ? 'medir de novo' : 'instalar'}</span>
-      <h1 style="font-size:24px;margin-top:6px">Como ${esc(shortName(t.name))} deve rodar?</h1>
-      ${t.mode === 'install' ? `<div class="inline" style="margin-top:5px;gap:5px"><span class="sub">${esc(t.q.quant)} · ${gbn(t.q.download_gb)}</span>${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(t.id)}" title="Escolher quantização" aria-label="Escolher quantização">${ICON.plus}</button>` : ''}</div>` : ''}</div></div>
-      <p class="mut" style="margin:10px 0 0">O flagtune mede os flags para o perfil escolhido. Dá para trocar depois: é só medir de novo.</p></div>
+  const primary = t.mode === 'tune' ? `Tune with ${p.label}` : `Download and prepare · ${gbn(t.q.download_gb)}`;
+  patch('#profilePage', `<div><a href="#/models" class="sub">← Models</a>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:12px">${face(t.face, 'lg', false)}<div style="min-width:0"><span class="eyebrow">${t.mode === 'tune' ? 'tune again' : 'install'}</span>
+      <h1 style="font-size:24px;margin-top:6px">How should ${esc(shortName(t.name))} run?</h1>
+      ${t.mode === 'install' ? `<div class="inline" style="margin-top:5px;gap:5px"><span class="sub">${esc(t.q.quant)} · ${gbn(t.q.download_gb)}</span>${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(t.id)}" title="Choose a quantization" aria-label="Choose a quantization">${ICON.plus}</button>` : ''}</div>` : ''}</div></div>
+      <p class="mut" style="margin:10px 0 0">flagtune measures the flags for the profile you choose. You can change it later by measuring again.</p></div>
     ${profileCards(t.choice, PROF.preset)}
-    ${tight ? '<div class="note warn">Cabe com pouca folga: vai baixar e medir, mas não inicia sozinho.</div>' : ''}
-    ${t.mode === 'tune' && S?.running?.state === 'running' ? '<div class="sub">O modelo no ar desliga durante a medição.</div>' : ''}
+    ${tight ? '<div class="note warn">Fits with little room to spare: it downloads and tunes, but does not start by itself.</div>' : ''}
+    ${t.mode === 'tune' && S?.running?.state === 'running' ? '<div class="sub">The running model stops during the tune.</div>' : ''}
     <div class="actions" style="margin-top:0"><button class="pri lg" data-prof="go">${primary}</button></div>`);
 }
 $('#v-profile').addEventListener('click', async (e) => {
@@ -1339,7 +1339,7 @@ $('#v-profile').addEventListener('click', async (e) => {
   const t = profileTarget(); if (!t || t.loading) return;
   b.disabled = true;
   let id;
-  if (t.mode === 'tune') id = await startJob(`/api/models/${encodeURIComponent(t.id)}/tune`, { preset: presetApi(PROF.preset), start: true }, `Medindo ${shortName(t.name)} (${presetDef(PROF.preset).label})`);
+  if (t.mode === 'tune') id = await startJob(`/api/models/${encodeURIComponent(t.id)}/tune`, { preset: presetApi(PROF.preset), start: true }, `Tuning ${shortName(t.name)} (${presetDef(PROF.preset).label})`);
   else id = await startInstall({ ...t.choice, context: presetContext(t.choice, PROF.preset) }, { preset: presetApi(PROF.preset) });
   b.disabled = false;
   if (id) location.hash = '#/job/' + id;
@@ -1347,15 +1347,15 @@ $('#v-profile').addEventListener('click', async (e) => {
 
 /* ---------- connect other apps ---------- */
 let CONN = null;
-const SNIP_LABEL = { env: 'Variáveis', curl: 'curl', python: 'Python', opencode: 'OpenCode', aider: 'aider' };
+const SNIP_LABEL = { env: 'Variables', curl: 'curl', python: 'Python', opencode: 'OpenCode', aider: 'aider' };
 async function loadConnect() { try { CONN = await api('/api/connect'); render(); } catch (e) { CONN = { error: e.message }; render(); } }
 function renderConnect() {
   if (!CONN) { patch('#connHero', LOADING); return; }
   if (CONN.error) { patch('#connHero', `<div class="note bad">${esc(CONN.error)}</div>`); return; }
   const tab = store.get(KEY_SNIP, 'env');
-  patch('#connHero', `<div class="urlbox"><code>${esc(CONN.base_url)}</code><button data-copy="${esc(CONN.base_url)}">${ICON.copy}Copiar</button></div>
-    <div class="sub" style="white-space:normal">${CONN.key_required ? 'Pede a chave definida em FLAGTUNE_API_KEY.' : 'Sem chave: qualquer texto serve.'}${CONN.autoload ? ' Carrega o modelo pedido sob demanda.' : ''}</div>
-    <div class="idlist">${CONN.models.length ? CONN.models.map(m => `<button data-copy="${esc(m.id)}" title="${esc(m.name)}">${esc(m.id)}</button>`).join('') : '<span class="sub">Nenhum modelo pronto ainda.</span>'}</div>`);
+  patch('#connHero', `<div class="urlbox"><code>${esc(CONN.base_url)}</code><button data-copy="${esc(CONN.base_url)}">${ICON.copy}Copy</button></div>
+    <div class="sub" style="white-space:normal">${CONN.key_required ? 'Needs the key set in FLAGTUNE_API_KEY.' : 'No key: any text works.'}${CONN.autoload ? ' Loads the requested model on demand.' : ''}</div>
+    <div class="idlist">${CONN.models.length ? CONN.models.map(m => `<button data-copy="${esc(m.id)}" title="${esc(m.name)}">${esc(m.id)}</button>`).join('') : '<span class="sub">No model ready yet.</span>'}</div>`);
   patch('#snipSeg', CONN.snippets.map(s => `<button data-snip="${s.id}" class="${s.id === tab ? 'on' : ''}">${SNIP_LABEL[s.id] || s.id}</button>`).join(''));
   const s = CONN.snippets.find(x => x.id === tab) || CONN.snippets[0];
   patch('#snipBody', `<p class="sub" style="margin:12px 0 0;white-space:normal">${esc(s.title)}</p>${codeBlock(s.text)}`);
@@ -1383,18 +1383,18 @@ function renderChat() {
   const inst = (S.installed || []).find(m => m.id === r.model_id);
   $('#v-chat').style.setProperty('--pc', faceOf(inst?.catalog_id || r.model_id || '')[1]);
   patch('#chatHead', on || r.state === 'starting'
-    ? `${face(inst?.catalog_id || r.model_id, '', on)}<div class="main"><div class="t">${esc(shortName(r.name || r.served_name))}</div><div class="sub">${on ? `contexto ${kctx(r.context)}${inst?.decode_tok_s ? ` · ${tok(inst.decode_tok_s)} tok/s` : ''}` : 'carregando…'}</div></div>
-       <button class="ghost icon-btn" id="prefsBtn" title="Ajustes">${ICON.gear}</button><button class="ghost icon-btn" id="stopModel" title="Desligar o modelo">${ICON.power}</button>`
-    : `<span class="dot"></span><div class="main"><div class="t">Nenhum modelo no ar</div></div><button class="ghost icon-btn" id="prefsBtn" title="Ajustes">${ICON.gear}</button>`);
+    ? `${face(inst?.catalog_id || r.model_id, '', on)}<div class="main"><div class="t">${esc(shortName(r.name || r.served_name))}</div><div class="sub">${on ? `context ${kctx(r.context)}${inst?.decode_tok_s ? ` · ${tok(inst.decode_tok_s)} tok/s` : ''}` : 'loading…'}</div></div>
+       <button class="ghost icon-btn" id="prefsBtn" title="Settings">${ICON.gear}</button><button class="ghost icon-btn" id="stopModel" title="Stop the model">${ICON.power}</button>`
+    : `<span class="dot"></span><div class="main"><div class="t">No model running</div></div><button class="ghost icon-btn" id="prefsBtn" title="Settings">${ICON.gear}</button>`);
   if (!$('#msgWrap').dataset.used) {
     let empty;
-    if (on) empty = `<div class="empty-art">${spriteSvg({ sprite: faceOf(inst?.catalog_id || '')[0], color: faceOf(inst?.catalog_id || '')[1] }, 'ps-live')}<span>${AG.on ? 'Modo agente: peça uma tarefa. Ele lê, escreve e roda comandos na pasta abaixo.' : `${esc(shortName(r.name))} está pronto. Nada sai desta máquina.`}</span></div>`;
-    else if (r.state === 'starting') empty = phaseHtml(`Carregando ${shortName(r.name)} (a primeira carga leva até um minuto)…`);
+    if (on) empty = `<div class="empty-art">${spriteSvg({ sprite: faceOf(inst?.catalog_id || '')[0], color: faceOf(inst?.catalog_id || '')[1] }, 'ps-live')}<span>${AG.on ? 'Agent mode: ask for a task. It reads, writes and runs commands in the folder below.' : `${esc(shortName(r.name))} is ready. Nothing leaves this machine.`}</span></div>`;
+    else if (r.state === 'starting') empty = phaseHtml(`Loading ${shortName(r.name)} (the first load can take a minute)…`);
     else {
       const ready = (S.installed || []).filter(m => m.complete);
-      empty = emptyArt(ready.length ? 'Nenhum modelo no ar.' : 'Ainda não há modelo nesta máquina.', 'ghost') + `<div class="actions" style="justify-content:center">${ready.length
-        ? ready.slice(0, 3).map(m => `<button class="pri" data-cstart="${esc(m.id)}">Iniciar ${esc(shortName(m.name))}</button>`).join('')
-        : '<a class="btn pri" href="#/models">Escolher um modelo</a>'}</div>${r.state === 'error' ? `<div class="note bad" style="max-width:520px;margin:12px auto 0"><b>${esc(r.error)}</b><br>${md2(r.hint)}</div>` : ''}`;
+      empty = emptyArt(ready.length ? 'No model running.' : 'There is no model on this machine yet.', 'ghost') + `<div class="actions" style="justify-content:center">${ready.length
+        ? ready.slice(0, 3).map(m => `<button class="pri" data-cstart="${esc(m.id)}">Start ${esc(shortName(m.name))}</button>`).join('')
+        : '<a class="btn pri" href="#/models">Choose a model</a>'}</div>${r.state === 'error' ? `<div class="note bad" style="max-width:520px;margin:12px auto 0"><b>${esc(r.error)}</b><br>${md2(r.hint)}</div>` : ''}`;
     }
     patch('#msgWrap', empty);
   }
@@ -1403,33 +1403,33 @@ function renderChat() {
   const ag = S.agent || {};
   let line = '';
   if (AG.on && !ag.available) line = ag.can_install
-    ? `O modo agente usa o <b>Pi</b>, um agente de código que roda aqui. <button data-ag="install">Instalar o Pi (60 MB)</button>`
-    : `O modo agente usa o Pi, que não tem versão pronta para este sistema. Instale-o de pi.dev e reinicie o flagtune.`;
+    ? `Agent mode uses <b>Pi</b>, a coding agent that runs here. <button data-ag="install">Install Pi (60 MB)</button>`
+    : `Agent mode uses Pi, which has no ready-made build for this system. Install it from pi.dev and restart flagtune.`;
   else if (AG.on) {
     const boxed = AG.session ? AG.sandboxed : ag.sandboxed;
-    line = `Agente · <span class="path">${esc(tilde(ag.workspace))}</span> · ${boxed ? 'só escreve nesta pasta' : 'sem sandbox: roda com as suas permissões'} · <button data-ag="dir">trocar pasta</button>`;
+    line = `Agent · <span class="path">${esc(tilde(ag.workspace))}</span> · ${boxed ? 'writes only in this folder' : 'no sandbox: runs with your permissions'} · <button data-ag="dir">change folder</button>`;
   }
   $('#agentBar').hidden = !line;
   patch('#agentBar', line);
   const can = on && agentReady();
   input.disabled = !can;
-  input.placeholder = !on ? 'Inicie um modelo para conversar' : !agentReady() ? 'Instale o agente ou desligue o modo agente' : AG.on ? 'Peça uma tarefa ao agente' : `Mensagem para ${shortName(r.name)}`;
+  input.placeholder = !on ? 'Start a model to chat' : !agentReady() ? 'Install the agent or turn agent mode off' : AG.on ? 'Ask the agent for a task' : `Message ${shortName(r.name)}`;
   syncSend();
 }
 function syncSend() {
-  if (streaming) { sendBtn.className = 'go-key ready'; sendBtn.innerHTML = PXI.stop; sendBtn.title = 'Parar'; return; }
+  if (streaming) { sendBtn.className = 'go-key ready'; sendBtn.innerHTML = PXI.stop; sendBtn.title = 'Stop'; return; }
   const has = !!input.value.trim() && S?.running?.state === 'running' && agentReady();
-  sendBtn.className = has ? 'go-key ready' : 'go-key'; sendBtn.innerHTML = PXI.send; sendBtn.title = 'Enviar';
+  sendBtn.className = has ? 'go-key ready' : 'go-key'; sendBtn.innerHTML = PXI.send; sendBtn.title = 'Send';
 }
 function newConversation() {
   controller?.abort(); if (streaming && AG.cancel) AG.cancel();
   chatLog = []; AG.session = null; delete $('#msgWrap').dataset.used; $('#msgWrap')._html = null; $('#msgWrap').innerHTML = ''; renderChat();
 }
 $('#v-chat').addEventListener('click', async (e) => {
-  if (e.target.closest('#stopModel')) { if (confirm('Desligar o modelo? A conversa fica aqui, mas ele sai da memória.')) { controller?.abort(); AG.cancel?.(); stopModel(); } return; }
+  if (e.target.closest('#stopModel')) { if (confirm('Stop the model? The chat stays here, but the model leaves memory.')) { controller?.abort(); AG.cancel?.(); stopModel(); } return; }
   if (e.target.closest('#prefsBtn')) { $('#prefs').hidden = !$('#prefs').hidden; if (!$('#prefs').hidden) $('#agentDir').value = S?.agent?.workspace || ''; return; }
   const ag = e.target.closest('[data-ag]');
-  if (ag?.dataset.ag === 'install') { const id = await startJob('/api/agent/install', {}, 'Instalando o Pi'); if (id) location.hash = '#/job/' + id; return; }
+  if (ag?.dataset.ag === 'install') { const id = await startJob('/api/agent/install', {}, 'Installing Pi'); if (id) location.hash = '#/job/' + id; return; }
   if (ag?.dataset.ag === 'dir') { $('#prefs').hidden = false; $('#agentDir').value = S?.agent?.workspace || ''; $('#agentDir').focus(); return; }
   const b = e.target.closest('[data-cstart]');
   if (b) { const m = S.installed.find(x => x.id === b.dataset.cstart); if (m) guardedStart(m); }
@@ -1437,12 +1437,12 @@ $('#v-chat').addEventListener('click', async (e) => {
 $('#agentToggle').onclick = () => {
   AG.on = !AG.on; store.set(KEY_AGENT, AG.on); buzz();
   if (chatLog.length || $('#msgWrap').dataset.used) newConversation();
-  toast(AG.on ? 'Modo agente: lê, escreve e roda comandos numa pasta' : 'Conversa simples');
+  toast(AG.on ? 'Agent mode: reads, writes and runs commands in a folder' : 'Plain chat');
   renderChat();
 };
 $('#agentDirSave').onclick = async () => {
-  try { const d = await api('/api/settings', { agent_dir: $('#agentDir').value.trim() }); S.agent = d.agent; AG.session = null; toast('Pasta do agente: ' + tilde(d.agent.workspace)); renderChat(); }
-  catch (err) { toast('Não deu certo: ' + err.message, 6000); }
+  try { const d = await api('/api/settings', { agent_dir: $('#agentDir').value.trim() }); S.agent = d.agent; AG.session = null; toast('Agent folder: ' + tilde(d.agent.workspace)); renderChat(); }
+  catch (err) { toast('That did not work: ' + err.message, 6000); }
 };
 function addMsg(role, html) {
   if (!$('#msgWrap').dataset.used) { $('#msgWrap').innerHTML = ''; $('#msgWrap').dataset.used = '1'; }
@@ -1481,7 +1481,7 @@ async function readSSE(res, onFrame) {
 async function sendPlain(text) {
   addMsg('user', md(text));
   chatLog.push({ role: 'user', content: text });
-  const bubble = addMsg('assistant', phaseHtml('Pensando…'));
+  const bubble = addMsg('assistant', phaseHtml('Thinking…'));
   let answer = '', n = 0;
   controller = new AbortController(); streaming = true; syncSend();
   const sys = $('#system').value.trim();
@@ -1495,16 +1495,16 @@ async function sendPlain(text) {
       if (f.data === '[DONE]') return false;
       try { const piece = JSON.parse(f.data).choices?.[0]?.delta?.content || ''; if (piece) { answer += piece; n++; stick(() => { bubble.innerHTML = md(answer); }); } } catch {}
     });
-    if (!answer) bubble.innerHTML = '<span class="faint">(resposta vazia)</span>'; else chatLog.push({ role: 'assistant', content: answer });
+    if (!answer) bubble.innerHTML = '<span class="faint">(empty answer)</span>'; else chatLog.push({ role: 'assistant', content: answer });
     const secs = (performance.now() - t0) / 1000;
     bubble.insertAdjacentHTML('beforeend', `<div class="meta">${nf1.format(secs)} s${n && secs ? ` · ~${nf1.format(n / secs)} tok/s` : ''}</div>`);
   } catch (e) {
-    if (e.name === 'AbortError') { if (answer) chatLog.push({ role: 'assistant', content: answer }); else bubble.innerHTML = '<span class="faint">(parado)</span>'; }
+    if (e.name === 'AbortError') { if (answer) chatLog.push({ role: 'assistant', content: answer }); else bubble.innerHTML = '<span class="faint">(stopped)</span>'; }
     else bubble.innerHTML = md(answer) + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>`;
   } finally { streaming = false; controller = null; syncSend(); }
 }
 /* Agent mode: Pi keeps the conversation; the page renders its events in order. */
-const DONE_TEXT = { Cancelled: 'parado', Budget: 'limite de passos atingido', Stalled: 'parou: andando em círculos', ContextTruncated: 'contexto cheio', Blocked: 'bloqueado por uma verificação', Error: 'erro' };
+const DONE_TEXT = { Cancelled: 'stopped', Budget: 'step limit reached', Stalled: 'stopped: going in circles', ContextTruncated: 'context full', Blocked: 'blocked by a check', Error: 'error' };
 async function agentSession() {
   const model = S.running.served_name;
   if (AG.session && AG.model === model) return AG.session;
@@ -1515,7 +1515,7 @@ async function agentSession() {
 }
 async function sendAgent(text) {
   addMsg('user', md(text));
-  const bubble = addMsg('assistant', phaseHtml('Acordando o agente…'));
+  const bubble = addMsg('assistant', phaseHtml('Waking the agent…'));
   streaming = true; syncSend();
   const t0 = performance.now();
   let cancelled = false, sid = null;
@@ -1528,7 +1528,7 @@ async function sendAgent(text) {
       catch (e) { if (e.status === 404 && attempt === 0) { AG.session = null; continue; } throw e; }
     }
     if (cancelled) AG.cancel();
-    bubble.innerHTML = phaseHtml('Pensando…');
+    bubble.innerHTML = phaseHtml('Thinking…');
     let started = false, textEl = null, textBuf = '', thinkEl = null, status = null, last = turn.after;
     const tools = new Map();
     const clearPhase = () => { if (!started) { bubble.innerHTML = ''; started = true; } };
@@ -1543,7 +1543,7 @@ async function sendAgent(text) {
         stick(() => { el.innerHTML = md(buf); });
       } else if (t === 'reasoning' && d.text) {
         clearPhase();
-        if (!thinkEl) { thinkEl = document.createElement('details'); thinkEl.className = 'think'; thinkEl.innerHTML = '<summary>raciocínio</summary><pre></pre>'; bubble.appendChild(thinkEl); textEl = null; }
+        if (!thinkEl) { thinkEl = document.createElement('details'); thinkEl.className = 'think'; thinkEl.innerHTML = '<summary>reasoning</summary><pre></pre>'; bubble.appendChild(thinkEl); textEl = null; }
         thinkEl.querySelector('pre').textContent += d.text;
       } else if (t === 'tool_started') {
         clearPhase(); textEl = null; thinkEl = null;
@@ -1559,7 +1559,7 @@ async function sendAgent(text) {
         el.querySelector('.dot').className = 'dot ' + (d.is_error ? 'bad' : 'ok');
         el.querySelector('.ms').textContent = d.duration_ms != null ? (d.duration_ms < 1000 ? d.duration_ms + ' ms' : nf1.format(d.duration_ms / 1000) + ' s') : '';
         let pre = el.querySelector('pre'); if (!pre) { pre = document.createElement('pre'); el.appendChild(pre); }
-        pre.textContent = String(d.preview || '(sem saída)');
+        pre.textContent = String(d.preview || '(no output)');
       } else if (t === 'error') {
         clearPhase(); textEl = null;
         bubble.insertAdjacentHTML('beforeend', d.recoverable ? `<div class="agnote">${esc(d.message)}</div>` : `<div class="note bad" style="margin-top:8px">${esc(d.message)}</div>`);
@@ -1573,9 +1573,9 @@ async function sendAgent(text) {
         const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sid)}/events?after=${encodeURIComponent(last)}`, { cache: 'no-store' });
         if (!res.ok || !res.body) { const e = new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status); e.status = res.status; throw e; }
         await readSSE(res, onFrame);
-      } catch (e) { if (e.status === 404) { AG.session = null; throw new Error('a sessão do agente acabou; comece uma nova conversa'); } if (tries === 3) throw e; await new Promise(r => setTimeout(r, 800)); }
+      } catch (e) { if (e.status === 404) { AG.session = null; throw new Error('the agent session ended; start a new chat'); } if (tries === 3) throw e; await new Promise(r => setTimeout(r, 800)); }
     }
-    if (!started) bubble.innerHTML = '<span class="faint">(sem resposta)</span>';
+    if (!started) bubble.innerHTML = '<span class="faint">(no answer)</span>';
     const secs = (performance.now() - t0) / 1000;
     bubble.insertAdjacentHTML('beforeend', `<div class="meta">${nf1.format(secs)} s${status && status !== 'Done' ? ' · ' + esc(DONE_TEXT[status] || status) : ''}</div>`);
   } catch (e) {
@@ -1584,7 +1584,7 @@ async function sendAgent(text) {
   } finally { streaming = false; AG.cancel = null; syncSend(); }
 }
 function send() {
-  if (streaming) { controller?.abort(); AG.cancel?.(); toast('Parando'); return; }
+  if (streaming) { controller?.abort(); AG.cancel?.(); toast('Stopping'); return; }
   const text = input.value.trim();
   if (!text || S?.running?.state !== 'running' || !agentReady()) return;
   input.value = ''; autosize(input, 180); buzz();
@@ -1596,9 +1596,9 @@ input.addEventListener('input', () => { autosize(input, 180); syncSend(); });
 input.addEventListener('focus', () => document.body.classList.add('typing'));
 input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) document.body.classList.remove('typing'); }, 250));
 sendBtn.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); });
-$('#clear').onclick = () => { newConversation(); toast('Conversa nova'); };
+$('#clear').onclick = () => { newConversation(); toast('New chat'); };
 (() => { const s = store.get(KEY_CHAT, {}); for (const k of ['temp', 'max', 'system']) if (s[k] != null) $('#' + k).value = s[k]; })();
-for (const k of ['temp', 'max', 'system']) $('#' + k).addEventListener('change', () => { store.set(KEY_CHAT, { temp: $('#temp').value, max: $('#max').value, system: $('#system').value }); toast('Ajustes guardados neste navegador'); });
+for (const k of ['temp', 'max', 'system']) $('#' + k).addEventListener('change', () => { store.set(KEY_CHAT, { temp: $('#temp').value, max: $('#max').value, system: $('#system').value }); toast('Settings saved in this browser'); });
 
 /* ---------- chrome ---------- */
 function renderChrome() {
@@ -1606,9 +1606,9 @@ function renderChrome() {
   const r = S.running, active = JOB && !TERMINAL.includes(JOB.stage);
   let st;
   if (r.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(r.name || r.model_id))}</span>`;
-  else if (r.state === 'starting') st = `<span class="dot working"></span><span>carregando</span>`;
-  else if (active) st = `<span class="dot working"></span><span>${JOB.stage === 'tuning' ? 'medindo' : 'baixando ' + Math.floor(JOB.percent || 0) + '%'}</span>`;
-  else st = `<span class="dot"></span><span>nenhum modelo</span>`;
+  else if (r.state === 'starting') st = `<span class="dot working"></span><span>loading</span>`;
+  else if (active) st = `<span class="dot working"></span><span>${JOB.stage === 'tuning' ? 'tuning' : 'downloading ' + Math.floor(JOB.percent || 0) + '%'}</span>`;
+  else st = `<span class="dot"></span><span>no model</span>`;
   patch('#topStatus', st);
 }
 function render() {

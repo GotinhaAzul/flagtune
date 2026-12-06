@@ -11,8 +11,8 @@ The default root is `~/.local/share/flagtune/models` on Linux, `~/Library/Applic
 
 ## Bring your own
 
-Any GGUF can join the library, tuned or not. From the UI (**Modelos → Trazer o
-seu**) or the CLI:
+Any GGUF can join the library, tuned or not. From the UI (**Models → Add a
+GGUF**) or the CLI:
 
 ```
 flagtune import ~/Downloads/My-Model-Q4_K_M.gguf          # link: the file stays where it is
@@ -34,7 +34,7 @@ flagtune tune my-model-q4_k_m                              # measure flags for a
 
 ## Take it out
 
-Nothing is locked in. Every model's sheet (**Levar para fora**) and the CLI give
+Nothing is locked in. Every model's sheet (**Use outside flagtune**) and the CLI give
 you:
 
 ```
