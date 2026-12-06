@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import List, Union
 
-DEFAULT_WEIGHTS = Path("~/Base/ether/inbox/weights").expanduser()
+DEFAULT_WEIGHTS = Path("~/Downloads").expanduser()
 MIN_GROUP_BYTES = 50 * 1024 * 1024
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 
@@ -37,7 +37,9 @@ def resolve_model_path(path: Union[str, Path] = DEFAULT_WEIGHTS) -> str:
             raise WeightsError("%s is a vision projector, not a model" % p)
         return str(p)
     if not p.is_dir():
-        raise WeightsError("not a file or directory: %s" % p)
+        raise WeightsError(
+            "not a file or directory: %s (pass a .gguf or a folder of weights)" % p
+        )
 
     files = [
         f for f in p.rglob("*.gguf")
