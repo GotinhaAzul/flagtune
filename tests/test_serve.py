@@ -112,3 +112,68 @@ def test_gateway_serves_chat_models_and_streaming_proxy():
     finally:
         gateway.shutdown()
         backend.shutdown()
+
+
+def test_serve_reaps_the_backend_on_sigterm(tmp_path):
+    """A supervisor stops serve with SIGTERM; llama-server must not survive it."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    models = tmp_path / "models"
+    model_dir = models / "m1"
+    model_dir.mkdir(parents=True)
+    weights = model_dir / "m1.gguf"
+    weights.write_bytes(b"GGUF" + b"\0" * 256)
+    (model_dir / "model.json").write_text(json.dumps({
+        "model": "m1", "name": "M1", "quant": "Q4_K_M", "context": 2048,
+        "files": [{"path": weights.name, "size": weights.stat().st_size}],
+    }))
+    (model_dir / "profile.json").write_text(json.dumps({
+        "model": {"path": str(weights)},
+        "result": {"context": 2048, "command": ["llama-server", "-m", str(weights), "-c", "2048"]},
+    }))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    pidfile = tmp_path / "child.pid"
+    server = bin_dir / "llama-server"
+    server.write_text("#!/bin/sh\necho $$ > '%s'\nexec sleep 60\n" % pidfile)
+    server.chmod(0o755)
+
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, PYTHONPATH=str(root))
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "flagtune", "serve", "m1", "--api-only", "--port", "0",
+         "--dir", str(models), "--llama-bin", str(bin_dir)],
+        cwd=str(root), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = None
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if pidfile.is_file() and pidfile.read_text().strip():
+                child = int(pidfile.read_text().strip())
+                break
+            time.sleep(0.05)
+        assert child, "the fake backend never started"
+        os.kill(child, 0)  # alive
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=20) == 0
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                os.kill(child, 0)
+            except OSError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("llama-server survived SIGTERM")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        if child:
+            try:
+                os.kill(child, signal.SIGKILL)
+            except OSError:
+                pass

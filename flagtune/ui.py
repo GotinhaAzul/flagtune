@@ -1854,11 +1854,22 @@ def run(cfg: Config, host: str, port: int, preload: Optional[dict] = None) -> in
                 st = app.runner.status()
                 print("failed:   %s\n%s\n%s" % (st["error"], st["hint"], st["log_tail"]), flush=True)
         threading.Thread(target=load, daemon=True).start()
+
+    # A supervisor stops this process with SIGTERM, not Ctrl-C; without this
+    # handler the finally block never runs and llama-server keeps the VRAM.
+    def _sigterm(signum, frame):
+        raise KeyboardInterrupt
+
+    previous = None
+    if threading.current_thread() is threading.main_thread():
+        previous = signal.signal(signal.SIGTERM, _sigterm)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
         httpd.server_close()
         app.runner.stop()
         for job in list(app.jobs.values()):
