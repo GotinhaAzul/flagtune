@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-05",
+ "updated": "2026-12-06",
  "note": "Quality ladder, not a fit-maximizer. Each RAM rung is total machine memory and must still leave os_reserve_gb for the OS; context is set so the model loads with headroom and a usable cache. Offload to host RAM is allowed and expected above the VRAM tiers.",
  "ram": [
   {
@@ -19,19 +19,19 @@
    "ram_gb": 16,
    "model": "minicpm5-15b-a2.5b",
    "quant": "Q4_K_M",
-   "context": 16384
+   "context": 131072
   },
   {
    "ram_gb": 32,
    "model": "inkling2-mini",
-   "quant": "UD-IQ3_XXS",
-   "context": 32768
+   "quant": "UD-Q3_K_XL",
+   "context": 131072
   },
   {
    "ram_gb": 64,
    "model": "qwen4-35b-a3b",
    "quant": "UD-IQ3_XXS",
-   "context": 32768
+   "context": 131072
   }
  ],
  "vram": [
@@ -39,13 +39,13 @@
    "vram_gb": 6,
    "model": "spark-x2.6",
    "quant": "Q8_0",
-   "context": 16384
+   "context": 131072
   },
   {
    "vram_gb": 8,
    "model": "bonsai-2.5-27b",
    "quant": "PTQ1_0",
-   "context": 16384
+   "context": 65536
   },
   {
    "vram_gb": 12,
@@ -91,21 +91,21 @@
    "ram_gb": 16,
    "model": "spark-x2.6",
    "quant": "Q8_0",
-   "context": 16384
+   "context": 131072
   },
   {
    "vram_gb": 6,
    "ram_gb": 32,
    "model": "qwen36-35b",
    "quant": "UD-IQ4_XS",
-   "context": 32768
+   "context": 131072
   },
   {
    "vram_gb": 6,
    "ram_gb": 64,
    "model": "qwen36-35b",
    "quant": "UD-IQ4_XS",
-   "context": 32768
+   "context": 131072
   },
   {
    "vram_gb": 8,
@@ -119,14 +119,14 @@
    "ram_gb": 16,
    "model": "bonsai-2.5-27b",
    "quant": "PTQ1_0",
-   "context": 16384
+   "context": 65536
   },
   {
    "vram_gb": 8,
    "ram_gb": 32,
    "model": "inkling2-mini",
-   "quant": "UD-IQ3_XXS",
-   "context": 32768
+   "quant": "UD-Q3_K_XL",
+   "context": 131072
   },
   {
    "vram_gb": 12,
@@ -139,8 +139,8 @@
    "vram_gb": 12,
    "ram_gb": 32,
    "model": "inkling2-mini",
-   "quant": "UD-IQ3_XXS",
-   "context": 65536
+   "quant": "UD-Q3_K_XL",
+   "context": 131072
   },
   {
    "vram_gb": 16,
@@ -210,7 +210,7 @@
     },
     {
      "model": "inkling2-mini",
-     "quant": "UD-IQ3_XXS",
+     "quant": "UD-Q3_K_XL",
      "context": 131072,
      "noted": true,
      "note": "Long context: 1M native; 64K fits fully on a 16 GB card, 128K with a few experts on the host."
