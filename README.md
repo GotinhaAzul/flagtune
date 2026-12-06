@@ -221,7 +221,7 @@ The long version, including the measurements behind the rules:
 
 ## Status
 
-0.2.5 — a native desktop app (Rust + [Tauri](https://tauri.app)) and a single
+0.2.6 — a native desktop app (Rust + [Tauri](https://tauri.app)) and a single
 binary CLI, ported from the original Python package, now with a Pi agent mode in
 the chat and a profile screen before every install. Early software: the API and the catalog format
 may change between releases. CI runs lint and tests on Linux and Windows; the
