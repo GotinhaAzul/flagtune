@@ -598,7 +598,7 @@ impl TuneTracker {
         if let Some(c) = self.re.validate.captures(line) {
             self.phase("validate");
             self.data.insert("context".into(), json!(c[1].parse::<i64>().unwrap_or(0)));
-            self.data.insert("current".into(), json!(format!("contexto {}", &c[1])));
+            self.data.insert("current".into(), json!(format!("context {}", &c[1])));
             return true;
         }
         if line.starts_with("context validated by placement probe") {

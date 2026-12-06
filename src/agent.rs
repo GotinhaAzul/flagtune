@@ -363,7 +363,7 @@ fn translate(rec: &Value) -> Vec<Value> {
             vec![json!({"type": "done", "status": if rec["aborted"].as_bool().unwrap_or(false) { "Cancelled" } else { "Done" }})]
         }
         "response" if rec["success"] == false => {
-            let msg = rec["error"].as_str().unwrap_or("comando recusado").to_string();
+            let msg = rec["error"].as_str().unwrap_or("command refused").to_string();
             let mut out = vec![json!({"type": "error", "message": msg, "recoverable": false})];
             if rec["command"] == "prompt" {
                 out.push(json!({"type": "done", "status": "Error"}));
@@ -668,7 +668,7 @@ pub fn install(
     let Some((name, sha)) = asset() else {
         return fail(format!("Pi has no build for {} {}", std::env::consts::OS, std::env::consts::ARCH));
     };
-    let io = |e: std::io::Error| crate::install::InstallError::Failed(format!("instalando o Pi: {e}"));
+    let io = |e: std::io::Error| crate::install::InstallError::Failed(format!("installing Pi: {e}"));
     let root = install_dir();
     let url = format!("{}/{PI_REPO}/releases/download/v{PI_VERSION}/{name}", crate::llama::download_base());
     let remote = RemoteFile { path: name.to_string(), size: 0, sha256: sha.to_string() };
