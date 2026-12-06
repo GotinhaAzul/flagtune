@@ -141,21 +141,48 @@ fn own_bin() -> PathBuf {
     install_dir().join(PI_VERSION).join(paths::exe_name("pi"))
 }
 
-/// The `pi` binary: the app setting, `FLAGTUNE_PI`, flagtune's own copy, PATH.
+/// The `pi` binary: the first of the app setting, `FLAGTUNE_PI`, flagtune's
+/// own copy and PATH that accepts the arguments a session passes
+/// (`--mode rpc --version` prints Pi's version). A candidate that does not
+/// (a broken shim, `mise` itself, a wrapper that is not Pi) is skipped instead
+/// of being advertised and then failing every session.
 pub fn find_pi() -> Option<PathBuf> {
     let set = settings::load().get("pi_bin").and_then(|v| v.as_str()).map(String::from).filter(|s| !s.trim().is_empty());
     let env = std::env::var("FLAGTUNE_PI").ok().filter(|s| !s.trim().is_empty());
-    for c in [set, env].into_iter().flatten() {
-        let p = paths::expand_user(&c);
-        if p.is_file() {
-            return Some(p);
+    let mut cands: Vec<PathBuf> = [set, env].into_iter().flatten().map(|c| paths::expand_user(&c)).collect();
+    cands.push(own_bin());
+    cands.extend(paths::which("pi"));
+    first_usable(&cands)
+}
+
+/// The first candidate that is a file and runs as Pi. Results are cached by
+/// path and mtime: `status()` is polled every few seconds.
+fn first_usable(cands: &[PathBuf]) -> Option<PathBuf> {
+    static SEEN: Mutex<Option<HashMap<PathBuf, (f64, bool)>>> = Mutex::new(None);
+    cands.iter().filter(|p| p.is_file()).find_map(|p| {
+        let mtime = paths::mtime(p);
+        if let Some((m, ok)) = SEEN.lock().unwrap().get_or_insert_with(HashMap::new).get(p) {
+            if *m == mtime {
+                return ok.then(|| p.clone());
+            }
         }
-    }
-    let own = own_bin();
-    if own.is_file() {
-        return Some(own);
-    }
-    paths::which("pi")
+        let ok = looks_like_version(&run_pi(p, &["--mode", "rpc", "--version"]));
+        SEEN.lock().unwrap().get_or_insert_with(HashMap::new).insert(p.clone(), (mtime, ok));
+        ok.then(|| p.clone())
+    })
+}
+
+/// `pi --version` prints a version (`1.8.0`, `pi 1.8.0`); a usage text or an
+/// error does not count.
+fn looks_like_version(out: &str) -> bool {
+    let first = out.lines().next().unwrap_or("").trim();
+    !first.is_empty()
+        && first.len() < 64
+        && first.split_whitespace().any(|w| {
+            let w = w.trim_start_matches('v');
+            let parts: Vec<&str> = w.split('.').collect();
+            parts.len() >= 2 && parts.iter().take(2).all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        })
 }
 
 /// The folder the agent works in: the app setting, or flagtune's own.
@@ -197,12 +224,17 @@ pub fn tools() -> &'static str {
     }
 }
 
-/// The command that starts Pi. npm's shims (`pi.cmd` on Windows, a symlink
-/// elsewhere) are resolved to `node <cli.js>` when the package is beside
-/// them, so no cmd.exe sits between flagtune and Pi.
+/// The command that starts Pi. On Unix that is the path exactly as found:
+/// a symlink or a multiplexing shim (mise, asdf, Homebrew) decides what to
+/// run from argv[0], so resolving it would run `mise --mode rpc` instead of
+/// Pi. On Windows npm's `pi.cmd` shim is resolved to `node <cli.js>` when the
+/// package is beside it, so no cmd.exe sits between flagtune and Pi.
 fn launch(bin: &Path) -> Vec<String> {
+    let is_shim = bin.extension().map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")).unwrap_or(false);
+    if !is_shim && !cfg!(windows) {
+        return vec![paths::absolute(bin).to_string_lossy().into_owned()];
+    }
     let real = plain(&std::fs::canonicalize(bin).unwrap_or_else(|_| bin.to_path_buf()));
-    let is_shim = real.extension().map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")).unwrap_or(false);
     if is_shim {
         let dir = real.parent().unwrap_or(Path::new("."));
         // npm global prefix (shim next to node_modules) or a local .bin.
@@ -667,14 +699,69 @@ pub fn install(
     Ok(bin)
 }
 
-/// The installed Pi version, for the job log.
+/// The Pi version, run exactly the way a session starts it ("" if it does not run).
 pub fn version(bin: &Path) -> String {
-    procs::run_capture(&[&bin.to_string_lossy(), "--version"], Duration::from_secs(20)).unwrap_or_default().trim().to_string()
+    run_pi(bin, &["--version"])
+}
+
+/// Run Pi the way a session launches it; its stdout, or "" on failure.
+fn run_pi(bin: &Path, args: &[&str]) -> String {
+    let argv = launch(bin);
+    let argv: Vec<&str> = argv.iter().map(String::as_str).chain(args.iter().copied()).collect();
+    procs::run_capture(&argv, Duration::from_secs(20)).unwrap_or_default().trim().to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_output_is_recognised() {
+        assert!(looks_like_version("1.8.0"));
+        assert!(looks_like_version("pi 0.70.2\n"));
+        assert!(looks_like_version("v1.2"));
+        assert!(!looks_like_version(""));
+        assert!(!looks_like_version("Usage: mise [OPTIONS] [TASK] [COMMAND]"));
+        assert!(!looks_like_version("error: unexpected argument '--mode' found"));
+    }
+
+    /// A mise-style shim: one program that decides what to be from argv[0].
+    /// Resolving the symlink (as flagtune used to) turns `pi --mode rpc`
+    /// into `mise --mode rpc`, which fails; the path as found works.
+    #[cfg(unix)]
+    #[test]
+    fn a_multiplexing_shim_keeps_its_name() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("mise");
+        std::fs::write(
+            &real,
+            "#!/bin/sh\ncase \"$(basename \"$0\")\" in\n  pi) for a; do [ \"$a\" = --version ] && echo 1.8.0; done; exit 0;;\n  *) [ \"$1\" = --version ] && { echo '2026.11.8 linux-x64'; exit 0; }\n     echo \"error: unexpected argument '$1' found\" >&2; exit 2;;\nesac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let shims = d.path().join("shims");
+        std::fs::create_dir(&shims).unwrap();
+        let shim = shims.join("pi");
+        symlink(&real, &shim).unwrap();
+
+        // The way it is launched now: argv[0] stays `pi`.
+        assert_eq!(launch(&shim), [shim.to_string_lossy().into_owned()]);
+        assert_eq!(version(&shim), "1.8.0");
+        assert!(looks_like_version(&run_pi(&shim, &["--mode", "rpc", "--version"])));
+        // The old way, canonicalized: argv[0] becomes `mise` and `--mode rpc` is rejected.
+        let resolved = std::fs::canonicalize(&shim).unwrap();
+        let old = procs::run_capture(&[&resolved.to_string_lossy(), "--mode", "rpc", "--version"], Duration::from_secs(5));
+        assert_eq!(old, None, "the resolved shim must fail, or this test proves nothing");
+        // `mise` itself answers a bare --version with a version, so validation probes with the session's flags.
+        assert!(looks_like_version(&version(&resolved)));
+        assert_eq!(first_usable(&[resolved.clone(), shim.clone()]), Some(shim.clone()));
+        // Validation: a candidate that does not answer as Pi is skipped for the next one.
+        let broken = d.path().join("not-pi");
+        symlink(&real, &broken).unwrap();
+        assert_eq!(first_usable(&[broken.clone(), d.path().join("missing"), shim.clone()]), Some(shim.clone()));
+        assert_eq!(first_usable(&[broken]), None);
+    }
 
     #[test]
     fn every_pi_build_is_pinned_by_hash() {

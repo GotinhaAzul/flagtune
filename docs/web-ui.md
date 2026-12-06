@@ -84,8 +84,10 @@ the chat then offers **Install Pi**.
 When the sandbox is missing or fails to start, Pi runs with the user's own
 permissions, the chat says so ("no sandbox") and `<data dir>/logs/agent.log`
 records why. flagtune finds `pi` in the `pi_bin` setting, `FLAGTUNE_PI`, its own
-copy, or `PATH` (npm's `.cmd` shims on Windows are run through `node`
-directly).
+copy, or `PATH`, and takes the first one that answers `--version` with a version,
+so a broken candidate is skipped rather than advertised. It runs the path as found:
+shims that pick the program from their name (mise, asdf) keep working. npm's `.cmd`
+shims on Windows are run through `node` directly.
 
 API: `GET /api/agent` (status), `POST /api/agent/install` (a job),
 `POST /api/agent/sessions` (`{"model"?}`), `POST /api/agent/sessions/<id>/turns`
