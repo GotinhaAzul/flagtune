@@ -1,8 +1,15 @@
 # The web app
 
+The desktop app opens this page in a native window. Without a desktop (or to
+reach it from a phone) serve it to a browser:
+
 ```
 flagtune ui --port 8090 --llama-bin /path/to/llama.cpp/bin
 ```
+
+The llama.cpp folder can also be chosen on the page (it is saved in
+`settings.json` in the flagtune data folder, `POST /api/settings`); a
+`--llama-bin` flag wins over it.
 
 One local page (pt-BR, works on a phone, no build step, no CDN) for the whole
 path. The first visit is an onboarding wizard (a page, not a modal): welcome +
@@ -15,7 +22,7 @@ that the page has Início (the one primary action, **Instalar e conversar** /
 **Conversar**, the library, the gateway URL), Modelos (the catalog and
 **Trazer o seu**), Conversa, and Conectar (copy-paste harness setup).
 
-The look is built on the Lively UI kit (`flagtune/web/lively/`: `kit.css`,
+The look is built on the Lively UI kit (`web/lively/`: `kit.css`,
 `kit.js`, `sprites.js`, Geist fonts) with flagtune's own skin: a violet night
 with one signal-lime accent, a dot grid, keycap buttons, LED meters for tok/s, a
 top pill nav (a floating dock on phones), a radio mascot, and a pixel "tuner" on

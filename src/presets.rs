@@ -1,0 +1,72 @@
+//! Tuning presets: the three products the tool ships with.
+//!
+//! A preset is a policy bundle, not a magic mode: it fixes what may be traded
+//! away (KV precision, context, VRAM headroom) and how throughput is scored.
+//! Quality-affecting choices are constraints, never objectives.
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Preset {
+    pub name: &'static str,
+    pub tagline: &'static str,
+    pub kv_types: &'static [&'static str],
+    /// None = largest that fits.
+    pub context: Option<i64>,
+    pub headroom_mib: i64,
+    pub weight_tg: f64,
+    pub weight_pp: f64,
+    pub allow_partial: bool,
+}
+
+impl Preset {
+    /// Weighted, scale-free score inside one measurement stage.
+    pub fn score(&self, tg: f64, pp: f64, best_tg: f64, best_pp: f64) -> f64 {
+        let tg_part = if best_tg > 0.0 { tg / best_tg } else { 0.0 };
+        let pp_part = if best_pp > 0.0 { pp / best_pp } else { 0.0 };
+        self.weight_tg * tg_part + self.weight_pp * pp_part
+    }
+}
+
+pub const NAMES: [&str; 3] = ["balanced", "fastest", "quality"];
+
+pub fn all() -> [Preset; 3] {
+    [
+        Preset {
+            name: "fastest",
+            tagline: "everything for decode speed; KV precision and context may drop",
+            kv_types: &["q8_0", "q4_0"],
+            context: Some(8192),
+            headroom_mib: 256,
+            weight_tg: 0.8,
+            weight_pp: 0.2,
+            allow_partial: true,
+        },
+        Preset {
+            name: "balanced",
+            tagline: "q8_0 KV, aim for 64K context, step down only if it does not fit",
+            kv_types: &["q8_0"],
+            context: Some(65536),
+            headroom_mib: 512,
+            weight_tg: 0.5,
+            weight_pp: 0.5,
+            allow_partial: false,
+        },
+        Preset {
+            name: "quality",
+            tagline: "q8_0 KV, largest context that fits, 1 GiB headroom",
+            kv_types: &["q8_0"],
+            context: None,
+            headroom_mib: 1024,
+            weight_tg: 0.3,
+            weight_pp: 0.7,
+            allow_partial: false,
+        },
+    ]
+}
+
+pub fn get(name: &str) -> Result<Preset, String> {
+    all().into_iter().find(|p| p.name == name).ok_or_else(|| format!("unknown preset {name:?} (choose fastest, balanced, quality)"))
+}
+
+pub fn exists(name: &str) -> bool {
+    get(name).is_ok()
+}

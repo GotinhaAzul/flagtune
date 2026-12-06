@@ -12,8 +12,8 @@
 <p align="center">
   <a href="https://github.com/GotinhaAzul/flagtune/actions/workflows/ci.yml"><img src="https://github.com/GotinhaAzul/flagtune/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/python-3.9%2B-blue.svg" alt="Python 3.9+">
-  <img src="https://img.shields.io/badge/platform-linux-blue.svg" alt="Linux">
+  <a href="https://github.com/GotinhaAzul/flagtune/releases/latest"><img src="https://img.shields.io/github/v/release/GotinhaAzul/flagtune" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-linux%20%7C%20windows%20%7C%20macos-blue.svg" alt="Linux, Windows, macOS">
   <a href="#contributing"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
 </p>
 
@@ -27,8 +27,9 @@
 flagtune takes a machine from nothing to a working local model. It reads the
 hardware, chooses the best model and quant that actually fit, downloads that one
 GGUF, finds the fastest llama.cpp flags for it, and serves a chat with an
-OpenAI-compatible endpoint. No cloud, no telemetry, no config file — one command
-and a local page.
+OpenAI-compatible endpoint. No cloud, no telemetry, no config file: a native
+desktop app for Linux, Windows and macOS, written in Rust, that is also a
+single-binary command line.
 
 The tuning engine is what makes the shortcut honest. "Best llama.cpp flags" from
 a blog post were measured on a different card, driver and model file, so they do
@@ -48,8 +49,8 @@ run it:
   llama-server -m model.gguf -c 32768 -ngl 43 -t 6 -b 1024 -ub 1024 -ctk q8_0 -ctv q8_0 -fa on
 ```
 
-No dependencies, no service. It reads a model file and runs the binary you point
-it at.
+No runtime, no service. It reads a model file and runs the llama.cpp binary you
+point it at.
 
 ## Why it exists
 
@@ -73,32 +74,62 @@ it at.
 
 ## Quick start
 
-You need Python 3.9+ and a [llama.cpp](https://github.com/ggml-org/llama.cpp)
-build containing `llama-bench` (and `llama-server` for the context check).
+**Download the app** for your system from the
+[latest release](https://github.com/GotinhaAzul/flagtune/releases/latest):
+
+| System | File |
+|---|---|
+| Windows 10/11 | `flagtune_*_x64-setup.exe` (or the `.msi`) |
+| macOS, Apple Silicon / Intel | `flagtune_*_aarch64.dmg` / `flagtune_*_x64.dmg` |
+| Ubuntu, Debian | `flagtune_*_amd64.deb` |
+| Fedora, openSUSE | `flagtune-*.x86_64.rpm` |
+| Any Linux | `flagtune_*_amd64.AppImage` |
+| A Linux server without a desktop | `flagtune-cli-*-linux-*.tar.gz` |
+
+flagtune installs [llama.cpp](https://github.com/ggml-org/llama.cpp) for you during
+onboarding: it picks the official build for your GPU (CUDA with its runtime for
+NVIDIA, Vulkan for AMD and Intel, Metal on a Mac, CPU otherwise), checks its
+SHA-256, unpacks it into flagtune's data folder and confirms it sees the GPU before
+the model download starts. Already have llama.cpp? flagtune finds it on `PATH` or in
+`LLAMA_BIN`, or you can pick its folder in the app.
+
+Open flagtune. It checks the hardware, recommends one model, shows the size before
+downloading, tunes it with live progress, and ends in a chat. The builds are not
+code-signed yet: on Windows choose *More info → Run anyway*; on macOS right-click
+the app and choose *Open* the first time.
+
+The app is also the command line. Run without arguments it opens the window; with
+a subcommand it is the CLI (on macOS the binary is
+`/Applications/flagtune.app/Contents/MacOS/flagtune`):
+
+```bash
+flagtune llama                    # install the llama.cpp build for this GPU
+flagtune pick                     # what should this machine run?
+flagtune install                  # download + tune the pick
+flagtune serve                    # chat + OpenAI-compatible /v1
+flagtune ui --host 0.0.0.0        # the app in a browser, e.g. on a headless box
+```
+
+Already have weights? `flagtune tune model.gguf --llama-bin DIR` tunes them in
+place; `doctor` prints the hardware, and `tune --dry-run` prints the plan and the
+exact commands without loading anything.
+
+### Build from source
+
+You need Rust 1.92+. The desktop build also needs the system WebView headers on
+Linux (`libwebkit2gtk-4.1-dev`; on Windows and macOS the WebView ships with the
+OS).
 
 ```bash
 git clone https://github.com/GotinhaAzul/flagtune.git
 cd flagtune
-python3 -m flagtune ui --port 8090
+cargo run --release                              # the desktop app
+cargo run --release -- doctor                    # the CLI
+cargo build --release --no-default-features      # CLI + browser UI only, no WebView needed
 ```
 
-That opens the local page: it checks the hardware, recommends one model, shows
-the size before downloading, tunes it with live progress, and ends in a chat.
-No install step is required — `python3 -m flagtune` runs from the checkout; or
-`pip install .` to get the `flagtune` command. If llama.cpp is not on `PATH`,
-pass `--llama-bin /path/to/llama.cpp/build/bin` (or set `LLAMA_BIN`).
-
-The same path without a browser:
-
-```bash
-flagtune pick                     # what should this machine run?
-flagtune install                  # download + tune the pick
-flagtune serve                    # chat + OpenAI-compatible /v1
-```
-
-Already have weights? `python3 -m flagtune tune model.gguf --llama-bin DIR`
-tunes them in place; `doctor` prints the hardware, and `tune --dry-run` prints
-the plan and the exact commands without loading anything.
+Installers come from the [Tauri CLI](https://v2.tauri.app/reference/cli/):
+`npm install -g @tauri-apps/cli@2 && tauri build`.
 
 ## The one-click path
 
@@ -138,10 +169,12 @@ More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 
 ## Web app
 
-`flagtune ui` serves a single local page (pt-BR, phone-friendly, no build step,
-no CDN): a first-run onboarding wizard, the model library, presets, live tune
-progress, chat, and copy-paste harness setup. The CLI and JSON output are
-English; the web interface currently ships in Portuguese.
+The desktop window and `flagtune ui` show the same local page (pt-BR,
+phone-friendly, no build step, no CDN): a first-run onboarding wizard, the model
+library, presets, live tune progress, chat, and copy-paste harness setup. The
+window talks to a server bound to `127.0.0.1` only; `flagtune ui --host` serves
+the same page to a browser on another device. The CLI and JSON output are
+English; the interface currently ships in Portuguese.
 
 <p align="center">
   <img src="docs/hero.jpg" alt="the onboarding wizard with hardware checks" width="720">
@@ -155,8 +188,11 @@ Paste this into a coding agent with shell access:
 
 ```text
 Set up flagtune on this machine:
-1. Clone https://github.com/GotinhaAzul/flagtune.git and install it with `pip install .`.
-2. Find or build llama.cpp (llama-bench and llama-server) and export LLAMA_BIN.
+1. Download the right flagtune build from
+   https://github.com/GotinhaAzul/flagtune/releases/latest (the CLI tarball on
+   a machine without a desktop), or build it with `cargo build --release`.
+2. Run `flagtune llama --dry-run`, show me which llama.cpp build it picked, then
+   `flagtune llama --yes` (or point LLAMA_BIN at an existing build).
 3. Run `flagtune doctor` and fix what it reports.
 4. Run `flagtune pick` and tell me which model it recommends, but do not
    download anything yet.
@@ -180,15 +216,15 @@ The long version, including the measurements behind the rules:
 
 ## Status
 
-0.1.0 — the one-click path from hardware to a tuned model and a chat, and the
-llama.cpp tuning engine underneath: hardware detection, engine recommendation
-for dense and MoE placements, three presets. Early software: the API and the
-catalog format may change between releases. CI runs the suite on Linux with
-Python 3.9 through 3.13; macOS is not in the matrix yet.
+0.2.0 — a native desktop app (Rust + [Tauri](https://tauri.app)) and a single
+binary CLI, ported from the original Python package with the same commands,
+flags, output and web interface. Early software: the API and the catalog format
+may change between releases. CI runs lint and tests on Linux and Windows; the
+release workflow also builds macOS, but macOS runners have not been available
+to this repository, so the macOS builds are not verified yet.
 
-Known limits: llama.cpp only (other engines are ranked, not tuned); no AMD/Apple
-VRAM detection yet (pass `--vram-mib`); single GPU; no draft-model tuning. The
-list lives in [docs/usage.md#limits](docs/usage.md#limits).
+Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no draft-model tuning. The list
+lives in [docs/usage.md#limits](docs/usage.md#limits).
 
 ## Documentation
 
@@ -201,10 +237,11 @@ list lives in [docs/usage.md#limits](docs/usage.md#limits).
 
 Issues and PRs are welcome — hardware reports are especially useful: open an
 issue with the output of `flagtune doctor`, the model, and the tune report.
-Tests are hermetic (fake `llama-bench`, fake Hugging Face), so they run anywhere:
+Tests are hermetic (fake `llama-bench`, synthetic GGUFs, no network), so they run
+anywhere:
 
 ```bash
-python3 -m pytest tests/ -q
+cargo test
 ```
 
 The catalog (`catalog/models.json`, `catalog/tiers.json`) is data; adding a model

@@ -6,7 +6,7 @@ been tuned. A relative path lives inside that folder (a catalog download or a
 copied import); an absolute path is a *linked* model that stays where you keep
 it, so flagtune never moves or deletes it.
 
-The default root is `~/.local/share/flagtune/models`; change it with `--dir` or
+The default root is `~/.local/share/flagtune/models` on Linux, `~/Library/Application Support/flagtune/models` on macOS, `%LOCALAPPDATA%\flagtune\models` on Windows; change it with `--dir` or
 `FLAGTUNE_MODELS`.
 
 ## Bring your own

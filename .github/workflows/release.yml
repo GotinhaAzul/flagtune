@@ -1,0 +1,166 @@
+name: release
+
+# Push a tag like v0.2.0 (it must match the version in Cargo.toml). The
+# desktop installers for Linux, Windows and macOS, plus CLI-only Linux
+# builds, are attached to one GitHub release, which is published once the
+# builds finish. A platform whose runner never starts is left out instead of
+# holding the release back.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing tag to (re)build, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  create-release:
+    name: draft release
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: tag matches Cargo.toml
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match Cargo.toml version $version"
+            exit 1
+          fi
+      - name: create (or reuse) the draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "flagtune $TAG" --notes-file - <<'NOTES'
+          ## Install
+
+          | System | File |
+          |---|---|
+          | Windows 10/11 | `flagtune_*_x64-setup.exe` (or the `.msi`) |
+          | macOS (Apple Silicon) | `flagtune_*_aarch64.dmg` |
+          | macOS (Intel) | `flagtune_*_x64.dmg` |
+          | Ubuntu / Debian | `flagtune_*_amd64.deb` |
+          | Fedora / openSUSE | `flagtune-*.x86_64.rpm` |
+          | Any Linux | `flagtune_*_amd64.AppImage` |
+          | Linux server, no desktop | `flagtune-cli-*-linux-*.tar.gz` |
+
+          The app installs the right [llama.cpp](https://github.com/ggml-org/llama.cpp) build for your GPU during onboarding (or run `flagtune llama`).
+          The builds are not code-signed yet: Windows SmartScreen asks for "More info → Run anyway", and on macOS right-click the app and choose Open the first time.
+
+          The same binary is the command line: `flagtune --help`.
+          NOTES
+          fi
+          echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: desktop · ${{ matrix.name }}
+    needs: create-release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux x64
+            os: ubuntu-22.04
+            args: ""
+          - name: windows x64
+            os: windows-latest
+            args: ""
+          - name: macos arm64
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+            rust_target: aarch64-apple-darwin
+          - name: macos x64
+            os: macos-latest
+            args: --target x86_64-apple-darwin
+            rust_target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - name: webview build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust_target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: tauri cli
+        run: npm install -g @tauri-apps/cli@2
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: tauri
+          releaseId: ${{ needs.create-release.outputs.id }}
+          args: ${{ matrix.args }}
+
+  cli:
+    name: cli · ${{ matrix.arch }}
+    needs: create-release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-22.04
+          - arch: aarch64
+            os: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build (no window, no WebView dependency)
+        run: cargo build --release --locked --no-default-features
+      - name: package and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="flagtune-cli-${TAG#v}-linux-${{ matrix.arch }}"
+          mkdir "$name"
+          cp target/release/flagtune README.md LICENSE "$name/"
+          tar czf "$name.tar.gz" "$name"
+          gh release upload "$TAG" "$name.tar.gz" --clobber
+
+  publish:
+    name: publish
+    needs: [create-release, desktop, cli]
+    if: always() && needs.create-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: publish when at least one build landed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          assets=$(gh release view "$TAG" --json assets -q '.assets | length')
+          echo "desktop: ${{ needs.desktop.result }} · cli: ${{ needs.cli.result }} · $assets asset(s)"
+          if [ "$assets" -eq 0 ]; then
+            echo "::error::no build uploaded anything; the release stays a draft"
+            exit 1
+          fi
+          gh release edit "$TAG" --draft=false --latest

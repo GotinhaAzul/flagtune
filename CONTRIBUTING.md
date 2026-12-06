@@ -9,18 +9,28 @@ Thanks for taking the time. Two things make a contribution easy to review:
 
 ## Development
 
-No dependencies beyond Python 3.9+ and pytest.
+You need Rust 1.92+. On Linux the desktop build also needs `libwebkit2gtk-4.1-dev`
+(and `libxdo-dev`, `librsvg2-dev`); `--no-default-features` builds the CLI and
+browser UI without any of that.
 
 ```bash
 git clone https://github.com/GotinhaAzul/flagtune.git
 cd flagtune
-python3 -m pytest tests/ -q
-python3 -m flagtune --help
+cargo test                                   # the whole suite
+cargo clippy --all-targets -- -D warnings    # what CI enforces, plus cargo fmt --check
+cargo run -- --help                          # the CLI
+cargo run                                    # the desktop window
 ```
 
-The package is `flagtune/`, tests are `tests/`, and the catalog is plain JSON in
-`catalog/`. Run from the repository root; `python3 -m flagtune` is the entry
-point, no install required.
+Code lives in `src/` (one module per concern: `gguf`, `planner`, `search`,
+`placement`, `catalog`, `install`, `library`, `app` for jobs and the model runner,
+`web` for HTTP, `desktop` for the Tauri window, `cli`). The page is
+`web/ui.html` plus the Lively kit in `web/lively/`, embedded into the binary at
+build time. The catalog is plain JSON in `catalog/`, also embedded;
+`FLAGTUNE_CATALOG` / `FLAGTUNE_TIERS` point at a local copy while you edit it.
+
+Releases: bump `version` in `Cargo.toml`, then push a tag `vX.Y.Z`. The release
+workflow builds the installers and publishes the GitHub release.
 
 ## Hardware reports
 
@@ -46,8 +56,8 @@ there should say which budget the rung is for and why that model wins it.
 
 ## Style
 
-- Python 3.9 compatible, standard library only. No new runtime dependency without
-  a discussion first.
+- Few dependencies, all pure Rust where possible (rustls, not OpenSSL). No new
+  dependency without a discussion first.
 - Keep user-facing errors one sentence and actionable, with the flag that fixes
   them.
 - The web app has no build step and no CDN; keep it that way.

@@ -1,0 +1,55 @@
+[package]
+name = "flagtune"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.92"
+description = "The easiest path to a local AI: pick the model that fits, download it, tune llama.cpp, and chat."
+license = "MIT"
+repository = "https://github.com/GotinhaAzul/flagtune"
+readme = "README.md"
+keywords = ["llama-cpp", "gguf", "local-llm", "benchmark", "autotune"]
+categories = ["command-line-utilities", "science"]
+default-run = "flagtune"
+
+[[bin]]
+name = "flagtune"
+path = "src/main.rs"
+
+[features]
+default = ["desktop"]
+# The native window (Tauri). Without it the binary is the CLI plus the
+# browser web app (`flagtune ui`), and needs no WebView/GTK at build time.
+desktop = ["dep:tauri", "dep:tauri-build", "dep:open"]
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6"
+flate2 = "1"
+fs4 = "0.13"
+open = { version = "5", optional = true }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+ureq = { version = "2.12", default-features = false, features = ["tls", "proxy-from-env", "json"] }
+tauri = { version = "2", optional = true, features = [] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = ["Win32_System_Console"] }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true, features = [] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

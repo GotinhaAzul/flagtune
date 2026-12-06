@@ -67,6 +67,7 @@ ladder (`catalog/tiers.json`) with three tables — RAM only, VRAM, and RAM + VR
 path: pick, download that one GGUF, tune it, and write a profile.
 
 ```
+flagtune llama
 flagtune pick
 flagtune tiers
 flagtune install
@@ -78,8 +79,20 @@ flagtune serve
 downloads with resume and size/SHA verification, then runs the normal tune.
 `--dry-run` shows the files and the tune command without downloading; `--no-tune`
 stops after the download; `--vision` adds the mmproj; `--dir` changes the cache
-(default `~/.local/share/flagtune/models`). If `llama-bench` is not installed it
+(default `~/.local/share/flagtune/models` on Linux, `~/Library/Application Support/flagtune/models` on macOS, `%LOCALAPPDATA%\flagtune\models` on Windows). If `llama-bench` is not installed it
 keeps the download and prints the exact tune command.
+
+`llama` installs llama.cpp itself: it reads the GPU vendor, the CUDA version the
+NVIDIA driver supports and the compute capability, then takes the matching
+official release asset (CUDA plus its `cudart` runtime archive, Vulkan, Metal or
+CPU; never a CUDA newer than the driver when an older build exists, and no CUDA
+13 for GPUs older than Turing). The archives are checked against GitHub's
+SHA-256, unpacked flat into `<data>/llama.cpp/<tag>-<variant>/`, and
+`llama-server --list-devices` must show the GPU before the folder is saved as the
+default. `--dry-run` shows the pick, `--backend cuda|vulkan|metal|cpu` overrides
+it, and `--tag` picks another release (`latest` for the newest; the default is
+the release flagtune was tested with, also settable with `FLAGTUNE_LLAMA_TAG`).
+The app runs the same step automatically before the first model download.
 
 If the weights are already on disk, skip all of that: `flagtune local FILE_OR_DIR`
 tunes them directly. A folder is searched for one model (mmproj and MTP siblings

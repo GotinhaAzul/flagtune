@@ -5,40 +5,56 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  lint:
+    name: fmt · clippy
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: webview build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - name: clippy (desktop app)
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: clippy (CLI only)
+        run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
+
   test:
-    name: test · py${{ matrix.python }}
-    runs-on: ubuntu-24.04
+    name: test · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        os: [ubuntu-22.04, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: install pytest
-        run: python -m pip install --quiet pytest
+      - uses: dtolnay/rust-toolchain@stable
+      - name: webview build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+      - uses: Swatinem/rust-cache@v2
       - name: tests
-        run: python -m pytest tests/ -q
-
-  smoke:
-    name: smoke · cli entry points
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: help and offline commands
+        run: cargo test --locked
+      - name: offline smoke
+        shell: bash
         run: |
-          python -m flagtune --help
-          python -m flagtune tune --help
-          python -m flagtune serve --help
-          python -m flagtune models --matrix
-          python -m flagtune tiers
-      - name: doctor (exit 1 means llama.cpp is missing, expected on a runner)
-        run: |
-          python -m flagtune doctor
-          test $? -le 1
+          B=target/debug/flagtune
+          $B --version
+          $B --help
+          $B tune --help
+          $B models --matrix
+          $B tiers
+          $B doctor
+          $B pick --vram-mib 16384 --ram-mib 32768
+          $B install --dry-run --vram-mib 8192 --ram-mib 16384 || true
