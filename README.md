@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/hero.jpg" alt="flagtune's first-run screen: hardware checks on the left, the five-step onboarding on top — choose a model, download it, tune it, chat" width="860">
+  <img src="docs/hero.jpg" alt="flagtune's first-run screen: hardware checks and the onboarding steps — choose a model, download it, tune it, chat" width="860">
 </p>
 
 <h1 align="center">flagtune</h1>
@@ -221,16 +221,23 @@ The long version, including the measurements behind the rules:
 
 ## Status
 
-0.2.6 — a native desktop app (Rust + [Tauri](https://tauri.app)) and a single
-binary CLI, ported from the original Python package, now with a Pi agent mode in
-the chat and a profile screen before every install. Early software: the API and the catalog format
-may change between releases. CI runs lint and tests on Linux and Windows; the
-release workflow also builds macOS, but macOS runners have not been available
-to this repository, so the macOS builds (and the macOS agent sandbox) are not
-verified yet.
+0.3.0 — the first public release: a native desktop app (Rust +
+[Tauri](https://tauri.app)) and a single-binary CLI, with an English interface, a
+Pi agent mode in the chat, and a catalog checked against Hugging Face. This
+release hardened the failure paths: resumable downloads that verify every file,
+a folder per quant, cancel and shutdown that leave nothing running, and
+`flagtune clean` for the downloaded llama.cpp/Pi builds.
 
-Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no draft-model tuning. The list
-lives in [docs/usage.md#limits](docs/usage.md#limits).
+Early software: the API and the catalog format may change between releases. CI
+runs lint, an MSRV check and the tests on Linux and Windows; the release workflow
+also builds macOS, but macOS runners have not been available to this repository,
+so the macOS builds (and the macOS agent sandbox) are not verified yet.
+
+Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no
+draft-model tuning; the tier ladder and speed claims were measured on one
+reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); the web app's `/api` has no
+login, so expose `flagtune ui` only on a network you trust. The list lives in
+[docs/usage.md#limits](docs/usage.md#limits).
 
 ## Documentation
 
@@ -243,15 +250,17 @@ lives in [docs/usage.md#limits](docs/usage.md#limits).
 
 Issues and PRs are welcome — hardware reports are especially useful: open an
 issue with the output of `flagtune doctor`, the model, and the tune report.
-Tests are hermetic (fake `llama-bench`, synthetic GGUFs, no network), so they run
-anywhere:
+Tests are hermetic (fake `llama-bench`, a fake Hugging Face server, synthetic
+GGUFs, no network), so they run anywhere:
 
 ```bash
 cargo test
 ```
 
-The catalog (`catalog/models.json`, `catalog/tiers.json`) is data; adding a model
-is a PR that needs file sizes, a KV slope and a source for both.
+The catalog (`catalog/models.json`, `catalog/tiers.json`) is data; a catalog PR
+cites a source for every size, context and KV slope, and `cargo test` checks the
+rest. Build, lint, catalog rules and running the web app headless:
+[CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ## License
 

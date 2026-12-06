@@ -275,6 +275,12 @@ reload costs a few seconds.
   headroom, context); if you need to compare models or quants, that is a
   different tool.
 * No AMD/Apple VRAM detection yet (CPU tuning works; pass `--vram-mib`).
+* The catalog's tier ladder and speed claims come from one reference machine
+  (RTX 5060 Ti 16 GB, Ryzen 5 5500, 32 GB RAM); the fit arithmetic is general,
+  the "this model wins this budget" choices are editorial. Sizes were checked
+  against Hugging Face on 2026-12-06.
+* The web app's `/api` has no login (`--api-key` guards `/v1` only); bind it to
+  `127.0.0.1` or a tailnet.
 * Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not
   searched. Per-tensor `-ot` rules can be supplied with `--override-tensor`,
   but the tool does not invent them or vary them; the `-ncmoe` ladder is the
