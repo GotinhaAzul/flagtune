@@ -196,7 +196,7 @@
   {
    "vram_gb": 16,
    "ram_gb": 32,
-   "note": "Owner's manual order for a 16 GB card with 32 GB of RAM.",
+   "note": "Owner's manual order for a 16 GB card with 32 GB of RAM: 100K+ context only (32K is too short for agent work); MoE experts on the host are fine when they buy context.",
    "models": [
     {
      "model": "qwen4-35b-a3b",
@@ -204,17 +204,16 @@
      "context": 131072
     },
     {
-     "model": "qwen38-27b",
-     "quant": "IQ3_S",
-     "context": 32768
+     "model": "groot-19b-a3b",
+     "quant": "Q4_K_M",
+     "context": 131072
     },
     {
      "model": "inkling2-mini",
      "quant": "UD-IQ3_XXS",
-     "context": 65536,
+     "context": 131072,
      "noted": true,
-     "note": "Long context: 1M native; 64K fits fully on a 16 GB card.",
-     "note_pt": "Contexto longo: 1M nativo; 64K cabe inteiro numa placa de 16 GB."
+     "note": "Long context: 1M native; 64K fits fully on a 16 GB card, 128K with a few experts on the host."
     }
    ]
   }

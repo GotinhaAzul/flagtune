@@ -1003,10 +1003,10 @@ impl App {
                 "looped": m.looped(), "loop": m.loop_, "params_total_b": m.params_total_b,
                 "params_active_b": m.params_active_b, "native_ctx": m.native_ctx, "practical_ctx": m.practical_ctx,
                 "license": m.license, "modalities": m.modalities, "tier": catalog::tier_name(m.tier("chat")),
-                "notes": m.notes, "evidence": m.evidence,
+                "notes": m.notes, "evidence": m.evidence, "default_quant": m.default_quant,
                 "manual_rank": manual.and_then(|x| x.get("rank")).cloned().unwrap_or(Value::Null),
                 "manual_noted": manual.map(|x| x.b("noted")).unwrap_or(false),
-                "manual_note": manual.and_then(|x| x.opt("note_pt").filter(|s| !s.is_empty()).or_else(|| x.opt("note"))).unwrap_or_default(),
+                "manual_note": manual.and_then(|x| x.opt("note")).unwrap_or_default(),
                 "installed": null,
             }));
         }

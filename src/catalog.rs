@@ -59,6 +59,8 @@ pub struct Model {
     pub modalities: Vec<String>,
     /// Quant name -> download size in GB, in catalog order.
     pub quants: Vec<(String, f64)>,
+    /// The quant offered first when no tier picks one (`default` in models.json).
+    pub default_quant: String,
     pub kv_mib_per_1k: f64,
     pub kv_source: String,
     pub tiers: Vec<(String, i64)>,
@@ -338,6 +340,7 @@ pub fn load(path: Option<&str>) -> Result<Vec<Model>, String> {
             native_ctx: native,
             practical_ctx: practical,
             modalities: strings("modalities"),
+            default_quant: str_of(&raw, "default"),
             quants,
             kv_mib_per_1k: num(&raw["kv_mib_per_1k"]).unwrap_or(0.0),
             kv_source: str_of(&raw, "kv_source"),
@@ -528,6 +531,14 @@ pub fn browse(models: &[Model], vram_mib: i64, ram_mib: i64, unified: bool, tier
             let g = fit_grade(&f, vram_mib, ram_mib, unified);
             fits.push((q, f, g));
         }
+        // The model's default quant when it is as good a fit as any other.
+        if quant.is_none() {
+            let best = fits.iter().map(|f| (grade_rank(f.2), -status_rank(&f.1.status))).min();
+            quant = fits
+                .iter()
+                .find(|f| f.0 == model.default_quant && Some((grade_rank(f.2), -status_rank(&f.1.status))) == best)
+                .map(|f| f.0.clone());
+        }
         if quant.is_none() {
             let mut ordered: Vec<&(String, Fit, &str)> = fits.iter().collect();
             ordered.sort_by(|a, b| {
@@ -562,8 +573,12 @@ pub fn browse(models: &[Model], vram_mib: i64, ram_mib: i64, unified: bool, tier
 pub fn best_quant(model: &Model, vram_mib: i64, ram_mib: i64, context: i64, unified: bool) -> Option<Fit> {
     let fits: Vec<Fit> =
         model.quants_by_size_desc().iter().map(|q| fit_model(model, q, vram_mib, ram_mib, context, unified, None)).collect();
+    // The best placement first; within it the largest quant that does not
+    // cost context (more bits are not worth a shorter window).
     for status in ["full", "partial", "cpu"] {
-        if let Some(f) = fits.iter().find(|f| f.status == status) {
+        let same: Vec<&Fit> = fits.iter().filter(|f| f.status == status).collect();
+        let Some(ctx) = same.iter().map(|f| f.max_ctx).max() else { continue };
+        if let Some(f) = same.into_iter().find(|f| f.max_ctx == ctx) {
             return Some(f.clone());
         }
     }
@@ -587,7 +602,7 @@ pub const PREFERRED_QUANTS: [&str; 12] = [
 
 /// One quant: a sane default first, then the largest that fits.
 pub fn pick_quant(model: &Model, vram_mib: i64, ram_mib: i64, context: i64, unified: bool, status: &str) -> Option<Fit> {
-    for q in PREFERRED_QUANTS {
+    for q in std::iter::once(model.default_quant.as_str()).chain(PREFERRED_QUANTS) {
         if model.has_quant(q) {
             let f = fit_model(model, q, vram_mib, ram_mib, context, unified, None);
             if f.status == status {
@@ -765,18 +780,120 @@ mod tests {
         load(None).unwrap()
     }
 
-    #[test]
-    fn catalog_and_tiers_load_and_reference_each_other() {
-        let ms = models();
-        assert!(ms.len() > 5);
-        let tiers = load_tiers(None).unwrap();
+    /// Every (model, quant, context) a tier table names.
+    fn tier_refs(tiers: &Value) -> Vec<(String, String, i64, String)> {
+        let mut out = Vec::new();
+        let mut add = |row: &Value, at: String| {
+            out.push((
+                row["model"].as_str().unwrap_or("").to_string(),
+                row["quant"].as_str().unwrap_or("").to_string(),
+                row["context"].as_i64().unwrap_or(0),
+                at,
+            ))
+        };
         for kind in ["ram", "vram", "combined"] {
-            for rung in tiers[kind].as_array().unwrap() {
-                let id = rung["model"].as_str().unwrap();
-                let m = ms.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("unknown {id}"));
-                assert!(m.has_quant(rung["quant"].as_str().unwrap()), "{id} quant");
+            for (i, rung) in tiers[kind].as_array().unwrap().iter().enumerate() {
+                add(rung, format!("{kind}[{i}]"));
             }
         }
+        for (i, row) in tiers["manual"].as_array().unwrap().iter().enumerate() {
+            for (k, m) in row["models"].as_array().unwrap().iter().enumerate() {
+                add(m, format!("manual[{i}].models[{k}]"));
+            }
+        }
+        out
+    }
+
+    /// The data contract for catalog PRs; CI runs it with `cargo test`.
+    #[test]
+    fn catalog_is_valid() {
+        let raw: Value = serde_json::from_str(EMBEDDED_MODELS).unwrap();
+        let ms = models();
+        assert!(ms.len() > 5);
+        let mut ids = std::collections::HashSet::new();
+        for (m, r) in ms.iter().zip(raw["models"].as_array().unwrap()) {
+            let id = &m.id;
+            assert!(ids.insert(id.clone()), "{id}: duplicate id");
+            assert!(m.repo.split('/').count() == 2 && !m.repo.contains(' '), "{id}: repo must be org/name");
+            assert!(!m.quants.is_empty(), "{id}: no quants");
+            for (q, gb) in &m.quants {
+                assert!(
+                    !q.is_empty() && !q.contains(char::is_whitespace) && !q.to_lowercase().ends_with(".gguf"),
+                    "{id}: bad quant name {q:?}"
+                );
+                assert!(r["quants"][q].is_number(), "{id}/{q}: size must be a number");
+                assert!(*gb > 0.05 && *gb < 500.0, "{id}/{q}: size {gb} GB is not plausible");
+                // The name must select exactly one file named the way GGUF repos name them.
+                let tree = vec![
+                    json!({"type": "file", "path": format!("Model-{q}.gguf"), "size": 1}),
+                    json!({"type": "file", "path": "mmproj-F16.gguf", "size": 1}),
+                ];
+                let f = crate::install::pick_files(&tree, Some(q), None, false).unwrap_or_else(|e| panic!("{id}/{q}: {e}"));
+                assert_eq!(f.len(), 1, "{id}/{q}");
+            }
+            assert!(m.has_quant(&m.default_quant), "{id}: default {:?} is not one of its quants", m.default_quant);
+            assert!(m.kv_mib_per_1k > 0.0, "{id}: KV slope missing");
+            assert!(!m.kv_source.trim().is_empty(), "{id}: kv_source must say where the KV slope comes from");
+            assert!(r["sources"].as_str().map(|s| !s.trim().is_empty()).unwrap_or(false), "{id}: sources must cite the sizes");
+            assert!(!m.evidence.trim().is_empty(), "{id}: evidence missing");
+            assert!(m.native_ctx >= 1024 && m.practical_ctx <= m.native_ctx, "{id}: practical_ctx must not exceed native_ctx");
+            assert!(m.modalities.iter().any(|x| x == "text"), "{id}: modalities must include text");
+            assert!(m.params_active_b <= m.params_total_b, "{id}: active > total params");
+        }
+        let tiers = load_tiers(None).unwrap();
+        let mut tier_quants: std::collections::HashMap<String, Vec<String>> = Default::default();
+        for (id, q, ctx, at) in tier_refs(&tiers) {
+            let m = ms.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{at}: unknown model {id:?}"));
+            assert!(m.has_quant(&q), "{at}: {id} has no quant {q:?}");
+            assert!(ctx >= 1024 && ctx <= m.practical_ctx, "{at}: context {ctx} outside 1K..{} for {id}", m.practical_ctx);
+            tier_quants.entry(id).or_default().push(q);
+        }
+        // One default per model, and the tiers agree with it.
+        for m in &ms {
+            if let Some(qs) = tier_quants.get(&m.id) {
+                assert!(qs.contains(&m.default_quant), "{}: default {} is not a quant the tiers use ({qs:?})", m.id, m.default_quant);
+            }
+        }
+        assert!(tiers["manual"].as_array().unwrap().iter().all(|r| r.get("note_pt").is_none()));
+    }
+
+    /// Every quant against the live Hugging Face tree: it resolves to exactly
+    /// the files a download would take, and the size matches.
+    /// `cargo test -- --ignored catalog_matches_upstream` (needs network).
+    #[test]
+    #[ignore]
+    fn catalog_matches_upstream() {
+        let mut bad = Vec::new();
+        for m in models() {
+            let tree = match crate::install::fetch_tree(&m.repo) {
+                Ok(t) => t,
+                Err(e) => {
+                    bad.push(format!("{}: {e}", m.repo));
+                    continue;
+                }
+            };
+            for (q, gb) in &m.quants {
+                match crate::install::pick_files(&tree, Some(q), None, false) {
+                    Ok(files) => {
+                        let real = files.iter().map(|f| f.size).sum::<u64>() as f64 / 1e9;
+                        if (real - gb).abs() > 0.011 {
+                            bad.push(format!("{}/{q}: catalog {gb} GB, upstream {real:.3} GB", m.id));
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}/{q}: {e}", m.id)),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn browse_offers_the_default_quant() {
+        let ms = models();
+        // A big machine: every quant of the 12B fits, the default is still offered first.
+        let b = browse(&ms, 49152, 131072, false, Some(&json!({"ram": [], "vram": [], "combined": [], "manual": []}))).unwrap();
+        let e = b.entries.iter().find(|e| e.model.id == "gemma4-12b").unwrap();
+        assert_eq!(e.quant, e.model.default_quant);
     }
 
     #[test]
