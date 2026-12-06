@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import platform
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -18,6 +19,11 @@ from typing import Dict, List, Optional
 OVERHEAD_MIB = 768
 GB_TO_MIB = 1000 ** 3 / 1024 ** 2
 TIER_NAMES = {3: "S", 2: "A", 1: "B", 0: "-"}
+# RAM the OS and its desktop need before a model may use the rest. A GGUF that
+# fits "8 GB of RAM" only fits if 8 GB is the whole machine, not the model
+# budget: the ladder is written in total RAM and this reserve is subtracted
+# before any CPU fit is judged. Values live in catalog/tiers.json.
+OS_RESERVE_DEFAULT_GB = 3.0
 
 REQUIRED = (
     "id", "name", "params_total_b", "params_active_b", "moe", "license",
@@ -107,6 +113,30 @@ def load_tiers(path: Optional[str] = None) -> dict:
     return data
 
 
+_PLATFORM_KEYS = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
+
+
+def os_reserve_mib(tiers: Optional[dict] = None) -> int:
+    """RAM kept for the OS and its desktop before a model may use the rest.
+
+    A rung labelled "8 GB" means an 8 GB machine, so a CPU fit must leave room
+    for the OS on top of the model. 3 GiB on Linux, 4 GiB on macOS/Windows;
+    `catalog/tiers.json` carries the table as `os_reserve_gb`.
+    """
+    table = {}
+    if tiers is not None:
+        table = tiers.get("os_reserve_gb") or {}
+    else:
+        try:
+            table = load_tiers().get("os_reserve_gb") or {}
+        except (OSError, ValueError):
+            table = {}
+    key = _PLATFORM_KEYS.get(platform.system(), "")
+    gb = table.get(key, table.get("default", OS_RESERVE_DEFAULT_GB))
+    return int(float(gb) * 1024)
+
+
+
 def tier_candidates(tiers: dict, vram_mib: int, ram_mib: int, unified: bool = False):
     """All reachable rungs, highest quality first."""
     vram_gb = vram_mib * 1.048576 / 1000.0
@@ -158,7 +188,8 @@ def pick_tier(
         if model is None:
             raise ValueError("tiers.json references unknown model %s" % rung["model"])
         context = min(int(rung.get("context", 32768)), model.practical_ctx)
-        fit = fit_model(model, rung["quant"], vram_mib, ram_mib, context, unified)
+        fit = fit_model(model, rung["quant"], vram_mib, ram_mib, context, unified,
+                        reserve_mib=os_reserve_mib(data))
         if first is None:
             first = (fit, kind, rung)
         if fit.status != "no":
@@ -176,7 +207,8 @@ def tiers_text(tiers: dict, models: List[Model]) -> str:
             budget, name, row["quant"], int(row.get("context", 0)) // 1024
         )
 
-    out = ["RAM only"]
+    out = ["RAM only (total RAM; each rung leaves %d GB for the OS)"
+           % round(os_reserve_mib(tiers) / 1024)]
     for row in tiers["ram"]:
         out.append(line(row, "%d GB" % row["ram_gb"]))
     out.append("")
@@ -224,10 +256,18 @@ def load(path: Optional[str] = None) -> List[Model]:
     return out
 
 
-def _caps(vram_mib: int, ram_mib: int, unified: bool) -> tuple:
+def _caps(vram_mib: int, ram_mib: int, unified: bool, reserve_mib: Optional[int] = None) -> tuple:
     if unified:
         return max(0, ram_mib - 4096), max(0, ram_mib - 1024)
     return max(0, vram_mib - 512), max(0, ram_mib - 1024)
+
+
+def _cpu_cap(ram_mib: int, unified: bool = False, reserve_mib: Optional[int] = None) -> int:
+    """RAM a CPU-only load may use: the whole machine minus the OS reserve."""
+    reserve = os_reserve_mib() if reserve_mib is None else reserve_mib
+    if unified:
+        return max(0, ram_mib - max(4096, reserve))
+    return max(0, ram_mib - reserve)
 
 
 def fit_model(
@@ -237,15 +277,17 @@ def fit_model(
     ram_mib: int,
     context: int,
     unified: bool = False,
+    reserve_mib: Optional[int] = None,
 ) -> Fit:
     weights = model.quants[quant] * GB_TO_MIB
     ctx = max(1024, min(context, model.practical_ctx))
     kv = model.kv_mib_per_1k * ctx / 1000.0
     total = weights + kv + OVERHEAD_MIB
-    vram_cap, ram_cap = _caps(vram_mib, ram_mib, unified)
+    vram_cap, ram_cap = _caps(vram_mib, ram_mib, unified, reserve_mib)
 
     if not unified and vram_mib <= 0:
-        if total <= ram_cap * 0.95:
+        cpu_cap = _cpu_cap(ram_mib, unified, reserve_mib)
+        if total <= cpu_cap * 0.95:
             return Fit(model, quant, "cpu", ctx, model.practical_ctx, weights, kv,
                        total, reason="CPU only; expect single-digit tok/s")
         return Fit(model, quant, "no", ctx, 0, weights, kv, total,
@@ -288,7 +330,7 @@ def fit_grade(fit: Fit, vram_mib: int, ram_mib: int, unified: bool = False) -> s
         return "tight"
     if fit.status == "partial" and ram_cap and fit.host_mib > ram_cap * TIGHT_HOST_SHARE:
         return "tight"
-    if fit.status == "cpu" and ram_cap and fit.total_mib > ram_cap * TIGHT_CPU_SHARE:
+    if fit.status == "cpu" and fit.total_mib > _cpu_cap(ram_mib, unified) * TIGHT_CPU_SHARE:
         return "tight"
     return "ok"
 

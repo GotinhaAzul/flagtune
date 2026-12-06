@@ -85,9 +85,9 @@ def tier(vram, ram, unified=False):
 
 def test_ram_ladder_follows_the_quality_table():
     expected = [
-        (4096, "gemma4-e2b"),
-        (6144, "gemma4-e2b"),
-        (8192, "nemotron3.5-bolt-e4b"),
+        (6144, "lfm3-17b"),
+        (8192, "gemma4-e2b"),
+        (12288, "gemma4-e2b"),
         (16384, "minicpm5-15b-a2.5b"),
         (32768, "inkling2-mini"),
         (65536, "qwen4-35b-a3b"),
@@ -96,6 +96,25 @@ def test_ram_ladder_follows_the_quality_table():
         fit, kind, _rung = tier(0, ram)
         assert kind == "ram"
         assert fit.model.id == model_id, (ram, fit.model.id)
+
+
+def test_every_ram_rung_leaves_room_for_the_os():
+    tiers = catalog.load_tiers()
+    reserve = catalog.os_reserve_mib(tiers)
+    assert 3 * 1024 <= reserve <= 4 * 1024
+    models = {m.id: m for m in catalog.load()}
+    for rung in tiers["ram"]:
+        model = models[rung["model"]]
+        fit = catalog.fit_model(model, rung["quant"], 0, rung["ram_gb"] * 1024,
+                                rung["context"], reserve_mib=reserve)
+        assert fit.status == "cpu", rung
+        usable = rung["ram_gb"] * 1024 - reserve
+        assert fit.total_mib <= usable * 0.95, (rung, fit.total_mib, usable)
+
+
+def test_a_4gb_machine_gets_no_ram_recommendation():
+    fit, kind, rung = catalog.pick_tier(catalog.load(), 0, 4096)
+    assert fit is None and kind is None and rung is None
 
 
 def test_vram_ladder_follows_the_quality_table():
