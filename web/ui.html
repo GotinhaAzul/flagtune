@@ -144,7 +144,31 @@
   .cat .row .sub { white-space: normal; }
   .cat .row.nofit { opacity: .6; }
   @media (max-width: 560px) { .row .leds, .row > .chip, .row > .dot { display: none; } }
+  .rec-card { position: relative; }
   .rec-card .head { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+  .rec-card .eyebrow { padding-right: 34px; }
+
+  /* a quiet quant picker: a small plus on the card, a compact menu */
+  .qbtn, button.qbtn { width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 8px; color: var(--faint); flex: none; }
+  .qbtn .icon { width: 14px; height: 14px; }
+  .rec-card > .qbtn { position: absolute; top: 12px; right: 12px; }
+  .qpop { position: fixed; z-index: 45; width: min(272px, calc(100vw - 20px)); max-height: min(60vh, 360px); overflow: auto;
+    background: var(--card); border: 1px solid var(--line2); border-radius: 14px; box-shadow: var(--shadow); padding: 5px;
+    display: flex; flex-direction: column; gap: 2px; animation: pop .16s var(--ease) both; }
+  .qpop-h { font: 500 10.5px/1.4 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--faint); padding: 6px 10px 4px; }
+  .qpop .qopt { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 42px; padding: 8px 10px;
+    border: 1px solid transparent; border-radius: 9px; background: none; box-shadow: none; justify-content: flex-start;
+    text-align: left; white-space: normal; font-weight: 400; }
+  .qpop .qopt:hover { background: var(--raised); }
+  .qpop .qopt[aria-checked="true"] { background: var(--acc-soft); border-color: var(--sig-edge); }
+  .qpop .qopt:disabled { opacity: .5; cursor: not-allowed; }
+  .qpop .qmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .qpop .qname { font: 500 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qpop .qmeta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font: 12px var(--mono); color: var(--mut); }
+  .qpop .qfit.tight { color: var(--warn); }
+  .qpop .qfit.no { color: var(--bad); }
+  .qpop .qcheck { color: var(--acc); flex: none; display: grid; place-items: center; }
+  .qpop .qcheck .icon { width: 15px; height: 15px; }
 
   /* the profile choice: three cards, one tap */
   .pp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -422,6 +446,8 @@ const ICON = {
   x: '<svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   gear: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   power: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3v8M7 6.5a7 7 0 1 0 10 0"/></svg>',
+  plus: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  check: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4 4L19 7"/></svg>',
 };
 const codeBlock = (text, label = 'Copiar') => `<div class="codewrap"><pre class="code">${esc(text)}</pre><button class="copy" data-copy="${esc(text)}">${ICON.copy}${label}</button></div>`;
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { e.preventDefault(); copyText(b.dataset.copy); buzz(); } });
@@ -489,6 +515,7 @@ function view() {
   return 'chat';
 }
 function route() {
+  closeQuant(false);
   const v = view();
   document.body.classList.toggle('wizard', v === 'onboard');
   $$('.view').forEach(el => { el.hidden = el.id !== 'v-' + v; });
@@ -866,6 +893,95 @@ $('#v-onboard').addEventListener('click', (e) => {
 $('#wizSkip').onclick = () => { W = W || {}; W.skipped = true; W.review = false; saveW(); location.hash = '#/models'; };
 $('#reviewHome').onclick = () => { W = W || {}; W.step = 'model'; W.review = true; saveW(); location.hash = '#/onboarding'; };
 
+/* ---------- quant picker: one small "+" and a compact, anchored menu ---------- */
+const QSEL = {}; // model id -> quant picked with the "+"; survives the state poll re-render
+function defaultQuant(m) { return m.quants.find(x => x.quant === m.quant) || m.quants[0]; }
+function chosenQuant(m) { return m.quants.find(x => x.quant === QSEL[m.id]) || defaultQuant(m); }
+function quantHref(id, quant) { return `#/perfil/install/${encodeURIComponent(id)}?quant=${encodeURIComponent(quant)}`; }
+function quantFit(q) {
+  if (q.grade === 'no') return 'não cabe nesta máquina';
+  if (q.grade === 'tight') return 'cabe justo';
+  if (q.status === 'full') return 'cabe inteiro';
+  if (q.status === 'partial') return 'GPU + RAM';
+  return 'cabe';
+}
+function quantTrigger(id) { return [...document.querySelectorAll('[data-qbtn]')].find(b => b.dataset.qbtn === id) || null; }
+let QPOP = null; // {id, el, off}
+function closeQuant(focus) {
+  if (!QPOP) return;
+  const { id, el, off } = QPOP; QPOP = null;
+  off(); el.remove();
+  if (focus) quantTrigger(id)?.focus({ preventScroll: true });
+}
+function openQuant(id) {
+  const m = (MODELS?.models || []).find(x => x.id === id);
+  if (!m || m.quants.length < 2) return;
+  closeQuant(false);
+  const sel = chosenQuant(m).quant;
+  const el = document.createElement('div');
+  el.className = 'qpop'; el.id = 'qpop'; el.setAttribute('role', 'menu');
+  el.setAttribute('aria-label', 'Quantização');
+  el.innerHTML = `<div class="qpop-h" aria-hidden="true">Quantização</div>` + m.quants.map(q => {
+    const off = q.grade === 'no';
+    return `<button class="qopt" role="menuitemradio" aria-checked="${q.quant === sel}" data-q="${esc(q.quant)}" ${off ? 'disabled' : ''}>
+      <span class="qmain"><span class="qname">${esc(q.quant)}</span><span class="qmeta">${gbn(q.download_gb)}<span class="qfit ${esc(q.grade)}">${esc(quantFit(q))}</span></span></span>
+      ${q.quant === sel ? `<span class="qcheck">${ICON.check}</span>` : ''}</button>`;
+  }).join('');
+  document.body.appendChild(el);
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const place = () => {
+    const b = quantTrigger(id);
+    if (!b) return;
+    const vw = innerWidth, vh = innerHeight;
+    const r = b.getBoundingClientRect();
+    let left = r.right - w, top = r.bottom + 6;
+    if (top + h > vh - 8) top = Math.max(8, r.top - h - 6);
+    left = Math.max(8, Math.min(left, vw - w - 8));
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+  };
+  place();
+  addEventListener('scroll', place, { capture: true, passive: true });
+  addEventListener('resize', place);
+  QPOP = { id, el, off: () => { removeEventListener('scroll', place, true); removeEventListener('resize', place); } };
+  el.querySelector('.qopt:not(:disabled)')?.focus({ preventScroll: true });
+}
+function selectQuant(id, quant) {
+  const m = (MODELS?.models || []).find(x => x.id === id);
+  if (!m || !m.quants.some(q => q.quant === quant)) return;
+  const t = view() === 'profile' ? profileTarget() : null;
+  QSEL[id] = quant;
+  closeQuant(false);
+  if (t && t.mode === 'install' && t.id === id) {
+    const preset = PROF?.preset;
+    history.replaceState(null, '', quantHref(id, quant));
+    PROF = preset ? { key: location.hash, preset } : null;
+    renderProfile();
+  } else render();
+  quantTrigger(id)?.focus({ preventScroll: true });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-qbtn]');
+  if (b) {
+    e.preventDefault();
+    if (QPOP && QPOP.id === b.dataset.qbtn) closeQuant(true);
+    else openQuant(b.dataset.qbtn);
+    return;
+  }
+  const opt = e.target.closest('#qpop [data-q]');
+  if (opt) { e.preventDefault(); if (QPOP) selectQuant(QPOP.id, opt.dataset.q); return; }
+  if (QPOP && !e.target.closest('#qpop')) closeQuant(false);
+});
+addEventListener('keydown', (e) => {
+  if (!QPOP) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeQuant(true); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const opts = [...QPOP.el.querySelectorAll('.qopt:not(:disabled)')];
+  if (!opts.length) return;
+  e.preventDefault();
+  const i = opts.indexOf(document.activeElement);
+  opts[(i + (e.key === 'ArrowDown' ? 1 : opts.length - 1)) % opts.length].focus();
+});
+
 /* ---------- models ---------- */
 const jobVerb = (j) => j.stage === 'tuning' ? 'Medindo' : j.kind === 'agent' ? 'Instalando o Pi' : j.kind === 'llama' ? 'Instalando o llama.cpp' : j.kind === 'export' || j.kind === 'import' ? 'Copiando' : 'Baixando';
 function libraryRow(m, run) {
@@ -901,10 +1017,16 @@ function renderModels() {
   const recInst = r && !r.error ? r.installed : null;
   if (r && !r.error && !(recInst && recInst.complete)) {
     const label = 'Continuar download';
+    const rm = (MODELS?.models || []).find(x => x.id === r.id);
+    const rq = rm ? chosenQuant(rm) : null;
+    const q = rq || { quant: r.quant, download_gb: r.download_gb, fit_text: r.fit_text, grade: 'ok' };
+    const multi = !!rm && rm.quants.length > 1;
+    const href = QSEL[r.id] ? quantHref(r.id, q.quant) : `#/perfil/install/${esc(r.id)}`;
     patch('#recCard', `<div class="card rec-card"><span class="eyebrow">recomendado para esta máquina</span>
+      ${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(r.id)}" title="Escolher quantização" aria-label="Escolher quantização">${ICON.plus}</button>` : ''}
       <div class="head">${face(r.id, 'lg', false)}<div style="min-width:0;flex:1"><div style="font-weight:600;font-size:18px;letter-spacing:-.02em">${esc(shortName(r.name))}</div>
-      <div class="sub" style="white-space:normal">${esc(r.fit_text)} · contexto ${kctx(presetContext(r))}</div></div></div>
-      <div class="actions">${active ? `<a class="btn pri lg" href="#/job/${esc(active.id)}">Ver tarefa</a>` : `${recInst && !recInst.complete ? `<button class="pri lg" data-i="resume" data-id="${esc(recInst.id)}">${label}</button>` : `<a class="btn pri lg" href="#/perfil/install/${esc(r.id)}">Instalar · ${gbn(r.download_gb)}</a>`}`}</div></div>`);
+      <div class="sub" style="white-space:normal">${esc(q.quant)} · ${esc(q.fit_text)} · contexto ${kctx(presetContext(r))}</div></div></div>
+      <div class="actions">${active ? `<a class="btn pri lg" href="#/job/${esc(active.id)}">Ver tarefa</a>` : `${recInst && !recInst.complete ? `<button class="pri lg" data-i="resume" data-id="${esc(recInst.id)}">${label}</button>` : `<a class="btn pri lg" href="${href}">Instalar · ${gbn(q.download_gb)}</a>`}`}</div></div>`);
   } else patch('#recCard', '');
   const list = S.installed || [];
   patch('#library', list.length ? `<div class="card-h"><h2>Seus modelos</h2></div>` + list.map(m => libraryRow(m, run)).join('')
@@ -917,11 +1039,13 @@ function renderModels() {
   const rest = MODELS.models.filter(m => !have.has(m.id) && !(m.recommended && r && !r.error));
   $('#catalog').hidden = !rest.length;
   patch('#catalog', `<div class="card-h"><h2>Outros que cabem</h2><span class="sub">pela conta de memória desta máquina</span></div>` + rest.map(m => {
-    const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
+    const q = chosenQuant(m);
     const tags = q.grade === 'tight' ? tagHtml(['tight']) : q.grade === 'no' ? tagHtml(['nofit']) : '';
+    const multi = m.quants.length > 1;
+    const href = QSEL[m.id] ? quantHref(m.id, q.quant) : `#/perfil/install/${esc(m.id)}`;
     return `<div class="row ${q.grade === 'no' ? 'nofit' : ''}">${face(m.id)}<div class="main"><div class="t">${esc(shortName(m.name))}</div>
-      <div class="sub">${gbn(q.download_gb)} · ${esc(reasonFor(q))}${m.manual_note ? ' · ' + esc(m.manual_note) : ''}</div></div>${tags}
-      <span class="btns">${q.grade === 'no' ? '' : `<a class="btn" href="#/perfil/install/${esc(m.id)}">Instalar</a>`}</span></div>`;
+      <div class="sub">${esc(q.quant)} · ${gbn(q.download_gb)} · ${esc(reasonFor(q))}${m.manual_note ? ' · ' + esc(m.manual_note) : ''}</div></div>${tags}
+      <span class="btns">${q.grade === 'no' ? '' : `<a class="btn" href="${href}">Instalar</a>`}${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(m.id)}" title="Escolher quantização" aria-label="Escolher quantização">${ICON.plus}</button>` : ''}</span></div>`;
   }).join(''));
 }
 async function homeAction(a, b) {
@@ -1170,9 +1294,10 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && SHEET) closeSheet
 /* ---------- profile: speed, balance or quality, before installing or measuring ---------- */
 let PROF = null; // {key, preset}
 function profileTarget() {
-  const m = location.hash.match(/^#\/perfil\/(install|tune)\/(.+)$/);
+  const m = location.hash.match(/^#\/perfil\/(install|tune)\/([^?]+)(?:\?(.*))?$/);
   if (!m) return null;
   const id = decodeURIComponent(m[2]);
+  const params = new URLSearchParams(m[3] || '');
   if (m[1] === 'tune') {
     const inst = (S?.installed || []).find(x => x.id === id);
     if (!inst) return null;
@@ -1182,8 +1307,9 @@ function profileTarget() {
   }
   const cm = (MODELS?.models || []).find(x => x.id === id);
   if (!cm) return MODELS ? null : { loading: true };
-  const q = cm.quants.find(x => x.quant === cm.quant) || cm.quants[0];
-  return { mode: 'install', id, name: cm.name, face: cm.id, q,
+  const asked = params.get('quant');
+  const q = (asked && cm.quants.find(x => x.quant === asked)) || cm.quants.find(x => x.quant === cm.quant) || cm.quants[0];
+  return { mode: 'install', id, name: cm.name, face: cm.id, model: cm, q,
     choice: { id: cm.id, quant: q.quant, name: cm.name, grade: q.grade, download_gb: q.download_gb, native_ctx: cm.native_ctx, practical_ctx: cm.practical_ctx } };
 }
 function renderProfile() {
@@ -1194,10 +1320,12 @@ function renderProfile() {
   if (!PROF || PROF.key !== key) PROF = { key, preset: presetDef(t.preset || W?.preset || 'balanced').id };
   const p = presetDef(PROF.preset);
   const tight = t.mode === 'install' && t.q.grade === 'tight';
+  const multi = t.mode === 'install' && t.model.quants.length > 1;
   const primary = t.mode === 'tune' ? `Medir com ${p.label}` : `Baixar e preparar · ${gbn(t.q.download_gb)}`;
   patch('#profilePage', `<div><a href="#/models" class="sub">← Modelos</a>
       <div style="display:flex;gap:12px;align-items:center;margin-top:12px">${face(t.face, 'lg', false)}<div style="min-width:0"><span class="eyebrow">${t.mode === 'tune' ? 'medir de novo' : 'instalar'}</span>
-      <h1 style="font-size:24px;margin-top:6px">Como ${esc(shortName(t.name))} deve rodar?</h1></div></div>
+      <h1 style="font-size:24px;margin-top:6px">Como ${esc(shortName(t.name))} deve rodar?</h1>
+      ${t.mode === 'install' ? `<div class="inline" style="margin-top:5px;gap:5px"><span class="sub">${esc(t.q.quant)} · ${gbn(t.q.download_gb)}</span>${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(t.id)}" title="Escolher quantização" aria-label="Escolher quantização">${ICON.plus}</button>` : ''}</div>` : ''}</div></div>
       <p class="mut" style="margin:10px 0 0">O flagtune mede os flags para o perfil escolhido. Dá para trocar depois: é só medir de novo.</p></div>
     ${profileCards(t.choice, PROF.preset)}
     ${tight ? '<div class="note warn">Cabe com pouca folga: vai baixar e medir, mas não inicia sozinho.</div>' : ''}
