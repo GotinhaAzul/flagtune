@@ -5,8 +5,8 @@
 <h1 align="center">flagtune</h1>
 
 <p align="center">
-  <b>Your GPU is not someone else's GPU.</b><br>
-  Find the fastest llama.cpp flags for one model, on one machine, in minutes.
+  <b>The easiest path to a local AI on your own machine.</b><br>
+  It picks the model that fits, downloads it, tunes the llama.cpp flags, and opens a chat.
 </p>
 
 <p align="center">
@@ -24,12 +24,17 @@
   <a href="#documentation">Docs</a>
 </p>
 
-"Best llama.cpp flags" from a blog post were measured on a different card,
-driver and model file, so they do not transfer. Point flagtune at one GGUF and
-one llama.cpp build: it reads the model's own metadata, plans the offload
-placement, screens a handful of configurations, confirms the two best, and stops
-when further candidates stop paying for themselves. The result is a ready
-`llama-server` command with the numbers behind it.
+flagtune takes a machine from nothing to a working local model. It reads the
+hardware, chooses the best model and quant that actually fit, downloads that one
+GGUF, finds the fastest llama.cpp flags for it, and serves a chat with an
+OpenAI-compatible endpoint. No cloud, no telemetry, no config file — one command
+and a local page.
+
+The tuning engine is what makes the shortcut honest. "Best llama.cpp flags" from
+a blog post were measured on a different card, driver and model file, so they do
+not transfer; flagtune reads the model's own header, screens a handful of
+configurations, confirms the two best, and stops when further candidates stop
+paying for themselves. Every tune ends with a measured, ready-to-run command:
 
 ```
 $ flagtune tune model.gguf --llama-bin build/bin --preset balanced
@@ -43,14 +48,17 @@ run it:
   llama-server -m model.gguf -c 32768 -ngl 43 -t 6 -b 1024 -ub 1024 -ctk q8_0 -ctv q8_0 -fa on
 ```
 
-No dependencies, no service, no telemetry. It reads a model file and runs the
-binary you point it at.
+No dependencies, no service. It reads a model file and runs the binary you point
+it at.
 
 ## Why it exists
 
-- **Metadata before benchmarks.** Layers, KV heads, expert counts and native
-  context come from the GGUF header, so most of the flag space — full offload,
-  KV type, the context that fits — is arithmetic decided before anything loads.
+- **One path from nothing to chat.** Detect the hardware, pick the one model
+  that fits (not the biggest that loads), download that single GGUF, tune it,
+  serve it with a chat page.
+- **Your machine decides.** The GGUF header gives layers, KV heads, expert
+  counts and context, so most of the flag space is arithmetic before anything
+  loads; a short measured search settles the rest.
 - **A small search, not a sweep.** One screen at 128/32 tokens, a confirmation
   of the top two at 512/128, and a plateau stop. A tune takes minutes, not
   hours.
@@ -60,8 +68,8 @@ binary you point it at.
 - **Quality is a gate.** A preset fixes the KV type, context and VRAM headroom;
   the search cannot win by degrading the model past what you allowed. Weights
   are never modified or re-quantized.
-- **One-click path included.** `pick`, `install`, `serve` and a local web app go
-  from hardware detection to a tuned model and a chat page.
+- **Nothing locked in.** Any model exports as weights + `run.sh` + `Modelfile`,
+  and the chat is a plain OpenAI-compatible `/v1`.
 
 ## Quick start
 
@@ -71,34 +79,33 @@ build containing `llama-bench` (and `llama-server` for the context check).
 ```bash
 git clone https://github.com/GotinhaAzul/flagtune.git
 cd flagtune
-python3 -m flagtune doctor
-python3 -m flagtune tune model.gguf --llama-bin /path/to/llama.cpp/build/bin
+python3 -m flagtune ui --port 8090
 ```
 
-No install step is required — `python3 -m flagtune` runs from the checkout. Or
-`pip install .` to get the `flagtune` command. The llama.cpp directory can also
-live in `LLAMA_BIN`.
+That opens the local page: it checks the hardware, recommends one model, shows
+the size before downloading, tunes it with live progress, and ends in a chat.
+No install step is required — `python3 -m flagtune` runs from the checkout; or
+`pip install .` to get the `flagtune` command. If llama.cpp is not on `PATH`,
+pass `--llama-bin /path/to/llama.cpp/build/bin` (or set `LLAMA_BIN`).
 
-`doctor` prints what it found (GPU, VRAM, RAM, disk, backends); `tune --dry-run`
-prints the plan and the exact commands without loading anything.
+The same path without a browser:
 
-## Presets
+```bash
+flagtune pick                     # what should this machine run?
+flagtune install                  # download + tune the pick
+flagtune serve                    # chat + OpenAI-compatible /v1
+```
 
-The preset fixes what may be traded away.
+Already have weights? `python3 -m flagtune tune model.gguf --llama-bin DIR`
+tunes them in place; `doctor` prints the hardware, and `tune --dry-run` prints
+the plan and the exact commands without loading anything.
 
-| preset | KV cache | context | VRAM headroom | optimizes |
-|---|---|---|---|---|
-| `fastest` | q8_0 or q4_0 | 8K | 256 MiB | decode, 80/20 |
-| `balanced` | q8_0 | aim for 64K, step down to fit | 512 MiB | decode and prefill equally |
-| `quality` | q8_0 | largest that fits (128K for a host-expert MoE) | 1 GiB | prefill, 70/30 |
+## The one-click path
 
-More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
-
-## From zero to a chat
-
-The beginner path is one download, not a catalog: `pick` chooses one model and
-quant from a quality ladder for this machine's VRAM/RAM, `install` downloads
-that one GGUF and tunes it, `serve` starts it and opens a chat.
+`pick` reads a curated quality ladder (`catalog/tiers.json`) with three tables —
+RAM only, VRAM, and RAM + VRAM — and returns exactly one model and quant.
+`install` is the whole path: pick, download that one GGUF, tune it, and write a
+profile.
 
 ```bash
 flagtune pick                     # what should this machine run?
@@ -116,6 +123,18 @@ runs without flagtune. Details: [docs/usage.md](docs/usage.md),
 `serve` and `ui` expose the running model on an OpenAI-compatible endpoint, so
 any harness that speaks `/v1` can use it:
 [docs/gateway.md](docs/gateway.md).
+
+## Presets
+
+The preset fixes what may be traded away.
+
+| preset | KV cache | context | VRAM headroom | optimizes |
+|---|---|---|---|---|
+| `fastest` | q8_0 or q4_0 | 8K | 256 MiB | decode, 80/20 |
+| `balanced` | q8_0 | aim for 64K, step down to fit | 512 MiB | decode and prefill equally |
+| `quality` | q8_0 | largest that fits (128K for a host-expert MoE) | 1 GiB | prefill, 70/30 |
+
+More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 
 ## Web app
 
@@ -161,10 +180,11 @@ The long version, including the measurements behind the rules:
 
 ## Status
 
-0.1.0 — llama.cpp + GGUF tuning, hardware detection and engine recommendation
-for dense and MoE placements, with three presets and the one-click path. Early
-software: the API and the catalog format may change between releases. CI runs
-the suite on Linux with Python 3.9 through 3.13; macOS is not in the matrix yet.
+0.1.0 — the one-click path from hardware to a tuned model and a chat, and the
+llama.cpp tuning engine underneath: hardware detection, engine recommendation
+for dense and MoE placements, three presets. Early software: the API and the
+catalog format may change between releases. CI runs the suite on Linux with
+Python 3.9 through 3.13; macOS is not in the matrix yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); no AMD/Apple
 VRAM detection yet (pass `--vram-mib`); single GPU; no draft-model tuning. The

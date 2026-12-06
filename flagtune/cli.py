@@ -774,7 +774,7 @@ def _models(args) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="flagtune",
-        description="Find the fastest llama.cpp flags for one model on one machine, in minutes.",
+        description="The easiest path to a local AI: pick the model that fits, download it, tune it, and chat.",
     )
     ap.add_argument("--version", action="version", version="flagtune " + VERSION)
     sub = ap.add_subparsers(dest="command", required=True)
