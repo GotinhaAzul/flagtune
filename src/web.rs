@@ -558,9 +558,8 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         }
         "/api/settings" => return post_settings(app, &body, r),
         "/api/agent/install" => {
-            if crate::agent::release_target().is_none() {
-                return r
-                    .json(400, &json!({"error": "o Totality só tem binários prontos para Linux; instale o tot e reinicie o flagtune"}));
+            if crate::agent::find_npm().is_none() {
+                return r.json(400, &json!({"error": "o Pi precisa do Node.js 22 ou mais novo; instale o Node.js (nodejs.org) ou o Pi (pi.dev) e reinicie o flagtune"}));
             }
             return job_reply(r, app.start_agent_install());
         }
@@ -572,7 +571,8 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             let Some(model) = model else {
                 return r.json(409, &json!({"error": "inicie um modelo antes de usar o agente"}));
             };
-            return match app.agent.create_session(&model) {
+            let context = app.find_installed(&model).map(|e| e.i("context")).unwrap_or(0);
+            return match app.agent.create_session(&model, context) {
                 Ok(v) => r.json(201, &v),
                 Err((code, msg)) => r.json(code, &json!({"error": msg, "hint": explain(&msg)})),
             };
@@ -597,15 +597,16 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
     }
     let agent_call = Regex::new(r"^/api/agent/sessions/([\w.\-]+)/(turns|cancel)$").unwrap();
     if let Some(c) = agent_call.captures(path) {
-        let mut fwd = Map::new();
-        if &c[2] == "turns" {
+        let res = if &c[2] == "turns" {
             let prompt = bodyv.s("prompt");
             if prompt.trim().is_empty() {
                 return r.json(400, &json!({"error": "mensagem vazia"}));
             }
-            fwd.insert("prompt".into(), json!(prompt));
-        }
-        return match app.agent.post(&format!("/v1/sessions/{}/{}", &c[1], &c[2]), &fwd) {
+            app.agent.turn(&c[1], &prompt)
+        } else {
+            app.agent.cancel(&c[1])
+        };
+        return match res {
             Ok(v) => r.json(if &c[2] == "turns" { 202 } else { 200 }, &v),
             Err((code, msg)) => r.json(code, &json!({"error": msg})),
         };
@@ -783,28 +784,29 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
     r.json(200, &json!({"ok": true, "settings": crate::settings::load(), "llama": app.llama(), "agent": app.agent.status()}));
 }
 
-/// Relay one agent session's SSE stream from `tot serve` to the page.
+/// Stream one agent session's events as SSE, replaying those after `after`.
 fn agent_events(app: &App, id: &str, req: &Request, r: &mut Resp) {
-    let after = req.q("after").map(String::from).or_else(|| req.header("Last-Event-ID").map(String::from));
-    let resp = match app.agent.events(&format!("/v1/sessions/{id}/events"), after.as_deref()) {
-        Ok(resp) => resp,
-        Err((code, msg)) => return r.json(code, &json!({"error": msg})),
+    let Some(s) = app.agent.get(id) else {
+        return r.json(404, &json!({"error": "a sessão do agente acabou; comece uma nova"}));
     };
+    let mut after: u64 = req.q("after").or_else(|| req.header("Last-Event-ID")).and_then(|a| a.parse().ok()).unwrap_or(0);
     let headers =
         [("Content-Type", "text/event-stream".to_string()), ("Cache-Control", "no-cache".into()), ("X-Accel-Buffering", "no".into())];
     if r.head(200, &headers).is_err() {
         return;
     }
-    let mut reader = resp.into_reader();
-    let mut buf = [0u8; 16384];
     loop {
-        match reader.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if r.out.write_all(&buf[..n]).is_err() || r.out.flush().is_err() {
-                    break;
-                }
-            }
+        let (events, alive) = s.next(after, Duration::from_secs(15));
+        let mut out = String::new();
+        if events.is_empty() {
+            out.push_str(": keepalive\n\n");
+        }
+        for ev in &events {
+            after = ev["id"].as_u64().unwrap_or(after);
+            out.push_str(&format!("id: {after}\nevent: {}\ndata: {ev}\n\n", ev["type"].as_str().unwrap_or("message")));
+        }
+        if r.out.write_all(out.as_bytes()).is_err() || r.out.flush().is_err() || (!alive && events.is_empty()) {
+            break;
         }
     }
 }

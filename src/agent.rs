@@ -1,77 +1,155 @@
-//! The chat's agent mode: a Totality sidecar (`tot serve`) pointed at
-//! flagtune's own gateway and driven over its local HTTP API.
+//! The chat's agent mode: Pi (<https://pi.dev>) in RPC mode, pointed at
+//! flagtune's own gateway.
 //!
-//! Totality is a local-first agent harness built for small local models
-//! (<https://github.com/GotinhaAzul/Totality>). flagtune starts one `tot serve`
-//! on loopback when the chat first needs it, with strong defaults:
+//! Each agent conversation is one `pi --mode rpc` child that reads JSON
+//! commands on stdin and writes JSONL events on stdout. flagtune turns those
+//! events into a small stable stream (`text`, `reasoning`, `tool_started`,
+//! `tool_progress`, `tool_finished`, `notice`, `error`, `done`) that the page
+//! reads as SSE from `/api/agent/sessions/<id>/events`.
 //!
-//! - `--profile minimal` (read, bash, verify, skill): the smallest surface a
-//!   local model can drive well;
-//! - `--sandbox workspace-write`: commands run in an OS sandbox that can write
-//!   only to the workspace folder and has no network;
-//! - sessions in `skip-ask` mode, because nobody can answer a permission
-//!   prompt over HTTP; the sandbox and Totality's own gates still apply.
+//! Defaults are chosen for small local models and for safety:
 //!
-//! Where no sandbox backend exists (no bubblewrap or Landlock), it falls back
-//! to `--profile coding` in `accept-edits` mode: the agent reads and edits
-//! files in the workspace but runs no commands.
-//!
-//! The token never leaves this process: the browser talks to `/api/agent/*`
-//! and flagtune adds the bearer header (Totality refuses browser origins).
+//! - its own config folder (`<data dir>/pi/agent`): the user's Pi settings,
+//!   credentials, extensions, skills and MCP servers are never loaded;
+//! - one provider, `flagtune`, that is this gateway and nothing else;
+//! - four tools: read, bash, edit, write (PowerShell instead of bash on
+//!   Windows without Git Bash);
+//! - no session files, no startup network calls;
+//! - a sandbox where the whole disk is read-only except the workspace folder,
+//!   Pi's config and the temp folders: bubblewrap on Linux, Seatbelt
+//!   (`sandbox-exec`) on macOS. Windows has no sandbox that needs no setup, so
+//!   there Pi runs as the user, and the page says so.
 
-use std::io::{BufRead, BufReader};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::{paths, procs, settings};
 
-/// The Totality release flagtune installs when `tot` is missing.
-pub const TOT_REPO: &str = "GotinhaAzul/Totality";
+/// The npm package flagtune installs when `pi` is missing.
+pub const PI_PACKAGE: &str = "@earendil-works/pi-coding-agent";
+const MAX_SESSIONS: usize = 3;
+const PREVIEW_CHARS: usize = 6000;
 
+/// The events of one session, numbered from 1, with a condvar for readers.
 #[derive(Default)]
-struct State {
-    proc: Option<Child>,
-    base: String,
-    token: String,
-    model: String,
-    cwd: PathBuf,
-    sandboxed: bool,
-    error: String,
+struct Log {
+    events: Vec<(u64, Value)>,
+    busy: bool,
+    alive: bool,
+}
+
+pub struct Session {
+    pub id: String,
+    pub model: String,
+    pub sandboxed: bool,
+    child: Mutex<Child>,
+    stdin: Mutex<ChildStdin>,
+    log: Mutex<Log>,
+    cond: Condvar,
+    created: Instant,
+}
+
+impl Session {
+    fn push(&self, mut ev: Value) {
+        let mut g = self.log.lock().unwrap();
+        let id = g.events.last().map(|e| e.0).unwrap_or(0) + 1;
+        if ev.get("type").and_then(|t| t.as_str()) == Some("done") {
+            g.busy = false;
+        }
+        ev["id"] = json!(id);
+        g.events.push((id, ev));
+        // Keep memory bounded: a long session keeps its last 4096 events.
+        if g.events.len() > 4096 {
+            let n = g.events.len() - 4096;
+            g.events.drain(..n);
+        }
+        drop(g);
+        self.cond.notify_all();
+    }
+
+    fn send(&self, cmd: Value) -> Result<(), String> {
+        let mut s = self.stdin.lock().unwrap();
+        let line = serde_json::to_string(&cmd).map_err(|e| e.to_string())? + "\n";
+        s.write_all(line.as_bytes()).and_then(|_| s.flush()).map_err(|e| format!("o agente fechou: {e}"))
+    }
+
+    fn last_id(&self) -> u64 {
+        self.log.lock().unwrap().events.last().map(|e| e.0).unwrap_or(0)
+    }
+
+    /// Events after `after`, waiting up to `wait` for the first one.
+    /// Returns them and whether the session can still produce more.
+    pub fn next(&self, after: u64, wait: Duration) -> (Vec<Value>, bool) {
+        let mut g = self.log.lock().unwrap();
+        let deadline = Instant::now() + wait;
+        loop {
+            let out: Vec<Value> = g.events.iter().filter(|e| e.0 > after).map(|e| e.1.clone()).collect();
+            if !out.is_empty() || !g.alive {
+                return (out, g.alive);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return (out, true);
+            }
+            g = self.cond.wait_timeout(g, left).unwrap().0;
+        }
+    }
+
+    fn kill(&self) {
+        let _ = self.send(json!({"type": "abort"}));
+        let mut c = self.child.lock().unwrap();
+        procs::terminate(&mut c, Duration::from_secs(5));
+    }
 }
 
 pub struct Agent {
     gateway: Mutex<String>,
     api_key: String,
-    st: Mutex<State>,
+    sessions: Mutex<HashMap<String, Arc<Session>>>,
+    error: Mutex<String>,
+    seq: Mutex<u64>,
 }
 
-/// Where flagtune keeps its own copy of `tot`.
-pub fn bundled_bin() -> PathBuf {
-    paths::state_dir().join("bin").join(paths::exe_name("tot"))
+/// Where flagtune installs its own copy of Pi.
+pub fn install_dir() -> PathBuf {
+    paths::state_dir().join("pi")
 }
 
-/// The `tot` binary: the app setting, `FLAGTUNE_TOT`, flagtune's own copy, PATH.
-pub fn find_tot() -> Option<PathBuf> {
-    let set = settings::load().get("tot_bin").and_then(|v| v.as_str()).map(String::from).filter(|s| !s.trim().is_empty());
-    let env = std::env::var("FLAGTUNE_TOT").ok().filter(|s| !s.trim().is_empty());
+fn own_bin() -> PathBuf {
+    let bin = install_dir().join("node_modules").join(".bin");
+    if cfg!(windows) {
+        bin.join("pi.cmd")
+    } else {
+        bin.join("pi")
+    }
+}
+
+/// The `pi` binary: the app setting, `FLAGTUNE_PI`, flagtune's own copy, PATH.
+pub fn find_pi() -> Option<PathBuf> {
+    let set = settings::load().get("pi_bin").and_then(|v| v.as_str()).map(String::from).filter(|s| !s.trim().is_empty());
+    let env = std::env::var("FLAGTUNE_PI").ok().filter(|s| !s.trim().is_empty());
     for c in [set, env].into_iter().flatten() {
         let p = paths::expand_user(&c);
-        if paths::is_executable(&p) {
+        if p.is_file() {
             return Some(p);
         }
     }
-    let own = bundled_bin();
-    if paths::is_executable(&own) {
+    let own = own_bin();
+    if own.is_file() {
         return Some(own);
     }
-    paths::which("tot").or_else(|| {
-        let p = paths::home().join(".local").join("bin").join(paths::exe_name("tot"));
-        paths::is_executable(&p).then_some(p)
-    })
+    paths::which("pi")
+}
+
+/// npm, which installs Pi on every platform (Node.js 22.19 or newer).
+pub fn find_npm() -> Option<PathBuf> {
+    paths::which("npm")
 }
 
 /// The folder the agent works in: the app setting, or flagtune's own.
@@ -84,290 +162,483 @@ pub fn workspace() -> PathBuf {
         .unwrap_or_else(|| paths::state_dir().join("workspace"))
 }
 
-/// The release asset for this machine, when Totality ships one.
-pub fn release_target() -> Option<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => Some("x86_64-unknown-linux-musl"),
-        ("linux", "aarch64") => Some("aarch64-unknown-linux-musl"),
-        _ => None,
+/// The OS sandbox for Pi on this machine: bubblewrap on Linux, Seatbelt
+/// (`sandbox-exec`) on macOS. Windows has none that needs no setup.
+pub fn sandbox() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        paths::which("bwrap")
+    } else if cfg!(target_os = "macos") {
+        let p = PathBuf::from("/usr/bin/sandbox-exec");
+        p.is_file().then_some(p)
+    } else {
+        None
     }
 }
 
-fn http(read: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(read).build()
+/// Git Bash (or another bash) on Windows, which Pi's `bash` tool needs.
+fn windows_bash() -> bool {
+    let pf = |k: &str| std::env::var(k).ok().map(|d| PathBuf::from(d).join("Git").join("bin").join("bash.exe"));
+    [pf("ProgramFiles"), pf("ProgramFiles(x86)")].into_iter().flatten().any(|p| p.is_file()) || paths::which("bash").is_some()
+}
+
+/// The four tools: read, edit, write and a shell. On Windows without Git
+/// Bash the shell is PowerShell.
+pub fn tools() -> &'static str {
+    if cfg!(windows) && !windows_bash() {
+        "read,powershell,edit,write"
+    } else {
+        "read,bash,edit,write"
+    }
+}
+
+/// The command that starts Pi. npm's shims (`pi.cmd` on Windows, a symlink
+/// elsewhere) are resolved to `node <cli.js>` when the package is beside
+/// them, so no cmd.exe sits between flagtune and Pi.
+fn launch(bin: &Path) -> Vec<String> {
+    let real = plain(&std::fs::canonicalize(bin).unwrap_or_else(|_| bin.to_path_buf()));
+    let is_shim = real.extension().map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")).unwrap_or(false);
+    if is_shim {
+        let dir = real.parent().unwrap_or(Path::new("."));
+        // npm global prefix (shim next to node_modules) or a local .bin.
+        let roots = [dir.join("node_modules"), dir.parent().map(|p| p.to_path_buf()).unwrap_or_default()];
+        for root in roots {
+            let pkg = root.join("@earendil-works").join("pi-coding-agent");
+            let Some(meta) = std::fs::read_to_string(pkg.join("package.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            else {
+                continue;
+            };
+            let rel = meta.pointer("/bin/pi").and_then(|v| v.as_str()).or_else(|| meta.get("bin").and_then(|v| v.as_str()));
+            if let (Some(rel), Some(node)) = (rel, paths::which("node")) {
+                let cli = pkg.join(rel);
+                if cli.is_file() {
+                    return vec![node.to_string_lossy().into_owned(), cli.to_string_lossy().into_owned()];
+                }
+            }
+        }
+    }
+    vec![real.to_string_lossy().into_owned()]
+}
+
+/// A canonical path without Windows' `\\?\` verbatim prefix, which some
+/// programs (cmd.exe, older Node) do not accept.
+fn plain(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p.to_path_buf(),
+    }
+}
+
+/// A Seatbelt profile: everything allowed except writing outside the
+/// workspace, Pi's config and the temp folders.
+fn seatbelt_profile(ws: &Path, adir: &Path) -> String {
+    let canon = |p: &Path| {
+        std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")
+    };
+    format!(
+        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  (subpath \"{}\")\n  (subpath \"{}\")\n  (subpath \"/private/tmp\")\n  (subpath \"/private/var/folders\")\n  (literal \"/dev/null\")\n  (literal \"/dev/tty\")\n  (regex #\"^/dev/fd/\"))\n",
+        canon(ws),
+        canon(adir)
+    )
+}
+
+/// Pi's config folder for flagtune: never the user's `~/.pi/agent`.
+fn agent_dir() -> PathBuf {
+    install_dir().join("agent")
+}
+
+/// One line that says what a tool call does, for the page.
+fn summarize(name: &str, args: &Value) -> String {
+    let s = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let text = match name {
+        "bash" | "powershell" => s("command"),
+        "read" | "write" | "edit" => {
+            let p = s("path");
+            if p.is_empty() {
+                s("file_path")
+            } else {
+                p
+            }
+        }
+        _ => serde_json::to_string(args).unwrap_or_default(),
+    };
+    text.chars().take(300).collect()
+}
+
+/// The text parts of a tool result.
+fn result_text(v: &Value) -> String {
+    let parts: Vec<String> = v
+        .get("content")
+        .and_then(|c| c.as_array())
+        .map(|a| a.iter().filter_map(|p| p.get("text").and_then(|t| t.as_str()).map(String::from)).collect())
+        .unwrap_or_default();
+    let t = parts.join("\n");
+    if t.chars().count() > PREVIEW_CHARS {
+        let head: String = t.chars().take(PREVIEW_CHARS).collect();
+        format!("{head}\n…")
+    } else {
+        t
+    }
+}
+
+/// Translate one Pi RPC record into page events.
+fn translate(rec: &Value) -> Vec<Value> {
+    let t = rec.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    match t {
+        "message_update" => {
+            let e = &rec["assistantMessageEvent"];
+            match e.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+                "text_delta" => vec![json!({"type": "text", "text": e["delta"]})],
+                "thinking_delta" => vec![json!({"type": "reasoning", "text": e["delta"]})],
+                _ => vec![],
+            }
+        }
+        "message_end" => {
+            let m = &rec["message"];
+            if m.get("role").and_then(|r| r.as_str()) == Some("assistant") && m.get("stopReason").and_then(|r| r.as_str()) == Some("error")
+            {
+                let msg = m.get("errorMessage").and_then(|x| x.as_str()).unwrap_or("o modelo respondeu com erro");
+                vec![json!({"type": "error", "message": msg, "recoverable": false})]
+            } else {
+                vec![]
+            }
+        }
+        "tool_execution_start" => {
+            let name = rec["toolName"].as_str().unwrap_or("tool");
+            vec![json!({"type": "tool_started", "call_id": rec["toolCallId"], "name": name, "summary": summarize(name, &rec["args"])})]
+        }
+        "tool_execution_update" => {
+            let tail = result_text(&rec["partialResult"]);
+            let tail: String = tail.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
+            vec![json!({"type": "tool_progress", "call_id": rec["toolCallId"], "tail": tail})]
+        }
+        "tool_execution_end" => vec![json!({
+            "type": "tool_finished", "call_id": rec["toolCallId"], "name": rec["toolName"],
+            "is_error": rec["isError"].as_bool().unwrap_or(false), "duration_ms": rec["durationMs"],
+            "preview": result_text(&rec["result"]),
+        })],
+        "auto_retry_start" => {
+            vec![json!({"type": "notice", "message": format!("tentando de novo: {}", rec["errorMessage"].as_str().unwrap_or(""))})]
+        }
+        "compaction_start" => vec![json!({"type": "notice", "message": "resumindo a conversa para caber no contexto…"})],
+        "agent_settled" => {
+            vec![json!({"type": "done", "status": if rec["aborted"].as_bool().unwrap_or(false) { "Cancelled" } else { "Done" }})]
+        }
+        "response" if rec["success"] == false => {
+            let msg = rec["error"].as_str().unwrap_or("comando recusado").to_string();
+            let mut out = vec![json!({"type": "error", "message": msg, "recoverable": false})];
+            if rec["command"] == "prompt" {
+                out.push(json!({"type": "done", "status": "Error"}));
+            }
+            out
+        }
+        "response" if rec["command"] == "prompt" && rec.pointer("/data/disposition").and_then(|d| d.as_str()) == Some("handled") => {
+            vec![json!({"type": "done", "status": "Done"})]
+        }
+        _ => vec![],
+    }
 }
 
 impl Agent {
     pub fn new(api_key: String) -> Agent {
-        Agent { gateway: Mutex::new(String::new()), api_key, st: Mutex::new(State::default()) }
+        Agent {
+            gateway: Mutex::new(String::new()),
+            api_key,
+            sessions: Mutex::new(HashMap::new()),
+            error: Mutex::new(String::new()),
+            seq: Mutex::new(0),
+        }
     }
 
-    /// The gateway base (`http://host:port`) Totality should call.
+    /// The gateway base (`http://host:port`) Pi should call.
     pub fn set_gateway(&self, addr: std::net::SocketAddr) {
         let host = if addr.ip().is_unspecified() { "127.0.0.1".to_string() } else { addr.ip().to_string() };
         let host = if host.contains(':') { format!("[{host}]") } else { host };
         *self.gateway.lock().unwrap() = format!("http://{host}:{}", addr.port());
     }
 
-    fn alive(s: &mut State) -> bool {
-        match s.proc.as_mut() {
-            Some(p) => matches!(p.try_wait(), Ok(None)),
-            None => false,
-        }
-    }
-
     pub fn status(&self) -> Value {
-        let bin = find_tot();
-        let mut s = self.st.lock().unwrap();
-        let running = Self::alive(&mut s);
+        let bin = find_pi();
+        let live = self.sessions.lock().unwrap().values().filter(|s| s.log.lock().unwrap().alive).count();
         json!({
+            "engine": "pi",
             "available": bin.is_some(),
             "bin": bin.map(|b| b.to_string_lossy().into_owned()),
-            "can_install": release_target().is_some(),
+            "can_install": find_npm().is_some(),
             "workspace": workspace().to_string_lossy(),
-            "running": running,
-            "model": if running { json!(s.model) } else { Value::Null },
-            "sandboxed": running && s.sandboxed,
-            "error": s.error,
+            "sandboxed": sandbox().is_some(),
+            "tools": tools(),
+            "sessions": live,
+            "error": *self.error.lock().unwrap(),
         })
     }
 
     pub fn stop(&self) {
-        let mut s = self.st.lock().unwrap();
-        Self::stop_locked(&mut s);
+        let all: Vec<Arc<Session>> = self.sessions.lock().unwrap().drain().map(|(_, s)| s).collect();
+        for s in all {
+            s.kill();
+        }
     }
 
-    fn stop_locked(s: &mut State) {
-        if let Some(mut p) = s.proc.take() {
-            procs::terminate(&mut p, Duration::from_secs(12));
-        }
-        s.base.clear();
-        s.token.clear();
+    pub fn get(&self, id: &str) -> Option<Arc<Session>> {
+        self.sessions.lock().unwrap().get(id).cloned()
     }
 
-    /// A running `tot serve` for `model` in the current workspace.
-    fn ensure(&self, model: &str) -> Result<(String, String, bool), String> {
-        let cwd = workspace();
-        let mut s = self.st.lock().unwrap();
-        if Self::alive(&mut s) && s.model == model && s.cwd == cwd {
-            return Ok((s.base.clone(), s.token.clone(), s.sandboxed));
-        }
-        Self::stop_locked(&mut s);
-        let bin = find_tot().ok_or("o Totality (tot) não está instalado")?;
-        std::fs::create_dir_all(&cwd).map_err(|e| format!("não consegui criar a pasta {}: {e}", cwd.display()))?;
+    /// Point Pi at the gateway: one provider, one model.
+    fn write_models(&self, model: &str, context: i64) -> Result<(), String> {
         let gateway = self.gateway.lock().unwrap().clone();
         if gateway.is_empty() {
             return Err("o gateway do flagtune ainda não tem endereço".into());
         }
-        let mut last = String::new();
-        for sandboxed in [true, false] {
-            match self.spawn(&bin, &gateway, model, &cwd, sandboxed) {
-                Ok((child, base, token)) => {
-                    *s = State { proc: Some(child), base, token, model: model.into(), cwd, sandboxed, error: String::new() };
-                    return Ok((s.base.clone(), s.token.clone(), sandboxed));
-                }
-                Err(e) => {
-                    // Only a missing sandbox earns the unsandboxed retry.
-                    let retry = sandboxed && e.to_lowercase().contains("sandbox");
-                    last = e;
-                    if !retry {
-                        break;
-                    }
-                }
-            }
-        }
-        s.error = last.clone();
-        Err(last)
+        let ctx = if context > 0 { context } else { 32768 };
+        let cfg = json!({
+            "providers": {"flagtune": {
+                "name": "flagtune",
+                "baseUrl": format!("{gateway}/v1"),
+                "api": "openai-completions",
+                "apiKey": if self.api_key.is_empty() { "flagtune".to_string() } else { "$FLAGTUNE_API_KEY".to_string() },
+                "authHeader": true,
+                "compat": {"supportsReasoningEffort": false, "supportsStore": false, "maxTokensField": "max_tokens"},
+                "models": [{"id": model, "name": model, "contextWindow": ctx, "maxTokens": (ctx / 4).clamp(2048, 16384),
+                            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}}],
+            }}
+        });
+        let dir = agent_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("models.json"), serde_json::to_string_pretty(&cfg).unwrap_or_default()).map_err(|e| e.to_string())
     }
 
-    fn spawn(&self, bin: &Path, gateway: &str, model: &str, cwd: &Path, sandboxed: bool) -> Result<(Child, String, String), String> {
-        let dir = paths::state_dir().join("agent");
-        std::fs::create_dir_all(paths::log_dir()).map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    /// Start a Pi session for `model` in the current workspace.
+    pub fn create_session(&self, model: &str, context: i64) -> Result<Value, (u16, String)> {
+        let boxed = sandbox().is_some();
+        let mut r = self.spawn(model, context, boxed);
+        if boxed && r.is_err() {
+            // A sandbox that will not start (an old macOS, a locked-down
+            // kernel) must not leave the agent unusable; the page says so.
+            r = self.spawn(model, context, false);
+        }
+        *self.error.lock().unwrap() = r.as_ref().err().map(|e| e.1.clone()).unwrap_or_default();
+        let s = r?;
+        let info = json!({"id": s.id, "model": s.model, "sandboxed": s.sandboxed, "root": workspace().to_string_lossy(), "tools": tools()});
+        let mut map = self.sessions.lock().unwrap();
+        map.retain(|_, v| v.log.lock().unwrap().alive);
+        while map.len() >= MAX_SESSIONS {
+            let oldest = map.values().min_by_key(|v| v.created).map(|v| v.id.clone()).unwrap();
+            if let Some(old) = map.remove(&oldest) {
+                std::thread::spawn(move || old.kill());
+            }
+        }
+        map.insert(s.id.clone(), s);
+        Ok(info)
+    }
+
+    fn spawn(&self, model: &str, context: i64, boxed: bool) -> Result<Arc<Session>, (u16, String)> {
+        let bin = find_pi().ok_or((503, "o Pi não está instalado".to_string()))?;
+        let cwd = workspace();
+        std::fs::create_dir_all(&cwd).map_err(|e| (500, format!("não consegui criar a pasta {}: {e}", cwd.display())))?;
+        self.write_models(model, context).map_err(|e| (500, e))?;
+        let adir = agent_dir();
+        let mut pi_args: Vec<String> = vec![
+            "--mode".into(),
+            "rpc".into(),
+            "--agent-dir".into(),
+            adir.to_string_lossy().into_owned(),
+            "--provider".into(),
+            "flagtune".into(),
+            "--model".into(),
+            model.into(),
+            "--tools".into(),
+            tools().into(),
+            "--no-session".into(),
+            "--offline".into(),
+            "--no-extensions".into(),
+            "--no-skills".into(),
+            "--no-prompt-templates".into(),
+            "--no-themes".into(),
+            "--no-mcp".into(),
+        ];
+        let mut argv: Vec<String> = Vec::new();
+        let sb = if boxed { sandbox() } else { None };
+        if let Some(sb) = &sb {
+            if cfg!(target_os = "macos") {
+                argv.extend([sb.to_string_lossy().into_owned(), "-p".into(), seatbelt_profile(&cwd, &adir)]);
+            } else {
+                // The whole disk read-only; the workspace, Pi's own config and
+                // a private /tmp writable. The network stays (the gateway is on
+                // it). No --die-with-parent: it fires when the HTTP thread that
+                // spawned Pi ends, not when flagtune does.
+                let ws = cwd.to_string_lossy().into_owned();
+                let ad = adir.to_string_lossy().into_owned();
+                argv.extend([sb.to_string_lossy().into_owned(), "--ro-bind".into(), "/".into(), "/".into()]);
+                argv.extend(["--dev".into(), "/dev".into(), "--proc".into(), "/proc".into(), "--tmpfs".into(), "/tmp".into()]);
+                argv.extend(["--bind".into(), ws.clone(), ws.clone(), "--bind".into(), ad.clone(), ad]);
+                argv.extend(["--chdir".into(), ws, "--new-session".into(), "--".into()]);
+            }
+        }
+        argv.extend(launch(&bin));
+        argv.append(&mut pi_args);
+        let id = {
+            let mut n = self.seq.lock().unwrap();
+            *n += 1;
+            format!("pi-{}-{}", paths::now_secs() as u64, *n)
+        };
+        let _ = std::fs::create_dir_all(paths::log_dir());
         let log_path = paths::log_dir().join("agent.log");
-        let log = std::fs::File::create(&log_path).map_err(|e| format!("não consegui criar o log: {e}"))?;
-        let mut c = procs::command(bin);
-        c.arg("--endpoint").arg(format!("{gateway}/v1")).arg("--model").arg(model);
-        if sandboxed {
-            c.args(["--profile", "minimal", "--sandbox", "workspace-write"]);
-        } else {
-            c.args(["--profile", "coding", "--no-sandbox"]);
-        }
-        c.args(["--no-color", "serve", "--bind", "127.0.0.1:0", "--token-file"]).arg(dir.join("token"));
-        if sandboxed {
-            c.arg("--allow-skip-ask");
-        }
-        c.current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log);
+        let log = std::fs::File::create(&log_path).map_err(|e| (500, format!("não consegui criar o log: {e}")))?;
+        let mut c = procs::command(&argv[0]);
+        c.args(&argv[1..]).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log);
+        c.env("PI_OFFLINE", "1").env("PI_CODING_AGENT_DIR", &adir);
         if !self.api_key.is_empty() {
-            c.env("TOT_API_KEY", &self.api_key);
+            c.env("FLAGTUNE_API_KEY", &self.api_key);
         }
         procs::new_group(&mut c);
-        let mut child = c.spawn().map_err(|e| format!("não consegui iniciar o Totality: {e}"))?;
-        let out = child.stdout.take().ok_or("sem stdout")?;
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            if BufReader::new(out).read_line(&mut line).is_ok() {
-                let _ = tx.send(line);
-            }
+        let mut child = c.spawn().map_err(|e| (500, format!("não consegui iniciar o Pi: {e}")))?;
+        let stdin = child.stdin.take().ok_or((500, "sem stdin".to_string()))?;
+        let stdout = child.stdout.take().ok_or((500, "sem stdout".to_string()))?;
+        let s = Arc::new(Session {
+            id,
+            model: model.into(),
+            sandboxed: sb.is_some(),
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            log: Mutex::new(Log { alive: true, ..Default::default() }),
+            cond: Condvar::new(),
+            created: Instant::now(),
         });
-        let fail = |child: &mut Child, why: String| -> String {
-            procs::terminate(child, Duration::from_secs(3));
-            let tail = std::fs::read_to_string(&log_path).unwrap_or_default();
-            let tail: Vec<&str> = tail.lines().filter(|l| !l.trim().is_empty()).collect();
-            let tail = tail[tail.len().saturating_sub(4)..].join(" · ");
-            if tail.is_empty() {
-                why
-            } else {
-                format!("{why}: {tail}")
-            }
-        };
-        let line = match rx.recv_timeout(Duration::from_secs(30)) {
-            Ok(l) if !l.trim().is_empty() => l,
-            _ => return Err(fail(&mut child, "o Totality não abriu".into())),
-        };
-        let v: Value =
-            serde_json::from_str(line.trim()).map_err(|_| fail(&mut child, format!("resposta estranha do tot serve: {line}")))?;
-        let base = v.get("listening").and_then(|x| x.as_str()).unwrap_or("").to_string();
-        let token_file = v.get("token_file").and_then(|x| x.as_str()).unwrap_or("").to_string();
-        let token = std::fs::read_to_string(&token_file).map(|t| t.trim().to_string()).unwrap_or_default();
-        if base.is_empty() || token.is_empty() {
-            return Err(fail(&mut child, "o tot serve não entregou endereço e token".into()));
-        }
-        Ok((child, base, token))
-    }
-
-    /// Create a session (starting `tot serve` first if needed).
-    pub fn create_session(&self, model: &str) -> Result<Value, (u16, String)> {
-        let (base, token, sandboxed) = self.ensure(model).map_err(|e| (503, e))?;
-        let mode = if sandboxed { "skip-ask" } else { "accept-edits" };
-        let resp = http(Duration::from_secs(30))
-            .post(&format!("{base}/v1/sessions"))
-            .set("Authorization", &format!("Bearer {token}"))
-            .send_json(json!({"permission_mode": mode}));
-        let mut v = read_json(resp)?;
-        if let Value::Object(m) = &mut v {
-            m.insert("sandboxed".into(), json!(sandboxed));
-            m.insert("model".into(), json!(model));
-        }
-        Ok(v)
-    }
-
-    fn conn(&self) -> Result<(String, String), (u16, String)> {
-        let mut s = self.st.lock().unwrap();
-        if !Self::alive(&mut s) {
-            return Err((404, "a sessão do agente acabou; comece uma nova".into()));
-        }
-        Ok((s.base.clone(), s.token.clone()))
-    }
-
-    /// POST a JSON body to `tot serve` (turns, cancel).
-    pub fn post(&self, path: &str, body: &Map<String, Value>) -> Result<Value, (u16, String)> {
-        let (base, token) = self.conn()?;
-        let resp = http(Duration::from_secs(30))
-            .post(&format!("{base}{path}"))
-            .set("Authorization", &format!("Bearer {token}"))
-            .send_json(Value::Object(body.clone()));
-        read_json(resp)
-    }
-
-    /// Open the SSE stream of one session.
-    pub fn events(&self, path: &str, after: Option<&str>) -> Result<ureq::Response, (u16, String)> {
-        let (base, token) = self.conn()?;
-        let url = match after {
-            Some(a) if a.chars().all(|c| c.is_ascii_digit()) && !a.is_empty() => format!("{base}{path}?after={a}"),
-            _ => format!("{base}{path}"),
-        };
-        http(Duration::from_secs(120))
-            .get(&url)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Accept", "text/event-stream")
-            .call()
-            .map_err(|e| match e {
-                ureq::Error::Status(code, r) => (code, error_text(r)),
-                e => (502, format!("o agente não respondeu: {e}")),
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let reader = s.clone();
+        std::thread::Builder::new()
+            .name("flagtune-pi".into())
+            .spawn(move || {
+                let mut ready = Some(ready_tx);
+                for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+                    let Ok(rec) = serde_json::from_slice::<Value>(&line) else { continue };
+                    if rec["type"] == "response" && rec["id"] == "flagtune-init" {
+                        if let Some(tx) = ready.take() {
+                            let _ = tx.send(if rec["success"] == true {
+                                Ok(())
+                            } else {
+                                Err(rec["error"].as_str().unwrap_or("?").to_string())
+                            });
+                        }
+                        continue;
+                    }
+                    for ev in translate(&rec) {
+                        reader.push(ev);
+                    }
+                }
+                let was_busy = reader.log.lock().unwrap().busy;
+                if was_busy {
+                    reader.push(json!({"type": "error", "message": "o agente saiu no meio da resposta", "recoverable": false}));
+                    reader.push(json!({"type": "done", "status": "Error"}));
+                }
+                reader.log.lock().unwrap().alive = false;
+                reader.cond.notify_all();
+                if let Some(tx) = ready.take() {
+                    let _ = tx.send(Err("o Pi fechou ao iniciar".into()));
+                }
             })
-    }
-}
-
-fn error_text(r: ureq::Response) -> String {
-    let v: Value = r.into_json().unwrap_or(Value::Null);
-    v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("erro do agente").to_string()
-}
-
-fn read_json(resp: Result<ureq::Response, ureq::Error>) -> Result<Value, (u16, String)> {
-    match resp {
-        Ok(r) => r.into_json().map_err(|e| (502, e.to_string())),
-        Err(ureq::Error::Status(code, r)) => Err((code, error_text(r))),
-        Err(e) => Err((502, format!("o agente não respondeu: {e}"))),
-    }
-}
-
-/// Download the Totality release for this machine into `bundled_bin()`,
-/// checked against the release's `SHA256SUMS`.
-pub fn install(progress: &mut dyn FnMut(u64, u64), cancel: Option<&std::sync::atomic::AtomicBool>) -> Result<(PathBuf, String), String> {
-    let target = release_target().ok_or("o Totality só tem binários prontos para Linux (x86_64 e aarch64)")?;
-    let api = crate::install::agent(Duration::from_secs(30));
-    let rel: Value = api
-        .get(&format!("https://api.github.com/repos/{TOT_REPO}/releases/latest"))
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(crate::install::http_error)?
-        .into_json()
-        .map_err(|e| e.to_string())?;
-    let tag = rel.get("tag_name").and_then(|t| t.as_str()).ok_or("release sem tag")?.to_string();
-    let name = format!("tot-{tag}-{target}.tar.gz");
-    let assets = rel.get("assets").and_then(|a| a.as_array()).cloned().unwrap_or_default();
-    let url_of = |n: &str| {
-        assets
-            .iter()
-            .find(|a| a.get("name").and_then(|x| x.as_str()) == Some(n))
-            .and_then(|a| Some((a.get("browser_download_url")?.as_str()?.to_string(), a.get("size").and_then(|s| s.as_u64()).unwrap_or(0))))
-    };
-    let (url, size) = url_of(&name).ok_or_else(|| format!("a release {tag} não tem {name}"))?;
-    let (sums_url, _) = url_of("SHA256SUMS").ok_or("a release não tem SHA256SUMS")?;
-    let sums = api.get(&sums_url).call().map_err(crate::install::http_error)?.into_string().map_err(|e| e.to_string())?;
-    let sha = sums
-        .lines()
-        .find_map(|l| {
-            let mut it = l.split_whitespace();
-            let (h, f) = (it.next()?, it.next()?);
-            (f.trim_start_matches('*') == name).then(|| h.to_lowercase())
-        })
-        .ok_or_else(|| format!("SHA256SUMS não lista {name}"))?;
-    let tmp = paths::state_dir().join("downloads").join(&name);
-    let remote = crate::install::RemoteFile { path: name.clone(), size, sha256: sha };
-    let mut cb = |_: &crate::install::RemoteFile, have: u64, total: u64| progress(have, total);
-    crate::install::download_url(&url, &remote, &tmp, &mut cb, cancel).map_err(|e| e.to_string())?;
-    let unpack = paths::state_dir().join("downloads").join(format!("tot-{tag}"));
-    let _ = std::fs::remove_dir_all(&unpack);
-    crate::llama::extract(&tmp, &unpack).map_err(|e| e.to_string())?;
-    let found = walk_find(&unpack, &paths::exe_name("tot")).ok_or("o pacote não tem o binário tot")?;
-    let dest = bundled_bin();
-    std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::copy(&found, &dest).map_err(|e| format!("não consegui copiar o tot: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755));
-    }
-    let _ = std::fs::remove_dir_all(&unpack);
-    let _ = std::fs::remove_file(&tmp);
-    Ok((dest, tag))
-}
-
-fn walk_find(dir: &Path, name: &str) -> Option<PathBuf> {
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            if let Some(f) = walk_find(&p, name) {
-                return Some(f);
+            .map_err(|e| (500, e.to_string()))?;
+        let tail = |why: String| -> (u16, String) {
+            let t = std::fs::read_to_string(&log_path).unwrap_or_default();
+            let lines: Vec<&str> = t.lines().filter(|l| !l.trim().is_empty()).collect();
+            let t = lines[lines.len().saturating_sub(4)..].join(" · ");
+            (503, if t.is_empty() { why } else { format!("{why}: {t}") })
+        };
+        if let Err(e) = s.send(json!({"id": "flagtune-init", "type": "get_state"})) {
+            s.kill();
+            return Err(tail(e));
+        }
+        match ready_rx.recv_timeout(Duration::from_secs(45)) {
+            Ok(Ok(())) => Ok(s),
+            Ok(Err(e)) => {
+                s.kill();
+                Err(tail(e))
             }
-        } else if p.file_name().map(|n| n == name).unwrap_or(false) {
-            return Some(p);
+            Err(_) => {
+                s.kill();
+                Err(tail("o Pi não respondeu".into()))
+            }
         }
     }
-    None
+
+    /// Send one prompt; returns the event id the turn's events start after.
+    pub fn turn(&self, id: &str, prompt: &str) -> Result<Value, (u16, String)> {
+        let s =
+            self.get(id).filter(|s| s.log.lock().unwrap().alive).ok_or((404, "a sessão do agente acabou; comece uma nova".to_string()))?;
+        {
+            let mut g = s.log.lock().unwrap();
+            if g.busy {
+                return Err((409, "o agente ainda está trabalhando; espere ou pare".into()));
+            }
+            g.busy = true;
+        }
+        let after = s.last_id();
+        if let Err(e) = s.send(json!({"type": "prompt", "message": prompt})) {
+            s.log.lock().unwrap().busy = false;
+            return Err((404, e));
+        }
+        Ok(json!({"session_id": id, "after": after}))
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<Value, (u16, String)> {
+        let s = self.get(id).ok_or((404, "sessão desconhecida".to_string()))?;
+        let busy = s.log.lock().unwrap().busy;
+        if busy {
+            s.send(json!({"type": "abort"})).map_err(|e| (404, e))?;
+        }
+        Ok(json!({"session_id": id, "cancelled": busy}))
+    }
+}
+
+/// Install Pi into `install_dir()` with npm (`--ignore-scripts`, as Pi's own
+/// docs recommend). Lines of npm output go to `log`.
+pub fn install(log: &mut dyn FnMut(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<PathBuf, String> {
+    let npm = find_npm().ok_or("o Pi precisa do Node.js 22 ou mais novo (npm); instale em nodejs.org ou use o instalador de pi.dev")?;
+    let dir = install_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut c = procs::command(&npm);
+    c.args(["install", "--prefix"]).arg(&dir).args(["--ignore-scripts", "--no-audit", "--no-fund", "--loglevel", "error", PI_PACKAGE]);
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    procs::new_group(&mut c);
+    let mut child = c.spawn().map_err(|e| format!("não consegui rodar o npm: {e}"))?;
+    let err = child.stderr.take();
+    let errs = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(e) = err {
+            for l in BufReader::new(e).lines().map_while(Result::ok) {
+                out.push(l);
+            }
+        }
+        out
+    });
+    if let Some(o) = child.stdout.take() {
+        for l in BufReader::new(o).lines().map_while(Result::ok) {
+            log(&l);
+            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                procs::terminate(&mut child, Duration::from_secs(3));
+                return Err("cancelado".into());
+            }
+        }
+    }
+    let code = child.wait().map_err(|e| e.to_string())?;
+    let errs = errs.join().unwrap_or_default();
+    for l in &errs {
+        log(l);
+    }
+    if !code.success() {
+        return Err(format!("npm saiu com erro: {}", errs.last().cloned().unwrap_or_default()));
+    }
+    let bin = own_bin();
+    if !bin.is_file() {
+        return Err("o npm terminou, mas o comando pi não apareceu".into());
+    }
+    Ok(bin)
+}
+
+/// The installed Pi version, for the job log.
+pub fn version(bin: &Path) -> String {
+    procs::run_capture(&[&bin.to_string_lossy(), "--version"], Duration::from_secs(20)).unwrap_or_default().trim().to_string()
 }
 
 #[cfg(test)]
@@ -384,8 +655,48 @@ mod tests {
     }
 
     #[test]
-    fn no_session_without_a_running_server() {
+    fn unknown_sessions_are_404() {
         let a = Agent::new(String::new());
-        assert_eq!(a.post("/v1/sessions/x/turns", &Map::new()).unwrap_err().0, 404);
+        assert_eq!(a.turn("nope", "hi").unwrap_err().0, 404);
+    }
+
+    #[test]
+    fn npm_shims_resolve_to_node_and_the_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = dir.path().join("node_modules").join("@earendil-works").join("pi-coding-agent");
+        std::fs::create_dir_all(pkg.join("dist")).unwrap();
+        std::fs::write(pkg.join("package.json"), r#"{"bin":{"pi":"dist/cli.js"}}"#).unwrap();
+        std::fs::write(pkg.join("dist").join("cli.js"), "").unwrap();
+        let shim = dir.path().join("pi.cmd");
+        std::fs::write(&shim, "@echo off").unwrap();
+        let argv = launch(&shim);
+        if paths::which("node").is_some() {
+            assert_eq!(argv.len(), 2);
+            assert!(argv[1].ends_with("cli.js"));
+        } else {
+            assert!(argv[0].ends_with("pi.cmd"));
+        }
+        assert_eq!(plain(Path::new(r"\\?\C:\x\pi.cmd")), PathBuf::from(r"C:\x\pi.cmd"));
+    }
+
+    #[test]
+    fn seatbelt_allows_writes_only_in_the_workspace() {
+        let p = seatbelt_profile(Path::new("/Users/me/ws"), Path::new("/Users/me/pi"));
+        assert!(p.contains("(deny file-write*)"));
+        assert!(p.contains("(subpath \"/Users/me/ws\")"));
+    }
+
+    #[test]
+    fn pi_events_become_page_events() {
+        let text = translate(&json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"oi"}}));
+        assert_eq!(text, vec![json!({"type":"text","text":"oi"})]);
+        let start = translate(&json!({"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"ls -la"}}));
+        assert_eq!(start[0]["summary"], "ls -la");
+        let end = translate(&json!({"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","isError":false,"durationMs":12,
+            "result":{"content":[{"type":"text","text":"a\nb"}]}}));
+        assert_eq!(end[0]["preview"], "a\nb");
+        assert_eq!(translate(&json!({"type":"agent_settled","aborted":true}))[0]["status"], "Cancelled");
+        let bad = translate(&json!({"type":"response","command":"prompt","success":false,"error":"x"}));
+        assert_eq!(bad.len(), 2);
     }
 }

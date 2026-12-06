@@ -171,9 +171,11 @@ More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 
 The desktop window and `flagtune ui` show the same local page (pt-BR,
 phone-friendly, no build step, no CDN) with two tabs, **Conversa** and
-**Modelos**, after a three-step first run. The chat has an **Agente** switch: a
-[Totality](https://github.com/GotinhaAzul/Totality) agent that reads, writes and
-runs commands in one folder, sandboxed and without network by default. The
+**Modelos**, after a four-step first run. Before any install or tune, one screen
+asks how the model should run: **Velocidade**, **Equilíbrio** or **Qualidade**,
+with the context each one gives. The chat has an **Agente** switch: a
+[Pi](https://pi.dev) agent that reads, writes and runs commands in one folder
+(Linux, macOS and Windows; sandboxed on Linux and macOS). The
 OpenAI-compatible endpoint and harness snippets sit behind the plug icon. The
 window talks to a server bound to `127.0.0.1` only; `flagtune ui --host` serves
 the same page to a browser on another device. The CLI and JSON output are
@@ -219,12 +221,13 @@ The long version, including the measurements behind the rules:
 
 ## Status
 
-0.2.0 — a native desktop app (Rust + [Tauri](https://tauri.app)) and a single
-binary CLI, ported from the original Python package with the same commands,
-flags, output and web interface. Early software: the API and the catalog format
+0.2.5 — a native desktop app (Rust + [Tauri](https://tauri.app)) and a single
+binary CLI, ported from the original Python package, now with a Pi agent mode in
+the chat and a profile screen before every install. Early software: the API and the catalog format
 may change between releases. CI runs lint and tests on Linux and Windows; the
 release workflow also builds macOS, but macOS runners have not been available
-to this repository, so the macOS builds are not verified yet.
+to this repository, so the macOS builds (and the macOS agent sandbox) are not
+verified yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no draft-model tuning. The list
 lives in [docs/usage.md#limits](docs/usage.md#limits).

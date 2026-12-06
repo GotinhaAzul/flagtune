@@ -19,12 +19,20 @@ as the job allows. It has two tabs:
   system prompt and the agent folder.
 - **Modelos**: the pixel tuner with live status, the recommended model while it
   is not installed (one button), **Seus modelos**, and **Outros que cabem**
-  (catalog models that fit, one tap to install).
+  (catalog models that fit).
 
-The first visit is a three-step wizard (a page, not a modal): **Modelo** (the
-recommendation, with the hardware check and another model or preset tucked in a
-disclosure), **Preparar** (download, then the tune with its real stages) and
-**Conversar**. One button starts the download. It resumes after a reload, shows
+The first visit is a four-step wizard (a page, not a modal): **Modelo** (the
+recommendation, with the hardware check and another model tucked in a
+disclosure), **Perfil**, **Preparar** (download, then the tune with its real
+stages) and **Conversar**.
+
+**Perfil** is its own screen: three cards, **Velocidade**, **Equilíbrio**
+(recommended) and **Qualidade**, each with the context it gives that model, what
+it is good for and what it trades away (the `fastest`, `balanced` and `quality`
+presets). Every install goes through it: the wizard, the recommended model and the
+catalog (`#/perfil/install/<catalog id>`), and so does measuring again from the
+model sheet (`#/perfil/tune/<installed id>`). Its button starts the download, or
+the tune. It resumes after a reload, shows
 only on a first run, and offers **Pular**; skipping never cancels a download.
 
 Two doors stay out of the way: **Adicionar um GGUF** (`#/models/add`, a link at
@@ -40,43 +48,45 @@ top pill nav (a floating dock on phones), a radio mascot, and a pixel "tuner"
 that only moves while a model is on air or a job runs. It honours
 `prefers-reduced-motion` and light mode.
 
-Every model row opens a sheet: start/stop, **Medir** with a preset
-(Velocidade / Equilíbrio / Contexto), **Usar fora do flagtune** (the measured
+Every model row opens a sheet: start/stop, the current profile with **Trocar
+perfil** (the profile screen, then a new tune), **Usar fora do flagtune** (the measured
 command, `run.sh`, `Modelfile`, the whole model as `.tar`; see
 [library.md](library.md)) and **Apagar** (for a linked model, **Tirar da
 lista**: the original file is never touched).
 
-## Agent mode (Totality)
+## Agent mode (Pi)
 
 The **Agente** chip in the composer turns the chat into an agent that reads,
-writes and runs commands in one folder. It is
-[Totality](https://github.com/GotinhaAzul/Totality), a local-first agent harness
-written in Rust for small local models: flagtune starts `tot serve` on loopback
-the first time it is needed, points it at its own gateway and the running
-model, and relays sessions, turns and the SSE event stream under `/api/agent/*`
-(Totality refuses browser origins, so its token never reaches the page).
+writes and runs commands in one folder. It is [Pi](https://pi.dev)
+(`@earendil-works/pi-coding-agent`), which runs on Linux, macOS and Windows.
+flagtune starts one `pi --mode rpc` process per conversation, points it at its
+own `/v1` gateway and the running model (a `flagtune` provider in a private
+`models.json`, with the model's real context window), and relays its JSONL events
+to the page as SSE under `/api/agent/*`.
 
 Defaults are deliberately strong:
 
 | | |
 |---|---|
-| tool profile | `minimal`: read, bash, verify, skill |
-| sandbox | `--sandbox workspace-write`: bash writes only inside the folder, no network |
-| permissions | `skip-ask` per session (nobody can answer a prompt over HTTP); the sandbox, path jail and Totality's gates still apply |
+| tools | `read`, `bash`, `edit`, `write` (on Windows without Git Bash, `powershell` instead of `bash`) |
+| isolation | its own agent dir (`<data dir>/pi/agent`, never `~/.pi`), `--offline`, `--no-session`, no extensions, skills, prompt templates, themes or MCP |
+| sandbox | Linux: bubblewrap, the whole system read-only except the folder and a private `/tmp`. macOS: `sandbox-exec`, writes only to the folder and temp dirs. Windows: none |
 | folder | `<data dir>/workspace`, changeable from the gear (`agent_dir` in `settings.json`) |
+| sessions | at most 3 alive; the oldest is closed |
 
-Without a sandbox backend (no bubblewrap or Landlock) it falls back to the
-`coding` profile in `accept-edits` mode: it reads and edits files but runs no
-commands, and the chat says so. flagtune finds `tot` in the `tot_bin` setting,
-`FLAGTUNE_TOT`, its own `<data dir>/bin/tot`, or `PATH`; when it is missing,
-the chat offers to install the latest release (Linux x86_64/aarch64, checked
-against the release's `SHA256SUMS`). The log is `<data dir>/logs/agent.log`.
+When the sandbox is missing or fails to start, Pi runs with the user's own
+permissions and the chat says so ("sem sandbox"). flagtune finds `pi` in the
+`pi_bin` setting, `FLAGTUNE_PI`, its own copy in `<data dir>/pi`, or `PATH`
+(npm's `.cmd` shims on Windows are run through `node` directly). When it is
+missing and `npm` exists, the chat offers to install it
+(`npm install --prefix <data dir>/pi --ignore-scripts`); otherwise it points to
+Node.js 22+. The log is `<data dir>/logs/agent.log`.
 
 API: `GET /api/agent` (status), `POST /api/agent/install` (a job),
 `POST /api/agent/sessions` (`{"model"?}`), `POST /api/agent/sessions/<id>/turns`
-(`{"prompt"}`), `GET /api/agent/sessions/<id>/events?after=N` (SSE, the names of
-`tot --print --json`), `POST /api/agent/sessions/<id>/cancel`,
-`POST /api/agent/stop`.
+(`{"prompt"}`), `GET /api/agent/sessions/<id>/events?after=N` (SSE: `text`,
+`reasoning`, `tool_started`, `tool_progress`, `tool_finished`, `notice`, `error`,
+`done`), `POST /api/agent/sessions/<id>/cancel`, `POST /api/agent/stop`.
 
 During the tune, the job's `tune` field is parsed from the real
 `flagtune tune` output: the phase (`placement` probe, `screen`, `confirm`,

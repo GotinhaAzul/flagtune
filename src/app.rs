@@ -1813,22 +1813,19 @@ impl App {
         self.start_job("agent", json!({}), None)
     }
 
-    /// Fetch Totality, the harness behind the chat's agent mode.
+    /// Install Pi, the agent behind the chat's agent mode, with npm.
     fn agent_job(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
-        job.update(json!({"stage": "downloading", "message": "Baixando o Totality, o agente do chat…", "bytes_done": 0}));
-        let (dest, tag) = {
-            let mut meter = Self::meter(job, 0);
-            let mut progress = |have: u64, total: u64| meter(have, json!({"bytes_total": total}));
-            crate::agent::install(&mut progress, Some(&job.cancel)).map_err(|e| {
-                if job.cancel.load(Ordering::SeqCst) {
-                    JobErr::Cancelled
-                } else {
-                    JobErr::Failed(e)
-                }
-            })?
-        };
-        job.add_log(&format!("Totality {tag} em {}", dest.display()));
-        job.update(json!({"stage": "done", "message": format!("Totality {tag} pronto. O modo agente já pode ser usado na conversa.")}));
+        job.update(json!({"stage": "downloading", "message": "Instalando o Pi, o agente da conversa (npm)…"}));
+        let bin = crate::agent::install(&mut |l: &str| job.add_log(l), &job.cancel).map_err(|e| {
+            if job.cancel.load(Ordering::SeqCst) {
+                JobErr::Cancelled
+            } else {
+                JobErr::Failed(e)
+            }
+        })?;
+        let v = crate::agent::version(&bin);
+        job.add_log(&format!("Pi {v} em {}", bin.display()));
+        job.update(json!({"stage": "done", "message": format!("Pi {v} pronto. O modo agente já pode ser usado na conversa.")}));
         Ok(())
     }
 
