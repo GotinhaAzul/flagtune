@@ -262,6 +262,20 @@ cites a source for every size, context and KV slope, and `cargo test` checks the
 rest. Build, lint, catalog rules and running the web app headless:
 [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
+## Credits
+
+flagtune stands on other people's work:
+
+- **[llama.cpp](https://github.com/ggml-org/llama.cpp)** — Georgi Gerganov and the ggml-org
+  contributors. Every token flagtune measures and serves comes from this engine; the tuner only
+  chooses its flags.
+- **[Pi](https://github.com/earendil-works/pi)** — the earendil-works agent toolkit. The chat's
+  Agent mode runs Pi, and its JSON-RPC loop is what flagtune drives.
+- **[inference-optimisation](https://github.com/sybil-solutions/inference-optimisation-skill)** —
+  0xSero ([sybil-solutions](https://github.com/sybil-solutions)). The hill-climb method behind the
+  tuner: compute the ceiling first, change one thing at a time, measure against interleaved
+  controls, keep a ledger of the failures, and qualify a pinned build before publishing.
+
 ## License
 
 [MIT](LICENSE)
