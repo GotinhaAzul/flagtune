@@ -566,7 +566,7 @@ pub mod testutil {
         if size > 0 {
             let have = std::fs::metadata(path).unwrap().len();
             if size > have {
-                let mut f = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+                let mut f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
                 f.set_len(size).unwrap();
                 f.flush().unwrap();
             }

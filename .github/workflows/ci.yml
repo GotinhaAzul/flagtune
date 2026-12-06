@@ -49,6 +49,7 @@ jobs:
       - name: offline smoke
         shell: bash
         run: |
+          cargo build --locked
           B=target/debug/flagtune
           $B --version
           $B --help
