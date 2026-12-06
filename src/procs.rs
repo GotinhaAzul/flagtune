@@ -108,6 +108,19 @@ pub fn terminate(child: &mut Child, grace: Duration) {
     let _ = wait_timeout(child, Duration::from_secs(5));
 }
 
+/// Whether a process with this pid still exists (a zombie counts).
+pub fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid as libc::pid_t, 0) == 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Kill by pid (used when the Child handle lives elsewhere).
 pub fn terminate_pid(pid: u32) {
     #[cfg(unix)]

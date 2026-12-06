@@ -1225,9 +1225,9 @@ fn install_cmd(a: InstallArgs) -> i32 {
         Err(e) => return err(format!("install: {e}")),
     };
     let total: u64 = files.iter().map(|f| f.size).sum();
-    let dest = models_dir(&a.dir).join(&plan.model.id);
+    let dest = library::catalog_dest(&models_dir(&a.dir), &plan.model.id, &plan.quant);
     let profile = dest.join("profile.json");
-    let first = dest.join(&files[0].path);
+    let first = dest.join(&app::main_file(&files).path);
     let tcmd = app::tune_command(&plan.model.tune_args, &first, plan.context, &a.preset, a.max_seconds, a.llama_bin.as_deref(), &profile);
     println!("one model: {} · {}", plan.model.name, plan.quant);
     println!("repo:      {}", plan.repo);
@@ -1254,13 +1254,30 @@ fn install_cmd(a: InstallArgs) -> i32 {
             Some(true) => {}
         }
     }
-    let mut progress = download_printer(files.len());
-    let res = install::install_files(&plan.repo, &files, &dest, &mut progress, None)
-        .map_err(|e| e.to_string())
-        .and_then(|p| install::write_manifest(&dest, &plan, &files).map(|_| p).map_err(|e| e.to_string()));
-    let paths_ = match res {
-        Ok(p) => p,
+    let left = install::missing_bytes(&files, &dest);
+    let free = paths::free_bytes(&dest);
+    if left + (512 << 20) > free {
+        return err(format!(
+            "install: not enough disk at {}: {} still to download, {} free",
+            dest.display(),
+            install::human(left as f64),
+            install::human(free as f64)
+        ));
+    }
+    let _lock = match library::lock_dir(&dest) {
+        Ok(l) => l,
         Err(e) => return err(format!("install: {e}")),
+    };
+    // The manifest goes first: an interrupted download shows up in `flagtune
+    // list` as incomplete (and `flagtune remove` can delete it); running the
+    // same command again resumes it.
+    if let Err(e) = install::write_manifest(&dest, &plan, &files) {
+        return err(format!("install: {e}"));
+    }
+    let mut progress = download_printer(files.len());
+    let paths_ = match install::install_files(&plan.repo, &files, &dest, &mut progress, None) {
+        Ok(p) => p,
+        Err(e) => return err(format!("install: {e} (run the same command again to resume)")),
     };
     println!("downloaded {} file(s) to {}", paths_.len(), dest.display());
     if a.no_tune {
@@ -1408,6 +1425,10 @@ fn import_hf(a: &ImportArgs) -> i32 {
             Some(true) => {}
         }
     }
+    let _lock = match library::lock_dir(&dest) {
+        Ok(l) => l,
+        Err(e) => return err(format!("import: {e}")),
+    };
     if let Err(e) = library::write_hf_manifest(&dest, &ident, &repo, &files, &a.name) {
         return err(format!("import: {e}"));
     }

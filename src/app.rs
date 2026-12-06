@@ -236,7 +236,7 @@ impl Runner {
 
     /// Blocking: stop whatever runs, launch this model, wait for /health.
     pub fn start(&self, model: &Value) -> bool {
-        let (gen, port, proc) = {
+        let (gen, port, proc, alias) = {
             let mut s = self.st.lock().unwrap();
             Self::stop_locked(&mut s);
             s.generation += 1;
@@ -271,6 +271,8 @@ impl Runner {
             if !command.iter().any(|a| a == "--alias" || a == "-a") {
                 command.extend(["--alias".into(), model.s("id")]);
             }
+            let alias =
+                command.iter().position(|a| a == "--alias" || a == "-a").and_then(|i| command.get(i + 1)).cloned().unwrap_or_default();
             s.port = port;
             s.command = command.clone();
             s.last_model_id = Some(model.s("id"));
@@ -295,19 +297,21 @@ impl Runner {
             };
             let proc = Arc::new(Mutex::new(child));
             s.proc = Some(proc.clone());
-            (s.generation, port, proc)
+            (s.generation, port, proc, alias)
         };
-        let ok = wait_health(port, self.cfg.startup_timeout, &proc);
+        let ready = wait_health(port, self.cfg.startup_timeout, &proc, &alias);
         let mut s = self.st.lock().unwrap();
         if gen != s.generation {
             return false; // stopped or replaced while loading
         }
-        if !ok {
+        if let Err(why) = ready {
             let code = proc.lock().unwrap().try_wait().ok().flatten().and_then(|c| c.code());
             let tail = tail_file(&s.log_path, 12);
             Self::stop_locked(&mut s);
             s.state = "error".into();
-            s.error = format!("llama-server não ficou pronto (código {})", code.map(|c| c.to_string()).unwrap_or_else(|| "None".into()));
+            s.error = why.unwrap_or_else(|| {
+                format!("llama-server não ficou pronto (código {})", code.map(|c| c.to_string()).unwrap_or_else(|| "None".into()))
+            });
             s.hint = explain(&tail);
             return false;
         }
@@ -329,18 +333,36 @@ impl Runner {
     }
 }
 
-fn wait_health(port: u16, timeout: u64, proc: &Arc<Mutex<Child>>) -> bool {
+/// The model ids a llama-server on `port` reports (`/v1/models`), if it answers.
+pub fn backend_models(port: u16) -> Option<Vec<String>> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(3)).build();
+    let v: Value = agent.get(&format!("http://127.0.0.1:{port}/v1/models")).call().ok()?.into_json().ok()?;
+    Some(v["data"].as_array()?.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
+}
+
+/// Wait for our llama-server to answer /health. Err(None) when it exited or
+/// timed out; Err(Some(why)) when the port answers as a different model,
+/// i.e. another server took the port between the free-port check and our bind.
+fn wait_health(port: u16, timeout: u64, proc: &Arc<Mutex<Child>>, alias: &str) -> Result<(), Option<String>> {
     let deadline = Instant::now() + Duration::from_secs(timeout);
     while Instant::now() < deadline {
         if let Ok(Some(_)) = proc.lock().unwrap().try_wait() {
-            return false;
+            return Err(None);
         }
         if crate::context::health_ok(port, Duration::from_secs(2), 500) {
-            return true;
+            if let Ok(Some(_)) = proc.lock().unwrap().try_wait() {
+                return Err(None);
+            }
+            return match backend_models(port) {
+                Some(ids) if !ids.is_empty() && !ids.iter().any(|i| i == alias) => {
+                    Err(Some(format!("port {port} is answered by another server ({}); is another llama-server running?", ids.join(", "))))
+                }
+                _ => Ok(()),
+            };
         }
         std::thread::sleep(Duration::from_secs(1));
     }
-    false
+    Err(None)
 }
 
 // --------------------------------------------------------------------------
@@ -792,7 +814,8 @@ pub fn tune_command(
     cmd
 }
 
-fn main_file(files: &[RemoteFile]) -> &RemoteFile {
+/// The model file of a download (the first shard), never the projector.
+pub fn main_file(files: &[RemoteFile]) -> &RemoteFile {
     files.iter().find(|f| !f.path.to_lowercase().contains("mmproj")).unwrap_or(&files[0])
 }
 
@@ -906,8 +929,10 @@ impl App {
         };
         let (m, fit) = (&plan.model, &plan.fit);
         let (label, text) = fit_label(&fit.status);
-        let dest = self.cfg.models_dir.join(&m.id);
-        let installed = library::installed_models(&self.cfg.models_dir).into_iter().find(|e| e.s("id") == m.id);
+        let dest = library::catalog_dest(&self.cfg.models_dir, &m.id, &plan.quant);
+        let installed = library::installed_models(&self.cfg.models_dir)
+            .into_iter()
+            .find(|e| !e.b("custom") && e.s("catalog_id") == m.id && e.s("quant").eq_ignore_ascii_case(&plan.quant));
         let budget = plan.rung.as_ref().map(|r| {
             json!({"kind": plan.kind, "vram_gb": r.get("vram_gb").cloned().unwrap_or(Value::Null), "ram_gb": r.get("ram_gb").cloned().unwrap_or(Value::Null)})
         });
@@ -1087,6 +1112,7 @@ impl App {
         library::remove(&self.cfg.models_dir, &entry.s("id")).map_err(|e| match e {
             library::RemoveError::NotInstalled(m) => (404, m),
             library::RemoveError::Invalid(_) => (409, "caminho de modelo inválido".into()),
+            library::RemoveError::Busy(m) => (409, m),
             library::RemoveError::Io(e) => (500, format!("não consegui apagar: {e}")),
         })
     }
@@ -1294,21 +1320,37 @@ impl App {
     }
 
     pub fn cancel_job(&self, job: &Job) {
+        self.cancel_job_wait(job, false)
+    }
+
+    /// Set the cancel flag and stop the job's process group. With `wait`, block
+    /// until the tune is gone (shutdown must not exit and orphan llama-bench).
+    fn cancel_job_wait(&self, job: &Job, wait: bool) {
         job.cancel.store(true, Ordering::SeqCst);
         if let Some(pid) = *job.pid.lock().unwrap() {
-            std::thread::spawn(move || {
+            let kill = move || {
                 procs::terminate_pid(pid);
                 #[cfg(unix)]
                 {
-                    std::thread::sleep(Duration::from_secs(8));
+                    // Give it the grace period, then take the group down.
+                    let deadline = Instant::now() + Duration::from_secs(8);
+                    while Instant::now() < deadline && procs::alive(pid) {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    // The tune leads its own group (procs::new_group), so its pid is the
+                    // group id even after the leader exits and llama-bench lingers.
                     unsafe {
-                        let pgid = libc::getpgid(pid as libc::pid_t);
-                        if pgid > 0 && pgid != libc::getpgid(0) {
-                            libc::killpg(pgid, libc::SIGKILL);
+                        if pid as libc::pid_t != libc::getpgid(0) {
+                            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
                         }
                     }
                 }
-            });
+            };
+            if wait {
+                kill();
+            } else {
+                std::thread::spawn(kill);
+            }
         }
         if job.stage() == "starting" {
             self.runner.stop();
@@ -1382,15 +1424,16 @@ impl App {
             o.i("context"),
         )?;
         let m = plan.model.clone();
+        let dest = library::catalog_dest(&self.cfg.models_dir, &m.id, &plan.quant);
+        let ident = paths::file_name(&dest);
         job.update(json!({
             "model": {"id": m.id, "name": m.name, "quant": plan.quant, "context": plan.context, "repo": plan.repo, "fit": plan.fit.status},
-            "target": m.id,
+            "target": ident,
         }));
         job.add_log(&format!("modelo: {} · {} · contexto {} · {}", m.name, plan.quant, plan.context, plan.repo));
         let tree = install::fetch_tree(&plan.repo)?;
         Self::check_cancel(job)?;
         let files = install::pick_files(&tree, Some(&plan.quant), None, o.b("vision"))?;
-        let dest = self.cfg.models_dir.join(&m.id);
         let profile = dest.join("profile.json");
         let first = dest.join(&main_file(&files).path);
         let tcmd = if o.b("no_tune") {
@@ -1405,7 +1448,7 @@ impl App {
             dest,
             profile,
             tcmd,
-            ident: m.id.clone(),
+            ident,
             manifest: Box::new(move || install::write_manifest(&d2, &p2, &f2).map(|_| ())),
         })
     }
@@ -1500,6 +1543,7 @@ impl App {
             job.update(json!({"stage": "done", "message": format!("Simulação: {} arquivo(s), {}. Nada foi baixado.", files.len(), install::human(total as f64))}));
             return Ok(());
         }
+        let _lock = library::lock_dir(&spec.dest)?;
         let free = paths::free_bytes(&spec.dest);
         if left + (512 << 20) > free {
             return Err(JobErr::Failed(format!(
@@ -1596,6 +1640,7 @@ impl App {
             tune_args = c.tune_args.clone();
         }
         let dest = PathBuf::from(entry.s("dir"));
+        let _lock = if entry.b("linked") { None } else { Some(library::lock_dir(&dest)?) };
         let tmp = dest.join("profile.new.json");
         let tcmd = tune_command(
             &tune_args,
@@ -1866,12 +1911,21 @@ impl App {
             job.add_log(&format!("desliguei {} para medir com a GPU livre", st["model_id"].as_str().unwrap_or("o modelo")));
         }
         job.update(json!({"stage": "tuning", "message": "Medindo os melhores flags para a sua máquina (alguns minutos)…"}));
+        self.run_tune(job, cmd, profile)
+    }
+
+    /// Run the tune subprocess, stream its output into the job, and check it wrote the profile.
+    fn run_tune(&self, job: &Arc<Job>, cmd: &[String], profile: &Path) -> JobResult {
         job.add_log(&format!("$ {}", cmd.join(" ")));
         let mut c = procs::command(&cmd[0]);
         c.args(&cmd[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("FLAGTUNE_CHILD", "1");
         procs::new_group(&mut c);
         let mut child = c.spawn().map_err(|e| JobErr::Failed(format!("não consegui iniciar o tune: {e}")))?;
         *job.pid.lock().unwrap() = Some(child.id());
+        // A cancel that landed between the last check and the spawn saw no pid.
+        if job.cancel.load(Ordering::SeqCst) {
+            procs::terminate(&mut child, Duration::from_secs(8));
+        }
         // stderr joins the same stream, line by line.
         let (tx, rx) = std::sync::mpsc::channel::<String>();
         let out = child.stdout.take().unwrap();
@@ -1927,7 +1981,7 @@ impl App {
         self.agent.stop();
         self.runner.stop();
         for j in self.active_jobs() {
-            self.cancel_job(&j);
+            self.cancel_job_wait(&j, true);
         }
     }
 }
@@ -2031,6 +2085,56 @@ pub fn run_server(cfg: Config, host: &str, port: u16, preload: Option<Value>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_foreign_server_on_the_backend_port_is_detected() {
+        let fake = crate::testserver::Fake::start();
+        fake.route("/v1/models", "application/json", r#"{"data":[{"id":"someone-else"}]}"#);
+        let port: u16 = fake.base.rsplit(':').next().unwrap().parse().unwrap();
+        assert_eq!(backend_models(port).unwrap(), ["someone-else"]);
+        assert!(backend_models(1).is_none());
+    }
+
+    #[cfg(unix)]
+    fn test_app(dir: &Path) -> Arc<App> {
+        App::new(Config { models_dir: dir.to_path_buf(), ..Config::default() })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cancel_before_the_tune_spawned_still_stops_it() {
+        let d = tempfile::tempdir().unwrap();
+        let app = test_app(d.path());
+        let job = Arc::new(Job::new("tune", json!({})));
+        // The cancel landed after the last check but before the pid existed.
+        job.cancel.store(true, Ordering::SeqCst);
+        let t = Instant::now();
+        let cmd: Vec<String> = ["sh", "-c", "sleep 30"].iter().map(|s| s.to_string()).collect();
+        let r = app.run_tune(&job, &cmd, &d.path().join("profile.json"));
+        assert!(matches!(r, Err(JobErr::Cancelled)), "{r:?}");
+        assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_waits_for_the_tune_group_to_die() {
+        let d = tempfile::tempdir().unwrap();
+        let app = test_app(d.path());
+        let job = Job::new("tune", json!({}));
+        // A tune that ignores SIGTERM and has a child (like llama-bench) in its group.
+        let mut c = procs::command("sh");
+        c.args(["-c", "trap '' TERM; sleep 60 & wait"]);
+        procs::new_group(&mut c);
+        let mut child = c.spawn().unwrap();
+        let pid = child.id();
+        *job.pid.lock().unwrap() = Some(pid);
+        std::thread::sleep(Duration::from_millis(200));
+        app.cancel_job_wait(&job, true);
+        // Returned only after the group was killed: nothing is left in it.
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = child.wait();
+        assert_ne!(unsafe { libc::killpg(pid as libc::pid_t, 0) }, 0, "process group {pid} survived");
+    }
 
     #[test]
     fn tracker_follows_a_tune() {

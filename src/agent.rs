@@ -658,6 +658,8 @@ pub fn install(
     std::fs::rename(&partial, &dir).map_err(io)?;
     on_stage("verifying");
     if version(&bin).is_empty() {
+        // Not runnable: remove it so `find_pi` does not pick it up; the archive stays for a retry.
+        let _ = std::fs::remove_dir_all(&dir);
         return fail(format!("o Pi foi instalado, mas não rodou ({})", bin.display()));
     }
     let _ = std::fs::remove_file(&archive);

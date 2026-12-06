@@ -122,8 +122,10 @@ pub fn dry_run_command(
     };
     if let Some(entry) = entry {
         let model_path = PathBuf::from(entry.s("model_path"));
+        // The entry already names its profile (None when there is none, or a
+        // stale one from another file); never fall back to the folder's profile.json.
         let pp = profile_path.map(String::from).or_else(|| entry.opt("profile_path"));
-        let (profile, used) = load_profile(pp.as_deref(), Some(&model_path))?;
+        let (profile, used) = load_profile(pp.as_deref(), None)?;
         let (mut command, _) = build_command(profile.as_ref(), &model_path, bin_dir, backend_port, context)?;
         if let Some(mm) = entry.opt("mmproj") {
             command.extend(["--mmproj".into(), mm]);

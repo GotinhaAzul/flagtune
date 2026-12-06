@@ -435,6 +435,10 @@ pub fn install(
     std::fs::rename(&partial, &plan.dir).map_err(io)?;
     on_stage("verifying");
     if let Err(e) = verify(&plan.dir, &plan.variant) {
+        // A build that failed its check must not count as installed (`present`,
+        // `installed()`), or the next run would use it silently. The archives
+        // stay, so a retry after a driver update unpacks again without a download.
+        let _ = std::fs::remove_dir_all(&plan.dir);
         return install::fail(e);
     }
     for a in archives {

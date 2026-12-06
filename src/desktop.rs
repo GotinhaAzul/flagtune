@@ -85,6 +85,13 @@ pub fn run() -> i32 {
             return 2;
         }
     };
+    // A logout or `kill` sends SIGTERM rather than closing the window; stop
+    // llama-server (its own process group) so it does not keep the VRAM.
+    let on_term = core.clone();
+    crate::signals::on_terminate(move || {
+        on_term.shutdown();
+        std::process::exit(0);
+    });
     tauri_app.run(move |_, event| {
         if let RunEvent::Exit = event {
             on_exit.shutdown();

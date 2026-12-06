@@ -284,6 +284,15 @@ pub fn installed_models(models_dir: &Path) -> Vec<Value> {
                 external = true;
             }
         }
+        // A profile measured on another file (an older quant in this folder, a
+        // copied profile.json) does not describe these weights: ignore it.
+        let stale = match (&profile, &model_path) {
+            (Some(prof), Some(mp)) if !mains.is_empty() => {
+                profile_model(prof).map(|pm| file_name(Path::new(&pm)) != file_name(Path::new(mp))).unwrap_or(false)
+            }
+            _ => false,
+        };
+        let profile = if stale { None } else { profile };
         let result = profile.as_ref().and_then(|p| p.get("result")).cloned().unwrap_or(Value::Null);
         let res = |k: &str| result.get(k).cloned().unwrap_or(Value::Null);
         let custom = m.get("custom").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -329,6 +338,7 @@ pub fn installed_models(models_dir: &Path) -> Vec<Value> {
             "linked": external,
             "origin": m.get("origin").and_then(|v| v.as_str()).unwrap_or(""),
             "tuned": profile.is_some(),
+            "stale_profile": stale,
             "profile_path": if profile.is_some() { Some(profile_path.to_string_lossy().into_owned()) } else { None },
             "preset": preset_name(profile.as_ref()),
             "gpu": gpu,
@@ -390,6 +400,48 @@ impl EntryExt for Value {
     }
     fn list(&self, k: &str) -> Vec<String> {
         self.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+    }
+}
+
+/// The folder a catalog model/quant installs into: the folder that already
+/// holds that quant, else `<id>` when it is free (or holds an unfinished
+/// download with no manifest), else `<id>-<quant>`, so a second quant never
+/// overwrites the first one's manifest or inherits its profile.
+pub fn catalog_dest(models_dir: &Path, model_id: &str, quant: &str) -> PathBuf {
+    let same = |m: &Map<String, Value>| {
+        m.get("model").and_then(|v| v.as_str()) == Some(model_id)
+            && m.get("quant").and_then(|v| v.as_str()).map(|q| q.eq_ignore_ascii_case(quant)).unwrap_or(false)
+            && !m.get("custom").and_then(|v| v.as_bool()).unwrap_or(false)
+    };
+    for d in sorted_dirs(models_dir) {
+        if read_json(&d.join("model.json")).map(|m| same(&m)).unwrap_or(false) {
+            return d;
+        }
+    }
+    let plain = models_dir.join(model_id);
+    if !plain.join("model.json").exists() && !plain.join("profile.json").exists() {
+        return plain;
+    }
+    models_dir.join(format!("{model_id}-{}", slugify(quant)))
+}
+
+/// An exclusive lock on a model folder, held while a download or a tune
+/// writes into it, so `flagtune remove` (from any process) refuses to delete
+/// it underneath. Released when dropped, or when the process dies.
+pub struct DirLock {
+    _file: File,
+}
+
+pub const LOCK_FILE: &str = ".flagtune.lock";
+
+pub fn lock_dir(dir: &Path) -> Result<DirLock, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(LOCK_FILE);
+    let file = File::options().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(DirLock { _file: file }),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!("{} is in use by a running download or tune", dir.display())),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
     }
 }
 
@@ -1279,13 +1331,15 @@ fn dir_size(d: &Path) -> u64 {
 pub enum RemoveError {
     NotInstalled(String),
     Invalid(String),
+    /// A download or tune is writing into the folder right now.
+    Busy(String),
     Io(std::io::Error),
 }
 
 impl std::fmt::Display for RemoveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RemoveError::NotInstalled(m) | RemoveError::Invalid(m) => f.write_str(m),
+            RemoveError::NotInstalled(m) | RemoveError::Invalid(m) | RemoveError::Busy(m) => f.write_str(m),
             RemoveError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -1305,6 +1359,8 @@ pub fn remove(models_dir: &Path, ident: &str) -> Result<Value, RemoveError> {
     if dest.parent() != Some(root.as_path()) || is_link || !dest.is_dir() {
         return Err(RemoveError::Invalid("invalid model path".into()));
     }
+    // A download or a tune in any flagtune process holds this lock.
+    drop(lock_dir(&dest).map_err(RemoveError::Busy)?);
     let freed = dir_size(&dest);
     std::fs::remove_dir_all(&dest).map_err(RemoveError::Io)?;
     let kept: Vec<String> = if entry.b("linked") {
@@ -1377,6 +1433,81 @@ mod tests {
         assert_eq!(pretty_name("Qwen3-8B-Q4_K_M"), "Qwen3-8B");
         assert_eq!(model_stem("a-00001-of-00002.gguf"), "a");
         assert_eq!(slugify("My Model!! v2"), "my-model-v2");
+    }
+
+    fn manifest(dir: &Path, model: &str, quant: &str, file: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        let m = json!({"model": model, "quant": quant, "repo": "org/repo", "files": [{"path": file, "size": 0}]});
+        std::fs::write(dir.join("model.json"), m.to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_second_quant_gets_its_own_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        assert_eq!(catalog_dest(root, "qwen", "Q4_K_M"), root.join("qwen"));
+        // An unfinished download with no manifest yet is resumed in place.
+        std::fs::create_dir_all(root.join("qwen")).unwrap();
+        assert_eq!(catalog_dest(root, "qwen", "Q4_K_M"), root.join("qwen"));
+        manifest(&root.join("qwen"), "qwen", "Q4_K_M", "Qwen-Q4_K_M.gguf");
+        assert_eq!(catalog_dest(root, "qwen", "q4_k_m"), root.join("qwen"));
+        // Before: the second quant overwrote this manifest and inherited its profile.
+        assert_eq!(catalog_dest(root, "qwen", "UD-IQ3_XXS"), root.join("qwen-ud-iq3_xxs"));
+        manifest(&root.join("qwen-ud-iq3_xxs"), "qwen", "UD-IQ3_XXS", "Qwen-UD-IQ3_XXS.gguf");
+        assert_eq!(catalog_dest(root, "qwen", "UD-IQ3_XXS"), root.join("qwen-ud-iq3_xxs"));
+    }
+
+    #[test]
+    fn a_profile_for_other_weights_is_ignored() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("qwen");
+        manifest(&dir, "qwen", "Q4_K_M", "Qwen-Q4_K_M.gguf");
+        llama_gguf(&dir.join("Qwen-Q4_K_M.gguf"), 4, 8192, 512, 8, 2, false, 1 << 20);
+        let prof = |model: &str| json!({"model": {"path": model}, "result": {"ctx": 4096}}).to_string();
+        std::fs::write(dir.join("profile.json"), prof(&dir.join("Qwen-Q4_K_M.gguf").to_string_lossy())).unwrap();
+        let e = find(d.path(), "qwen").unwrap();
+        assert!(e.b("tuned") && !e.b("stale_profile"), "{e}");
+        // The profile was measured on another quant: not this model's tune.
+        std::fs::write(dir.join("profile.json"), prof(&dir.join("Qwen-Q8_0.gguf").to_string_lossy())).unwrap();
+        let e = find(d.path(), "qwen").unwrap();
+        assert!(!e.b("tuned") && e.b("stale_profile"), "{e}");
+    }
+
+    #[test]
+    fn a_folder_in_use_cannot_be_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("qwen");
+        manifest(&dir, "qwen", "Q4_K_M", "Qwen-Q4_K_M.gguf");
+        let lock = lock_dir(&dir).unwrap();
+        assert!(lock_dir(&dir).is_err(), "a second download into the same folder is refused");
+        match remove(d.path(), "qwen") {
+            Err(RemoveError::Busy(m)) => assert!(m.contains("in use"), "{m}"),
+            other => panic!("expected Busy, got {other:?}"),
+        }
+        assert!(dir.join("model.json").exists());
+        drop(lock);
+        remove(d.path(), "qwen").unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn split_models_are_complete_only_with_every_shard() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("big");
+        std::fs::create_dir_all(dir.join("Q8_0")).unwrap();
+        let files = json!([
+            {"path": "Q8_0/Big-Q8_0-00001-of-00002.gguf", "size": 100},
+            {"path": "Q8_0/Big-Q8_0-00002-of-00002.gguf", "size": 50},
+        ]);
+        std::fs::write(dir.join("model.json"), json!({"model": "big", "quant": "Q8_0", "files": files}).to_string()).unwrap();
+        std::fs::write(dir.join("Q8_0/Big-Q8_0-00001-of-00002.gguf"), vec![0u8; 100]).unwrap();
+        std::fs::write(dir.join("Q8_0/Big-Q8_0-00002-of-00002.gguf"), vec![0u8; 20]).unwrap();
+        let e = find(d.path(), "big").unwrap();
+        assert!(!e.b("complete"), "{e}");
+        std::fs::write(dir.join("Q8_0/Big-Q8_0-00002-of-00002.gguf"), vec![0u8; 50]).unwrap();
+        let e = find(d.path(), "big").unwrap();
+        assert!(e.b("complete"), "{e}");
+        assert!(e.s("model_path").ends_with("00001-of-00002.gguf"), "{e}");
     }
 
     #[test]
