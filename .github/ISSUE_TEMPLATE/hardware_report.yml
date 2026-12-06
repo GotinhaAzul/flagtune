@@ -1,0 +1,48 @@
+name: Hardware report
+description: Measured numbers from your machine - a tune that worked, one that found less than it should, or a model that fits better than the catalog says.
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Measured numbers beat estimates. These reports are how the catalog's sizes,
+        KV slopes and tier ladder get corrected.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: flagtune doctor
+      description: Output of `flagtune doctor` (and `flagtune --version`).
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Hugging Face repo and quant, or the GGUF file name.
+    validations:
+      required: true
+  - type: textarea
+    id: info
+    attributes:
+      label: flagtune info
+      description: Output of `flagtune info <model.gguf>`.
+      render: text
+  - type: textarea
+    id: tune
+    attributes:
+      label: Tune result
+      description: The tune report (`flagtune tune ...` output, or the profile.json), including the flags, decode/prefill tok/s and the validated context.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: llama
+    attributes:
+      label: llama.cpp build
+      description: Release tag and backend (e.g. b13023 CUDA 12.8), or "built from source at <commit>".
+  - type: textarea
+    id: notes
+    attributes:
+      label: What should change
+      description: The catalog entry, tier or planner rule you think is wrong, and why.

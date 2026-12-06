@@ -1,0 +1,57 @@
+name: Bug report
+description: Something flagtune did that it should not have (a crash, a wrong fit, a failed download or tune).
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A real reproduction is what makes a bug fixable: the
+        hardware, the model, the exact command and what happened.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: flagtune doctor
+      description: Output of `flagtune doctor` (and `flagtune --version`).
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Hugging Face repo and quant, or the GGUF file name (e.g. unsloth/Qwen3.6-35B-A3B-GGUF UD-IQ4_XS).
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options:
+        - CLI
+        - Web app (flagtune ui, in a browser)
+        - Desktop window
+        - /v1 gateway (another app talking to flagtune)
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command or steps
+      description: The command line you ran, or the clicks in the app.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened instead. Paste the error, the job log (the app's Details / Log), or the tune output. Remove private paths if you like.
+      render: text
+    validations:
+      required: true
