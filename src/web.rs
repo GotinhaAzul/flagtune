@@ -366,6 +366,13 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
     if let Some(c) = tar.captures(path) {
         return export_tar(app, &c[1], r);
     }
+    if path == "/api/agent" {
+        return r.json(200, &app.agent.status());
+    }
+    let agent_ev = Regex::new(r"^/api/agent/sessions/([\w.\-]+)/events$").unwrap();
+    if let Some(c) = agent_ev.captures(path) {
+        return agent_events(app, &c[1], req, r);
+    }
     let jobs = Regex::new(r"^/api/jobs/([\w-]+)(/events)?$").unwrap();
     if let Some(c) = jobs.captures(path) {
         return match app.get_job(&c[1]) {
@@ -550,6 +557,30 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             return r.json(200, &json!({"ok": true, "running": app.runner.status()}));
         }
         "/api/settings" => return post_settings(app, &body, r),
+        "/api/agent/install" => {
+            if crate::agent::release_target().is_none() {
+                return r
+                    .json(400, &json!({"error": "o Totality só tem binários prontos para Linux; instale o tot e reinicie o flagtune"}));
+            }
+            return job_reply(r, app.start_agent_install());
+        }
+        "/api/agent/sessions" => {
+            let model = bodyv.opt("model").filter(|m| !m.is_empty()).or_else(|| {
+                let st = app.runner.status();
+                st["model_id"].as_str().map(String::from)
+            });
+            let Some(model) = model else {
+                return r.json(409, &json!({"error": "inicie um modelo antes de usar o agente"}));
+            };
+            return match app.agent.create_session(&model) {
+                Ok(v) => r.json(201, &v),
+                Err((code, msg)) => r.json(code, &json!({"error": msg, "hint": explain(&msg)})),
+            };
+        }
+        "/api/agent/stop" => {
+            app.agent.stop();
+            return r.json(200, &json!({"ok": true}));
+        }
         "/api/llama/install" => {
             if app.cfg.llama_bin.is_some() {
                 return r.json(409, &json!({"error": "a pasta do llama.cpp foi fixada com --llama-bin"}));
@@ -563,6 +594,21 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             return job_reply(r, app.start_llama(json!({"backend": backend})));
         }
         _ => {}
+    }
+    let agent_call = Regex::new(r"^/api/agent/sessions/([\w.\-]+)/(turns|cancel)$").unwrap();
+    if let Some(c) = agent_call.captures(path) {
+        let mut fwd = Map::new();
+        if &c[2] == "turns" {
+            let prompt = bodyv.s("prompt");
+            if prompt.trim().is_empty() {
+                return r.json(400, &json!({"error": "mensagem vazia"}));
+            }
+            fwd.insert("prompt".into(), json!(prompt));
+        }
+        return match app.agent.post(&format!("/v1/sessions/{}/{}", &c[1], &c[2]), &fwd) {
+            Ok(v) => r.json(if &c[2] == "turns" { 202 } else { 200 }, &v),
+            Err((code, msg)) => r.json(code, &json!({"error": msg})),
+        };
     }
     let cancel = Regex::new(r"^/api/jobs/([\w-]+)/cancel$").unwrap();
     if let Some(c) = cancel.captures(path) {
@@ -716,10 +762,51 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
             update.insert("llama_bin".into(), json!(p.to_string_lossy()));
         }
     }
+    if let Some(v) = body.get("agent_dir") {
+        let dir = v.as_str().unwrap_or("").trim().to_string();
+        if dir.is_empty() {
+            update.insert("agent_dir".into(), Value::Null);
+        } else {
+            let p = crate::paths::expand_user(&dir);
+            if !p.is_absolute() {
+                return r.json(400, &json!({"error": "use um caminho absoluto, por exemplo ~/projetos/site"}));
+            }
+            if let Err(e) = std::fs::create_dir_all(&p) {
+                return r.json(400, &json!({"error": format!("não consegui usar essa pasta: {e}")}));
+            }
+            update.insert("agent_dir".into(), json!(p.to_string_lossy()));
+        }
+    }
     if let Err(e) = crate::settings::save(&update) {
         return r.json(500, &json!({"error": format!("não consegui salvar: {e}")}));
     }
-    r.json(200, &json!({"ok": true, "settings": crate::settings::load(), "llama": app.llama()}));
+    r.json(200, &json!({"ok": true, "settings": crate::settings::load(), "llama": app.llama(), "agent": app.agent.status()}));
+}
+
+/// Relay one agent session's SSE stream from `tot serve` to the page.
+fn agent_events(app: &App, id: &str, req: &Request, r: &mut Resp) {
+    let after = req.q("after").map(String::from).or_else(|| req.header("Last-Event-ID").map(String::from));
+    let resp = match app.agent.events(&format!("/v1/sessions/{id}/events"), after.as_deref()) {
+        Ok(resp) => resp,
+        Err((code, msg)) => return r.json(code, &json!({"error": msg})),
+    };
+    let headers =
+        [("Content-Type", "text/event-stream".to_string()), ("Cache-Control", "no-cache".into()), ("X-Accel-Buffering", "no".into())];
+    if r.head(200, &headers).is_err() {
+        return;
+    }
+    let mut reader = resp.into_reader();
+    let mut buf = [0u8; 16384];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if r.out.write_all(&buf[..n]).is_err() || r.out.flush().is_err() {
+                    break;
+                }
+            }
+        }
+    }
 }
 
 fn gateway_post(app: &App, req: &Request, r: &mut Resp, path: &str) {

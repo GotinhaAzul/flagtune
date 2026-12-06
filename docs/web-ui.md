@@ -11,32 +11,72 @@ The llama.cpp folder can also be chosen on the page (it is saved in
 `settings.json` in the flagtune data folder, `POST /api/settings`); a
 `--llama-bin` flag wins over it.
 
-One local page (pt-BR, works on a phone, no build step, no CDN) for the whole
-path. The first visit is an onboarding wizard (a page, not a modal): welcome +
-privacy + a hardware check, the model choice (recommended, or browse), the
-download, the tune with its real stages, and a ready summary that opens the
-chat. It resumes after a reload (the step is kept in the browser, the job on the
-server), shows only on a first run (no installed tuned model), and offers
-**Pular tour** and **Rever onboarding**; skipping never cancels a download. After
-that the page has Início (the one primary action, **Instalar e conversar** /
-**Conversar**, the library, the gateway URL), Modelos (the catalog and
-**Trazer o seu**), Conversa, and Conectar (copy-paste harness setup).
+One local page (pt-BR, works on a phone, no build step, no CDN), kept as small
+as the job allows. It has two tabs:
+
+- **Conversa** (the home view): the chat with the running model, plus an
+  **Agente** switch (see below). The gear opens temperature, max tokens, the
+  system prompt and the agent folder.
+- **Modelos**: the pixel tuner with live status, the recommended model while it
+  is not installed (one button), **Seus modelos**, and **Outros que cabem**
+  (catalog models that fit, one tap to install).
+
+The first visit is a three-step wizard (a page, not a modal): **Modelo** (the
+recommendation, with the hardware check and another model or preset tucked in a
+disclosure), **Preparar** (download, then the tune with its real stages) and
+**Conversar**. One button starts the download. It resumes after a reload, shows
+only on a first run, and offers **Pular**; skipping never cancels a download.
+
+Two doors stay out of the way: **Adicionar um GGUF** (`#/models/add`, a link at
+the foot of Modelos and in the wizard) takes a file path, which is linked in
+place, or an `owner/name` Hugging Face repo, which lists its quants; and the
+plug icon in the top bar opens **Usar em outros apps** (`#/connect`): the `/v1`
+base URL, model ids and copy-paste snippets.
 
 The look is built on the Lively UI kit (`web/lively/`: `kit.css`,
 `kit.js`, `sprites.js`, Geist fonts) with flagtune's own skin: a violet night
 with one signal-lime accent, a dot grid, keycap buttons, LED meters for tok/s, a
-top pill nav (a floating dock on phones), a radio mascot, and a pixel "tuner" on
-Início that only moves while a model is on air or a job runs. It is served by the
-same process under `/lively/`; the app script is a module so it never redeclares
-the kit's globals. It honours `prefers-reduced-motion` and light mode.
+top pill nav (a floating dock on phones), a radio mascot, and a pixel "tuner"
+that only moves while a model is on air or a job runs. It honours
+`prefers-reduced-motion` and light mode.
 
-Every library row opens a model sheet: start/stop, **Medir flags** with a preset,
-**Levar para fora** (see [library.md](library.md)) and **Desinstalar**.
-Desinstalar asks for confirmation, stops the model first if needed, and deletes
-only that model's directory under `models_dir`; for a linked model it is **Tirar
-da biblioteca** and the original file is never touched. The API is
-`POST /api/models/<id>/uninstall`; it refuses a model with an install job still
-running.
+Every model row opens a sheet: start/stop, **Medir** with a preset
+(Velocidade / Equilíbrio / Contexto), **Usar fora do flagtune** (the measured
+command, `run.sh`, `Modelfile`, the whole model as `.tar`; see
+[library.md](library.md)) and **Apagar** (for a linked model, **Tirar da
+lista**: the original file is never touched).
+
+## Agent mode (Totality)
+
+The **Agente** chip in the composer turns the chat into an agent that reads,
+writes and runs commands in one folder. It is
+[Totality](https://github.com/GotinhaAzul/Totality), a local-first agent harness
+written in Rust for small local models: flagtune starts `tot serve` on loopback
+the first time it is needed, points it at its own gateway and the running
+model, and relays sessions, turns and the SSE event stream under `/api/agent/*`
+(Totality refuses browser origins, so its token never reaches the page).
+
+Defaults are deliberately strong:
+
+| | |
+|---|---|
+| tool profile | `minimal`: read, bash, verify, skill |
+| sandbox | `--sandbox workspace-write`: bash writes only inside the folder, no network |
+| permissions | `skip-ask` per session (nobody can answer a prompt over HTTP); the sandbox, path jail and Totality's gates still apply |
+| folder | `<data dir>/workspace`, changeable from the gear (`agent_dir` in `settings.json`) |
+
+Without a sandbox backend (no bubblewrap or Landlock) it falls back to the
+`coding` profile in `accept-edits` mode: it reads and edits files but runs no
+commands, and the chat says so. flagtune finds `tot` in the `tot_bin` setting,
+`FLAGTUNE_TOT`, its own `<data dir>/bin/tot`, or `PATH`; when it is missing,
+the chat offers to install the latest release (Linux x86_64/aarch64, checked
+against the release's `SHA256SUMS`). The log is `<data dir>/logs/agent.log`.
+
+API: `GET /api/agent` (status), `POST /api/agent/install` (a job),
+`POST /api/agent/sessions` (`{"model"?}`), `POST /api/agent/sessions/<id>/turns`
+(`{"prompt"}`), `GET /api/agent/sessions/<id>/events?after=N` (SSE, the names of
+`tot --print --json`), `POST /api/agent/sessions/<id>/cancel`,
+`POST /api/agent/stop`.
 
 During the tune, the job's `tune` field is parsed from the real
 `flagtune tune` output: the phase (`placement` probe, `screen`, `confirm`,
@@ -71,30 +111,28 @@ the context was validated.
 
 ## Choosing another model
 
-`#/models` (`GET /api/models`) is the manual override: every catalog model,
-fitted to this machine with `catalog.fit_model`, with a quant selector and
-badges:
+`GET /api/models` is the manual override: every catalog model, fitted to this
+machine with `catalog.fit_model`. The page shows the default quant of each with
+these badges (other quants stay on the CLI, or through a Hugging Face repo):
 
 | badge | meaning |
 |---|---|
 | Recomendado | the `pick_tier` choice for this machine |
 | Encaixe justo (tight) | loads by the arithmetic, near an edge: under 1 GiB VRAM headroom when fully resident, host experts above 60% of usable RAM (the offload ceiling is 65%), or a CPU load above 80% of RAM |
 | Não cabe (no fit) | `fit_model` says it does not load; shown, but install is disabled |
-| MoE / Denso | `moe` in the catalog |
-| Loop | the catalog's `loop` metadata (e.g. Inkling 2 Mini: 24 blocks, 48 passes) |
 
 `catalog.fit_grade()` defines tight/no; `catalog.browse()` orders the list:
 Recommended first, then the owner's hand-ordered row for this budget (`manual` in
 `tiers.json`; for 16 GB + 32 GB: Qwen4, then Qwen3.8, with Inkling 2 Mini noted
 for long context), then the rest by grade and chat tier. Tight fits are installed
-without auto-start unless the user ticks it; a no-fit install or start is refused
+without auto-start; a no-fit install or start is refused
 with 409 unless the request sends `force`, and even then it never auto-starts.
 
 `HF_ENDPOINT` points the downloader at a Hugging Face mirror.
 
-## Bring your own model
+## Adding your own GGUF
 
-The UI lists GGUFs it finds on the machine (`~/Downloads`, `~/models`, the
+**Adicionar um GGUF** lists GGUFs it finds on the machine (`~/Downloads`, `~/models`, the
 Hugging Face cache, LM Studio, `FLAGTUNE_SCAN`, `ui --scan DIR`), each one tap
 from linking. A model you bring gets the same memory-fit grade as the catalog
 (read from its GGUF header), can be started untuned with conservative flags, or

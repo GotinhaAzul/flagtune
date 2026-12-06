@@ -764,6 +764,7 @@ fn cancelled_text(kind: &str) -> &'static str {
         "import" => "Cancelado. O arquivo original não foi tocado.",
         "export" => "Cancelado. Nada saiu da biblioteca.",
         "llama" => "Cancelado. O que já foi baixado ficou guardado; tentar de novo continua de onde parou.",
+        "agent" => "Cancelado.",
         _ => "Cancelado.",
     }
 }
@@ -826,6 +827,7 @@ struct Spec {
 pub struct App {
     pub cfg: Config,
     pub runner: Runner,
+    pub agent: crate::agent::Agent,
     jobs: Mutex<Vec<Arc<Job>>>,
     hw: Mutex<Option<(Hardware, Instant)>>,
     load_lock: Mutex<()>,
@@ -837,6 +839,7 @@ impl App {
     pub fn new(cfg: Config) -> Arc<App> {
         Arc::new(App {
             runner: Runner::new(cfg.clone()),
+            agent: crate::agent::Agent::new(cfg.api_key.clone()),
             cfg,
             jobs: Mutex::new(Vec::new()),
             hw: Mutex::new(None),
@@ -1026,6 +1029,7 @@ impl App {
             "running": self.runner.status(),
             "jobs": active,
             "llama": self.llama(),
+            "agent": self.agent.status(),
             "models_dir": self.cfg.models_dir.to_string_lossy(),
             "api": {"key_required": !self.cfg.api_key.is_empty(), "autoload": self.cfg.autoload},
             "desktop": self.cfg.desktop,
@@ -1315,6 +1319,7 @@ impl App {
         let r = match job.kind.as_str() {
             "install" | "hf" => self.install_job(job),
             "llama" => self.llama_job(job),
+            "agent" => self.agent_job(job),
             "tune" => self.retune(job),
             "import" => self.copy_import(job),
             "export" => self.export_job(job),
@@ -1804,6 +1809,29 @@ impl App {
         self.start_job("llama", options, None)
     }
 
+    pub fn start_agent_install(self: &Arc<Self>) -> Result<Arc<Job>, Busy> {
+        self.start_job("agent", json!({}), None)
+    }
+
+    /// Fetch Totality, the harness behind the chat's agent mode.
+    fn agent_job(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
+        job.update(json!({"stage": "downloading", "message": "Baixando o Totality, o agente do chat…", "bytes_done": 0}));
+        let (dest, tag) = {
+            let mut meter = Self::meter(job, 0);
+            let mut progress = |have: u64, total: u64| meter(have, json!({"bytes_total": total}));
+            crate::agent::install(&mut progress, Some(&job.cancel)).map_err(|e| {
+                if job.cancel.load(Ordering::SeqCst) {
+                    JobErr::Cancelled
+                } else {
+                    JobErr::Failed(e)
+                }
+            })?
+        };
+        job.add_log(&format!("Totality {tag} em {}", dest.display()));
+        job.update(json!({"stage": "done", "message": format!("Totality {tag} pronto. O modo agente já pode ser usado na conversa.")}));
+        Ok(())
+    }
+
     fn tune(&self, job: &Arc<Job>, cmd: &[String], profile: &Path) -> JobResult {
         Self::check_cancel(job)?;
         self.ensure_llama(job)?;
@@ -1871,6 +1899,7 @@ impl App {
 
     /// Stop the model and every running job (window closed, Ctrl-C, SIGTERM).
     pub fn shutdown(&self) {
+        self.agent.stop();
         self.runner.stop();
         for j in self.active_jobs() {
             self.cancel_job(&j);
@@ -1911,6 +1940,7 @@ pub fn start_server(cfg: Config, host: &str, port: u16, scan: bool) -> Result<(A
             Ok(listener) => {
                 let addr = listener.local_addr().map_err(|e| e.to_string())?;
                 let app = App::new(cfg);
+                app.agent.set_gateway(addr);
                 let stop = Arc::new(AtomicBool::new(false));
                 let (a2, s2) = (app.clone(), stop.clone());
                 std::thread::Builder::new()

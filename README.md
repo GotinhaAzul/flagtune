@@ -170,8 +170,11 @@ More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 ## Web app
 
 The desktop window and `flagtune ui` show the same local page (pt-BR,
-phone-friendly, no build step, no CDN): a first-run onboarding wizard, the model
-library, presets, live tune progress, chat, and copy-paste harness setup. The
+phone-friendly, no build step, no CDN) with two tabs, **Conversa** and
+**Modelos**, after a three-step first run. The chat has an **Agente** switch: a
+[Totality](https://github.com/GotinhaAzul/Totality) agent that reads, writes and
+runs commands in one folder, sandboxed and without network by default. The
+OpenAI-compatible endpoint and harness snippets sit behind the plug icon. The
 window talks to a server bound to `127.0.0.1` only; `flagtune ui --host` serves
 the same page to a browser on another device. The CLI and JSON output are
 English; the interface currently ships in Portuguese.
@@ -180,7 +183,7 @@ English; the interface currently ships in Portuguese.
   <img src="docs/hero.jpg" alt="the onboarding wizard with hardware checks" width="720">
 </p>
 
-Onboarding, API and the library sheet: [docs/web-ui.md](docs/web-ui.md).
+Onboarding, agent mode, API and the model sheet: [docs/web-ui.md](docs/web-ui.md).
 
 ## Let your agent set it up
 

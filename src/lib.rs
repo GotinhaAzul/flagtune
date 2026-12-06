@@ -1,6 +1,7 @@
 //! flagtune: pick the local model that fits this machine, download it, measure
 //! the fastest llama.cpp flags for it, and serve it — as a desktop app or a CLI.
 
+pub mod agent;
 pub mod app;
 pub mod catalog;
 pub mod cli;
