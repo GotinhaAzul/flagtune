@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -32,7 +32,23 @@ use serde_json::{json, Value};
 use crate::{paths, procs, settings};
 
 /// The npm package flagtune installs when `pi` is missing.
-pub const PI_PACKAGE: &str = "@earendil-works/pi-coding-agent";
+/// The Pi release flagtune downloads: tested with this RPC protocol. Bump it
+/// together with the hashes (the release's `SHA256SUMS`).
+pub const PI_VERSION: &str = "1.8.0";
+const PI_REPO: &str = "earendil-works/pi";
+const PI_ASSETS: &[(&str, &str, &str, &str)] = &[
+    ("linux", "x86_64", "pi-linux-x64.tar.gz", "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0"),
+    ("linux", "aarch64", "pi-linux-arm64.tar.gz", "028f26cc2d025091b994193660d5dc08ad50a71b4ec14928661ae3c9ab6e2f9e"),
+    ("macos", "aarch64", "pi-darwin-arm64.tar.gz", "d5e34f47eea56ec0aad6ef1a3bebb7256dc33392cae5b642f51a35a8443604c4"),
+    ("macos", "x86_64", "pi-darwin-x64.tar.gz", "54f3bfabcac202c0787aa80e5948798e4d35afeed8e492dab8e11e1cad21eccb"),
+    ("windows", "x86_64", "pi-windows-x64.zip", "0281e77aa0f6f0c7d7dbdc06dd1506595641fc33668bade8ab5e319d686ed879"),
+    ("windows", "aarch64", "pi-windows-arm64.zip", "d7360bf2c005df7c263385b7de5673f3cdc0cf3ec82aa4f19715f3ab8631f44c"),
+];
+
+/// Pi's self-contained build for this OS and CPU (no Node.js needed): (file, sha256).
+pub fn asset() -> Option<(&'static str, &'static str)> {
+    PI_ASSETS.iter().find(|a| a.0 == std::env::consts::OS && a.1 == std::env::consts::ARCH).map(|a| (a.2, a.3))
+}
 const MAX_SESSIONS: usize = 3;
 const PREVIEW_CHARS: usize = 6000;
 
@@ -122,12 +138,7 @@ pub fn install_dir() -> PathBuf {
 }
 
 fn own_bin() -> PathBuf {
-    let bin = install_dir().join("node_modules").join(".bin");
-    if cfg!(windows) {
-        bin.join("pi.cmd")
-    } else {
-        bin.join("pi")
-    }
+    install_dir().join(PI_VERSION).join(paths::exe_name("pi"))
 }
 
 /// The `pi` binary: the app setting, `FLAGTUNE_PI`, flagtune's own copy, PATH.
@@ -145,11 +156,6 @@ pub fn find_pi() -> Option<PathBuf> {
         return Some(own);
     }
     paths::which("pi")
-}
-
-/// npm, which installs Pi on every platform (Node.js 22.19 or newer).
-pub fn find_npm() -> Option<PathBuf> {
-    paths::which("npm")
 }
 
 /// The folder the agent works in: the app setting, or flagtune's own.
@@ -364,7 +370,7 @@ impl Agent {
             "engine": "pi",
             "available": bin.is_some(),
             "bin": bin.map(|b| b.to_string_lossy().into_owned()),
-            "can_install": find_npm().is_some(),
+            "can_install": asset().is_some(),
             "workspace": workspace().to_string_lossy(),
             "sandboxed": sandbox().is_some(),
             "tools": tools(),
@@ -412,9 +418,13 @@ impl Agent {
     pub fn create_session(&self, model: &str, context: i64) -> Result<Value, (u16, String)> {
         let boxed = sandbox().is_some();
         let mut r = self.spawn(model, context, boxed);
-        if boxed && r.is_err() {
+        if let (true, Err(e)) = (boxed, &r) {
             // A sandbox that will not start (an old macOS, a locked-down
-            // kernel) must not leave the agent unusable; the page says so.
+            // kernel) must not leave the agent unusable; the page says so,
+            // and the log keeps why.
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(paths::log_dir().join("agent.log")) {
+                let _ = writeln!(f, "sandbox não iniciou ({}); seguindo sem sandbox", e.1);
+            }
             r = self.spawn(model, context, false);
         }
         *self.error.lock().unwrap() = r.as_ref().err().map(|e| e.1.clone()).unwrap_or_default();
@@ -471,6 +481,20 @@ impl Agent {
                 let ad = adir.to_string_lossy().into_owned();
                 argv.extend([sb.to_string_lossy().into_owned(), "--ro-bind".into(), "/".into(), "/".into()]);
                 argv.extend(["--dev".into(), "/dev".into(), "--proc".into(), "/proc".into(), "--tmpfs".into(), "/tmp".into()]);
+                // Pi itself (and node, for an npm copy) stays visible even when
+                // it lives under /tmp, which the private /tmp would hide.
+                for exe in launch(&bin) {
+                    let mut top = Path::new(&exe).components();
+                    if let (Some(Component::RootDir), Some(Component::Normal(t)), Some(Component::Normal(x))) =
+                        (top.next(), top.next(), top.next())
+                    {
+                        if t == "tmp" {
+                            let d = format!("/tmp/{}", x.to_string_lossy());
+                            argv.extend(["--ro-bind".into(), d.clone(), d]);
+                        }
+                    }
+                }
+                // The writable binds go last so nothing read-only covers them.
                 argv.extend(["--bind".into(), ws.clone(), ws.clone(), "--bind".into(), ad.clone(), ad]);
                 argv.extend(["--chdir".into(), ws, "--new-session".into(), "--".into()]);
             }
@@ -484,7 +508,13 @@ impl Agent {
         };
         let _ = std::fs::create_dir_all(paths::log_dir());
         let log_path = paths::log_dir().join("agent.log");
-        let log = std::fs::File::create(&log_path).map_err(|e| (500, format!("não consegui criar o log: {e}")))?;
+        // Appended, so a sandbox that failed keeps its reason next to the retry.
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|e| (500, format!("não consegui criar o log: {e}")))?;
+        let _ = writeln!(log, "--- {id}: {}", argv.join(" "));
         let mut c = procs::command(&argv[0]);
         c.args(&argv[1..]).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log);
         c.env("PI_OFFLINE", "1").env("PI_CODING_AGENT_DIR", &adir);
@@ -591,48 +621,47 @@ impl Agent {
     }
 }
 
-/// Install Pi into `install_dir()` with npm (`--ignore-scripts`, as Pi's own
-/// docs recommend). Lines of npm output go to `log`.
-pub fn install(log: &mut dyn FnMut(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<PathBuf, String> {
-    let npm = find_npm().ok_or("o Pi precisa do Node.js 22 ou mais novo (npm); instale em nodejs.org ou use o instalador de pi.dev")?;
-    let dir = install_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let mut c = procs::command(&npm);
-    c.args(["install", "--prefix"]).arg(&dir).args(["--ignore-scripts", "--no-audit", "--no-fund", "--loglevel", "error", PI_PACKAGE]);
-    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    procs::new_group(&mut c);
-    let mut child = c.spawn().map_err(|e| format!("não consegui rodar o npm: {e}"))?;
-    let err = child.stderr.take();
-    let errs = std::thread::spawn(move || {
-        let mut out = Vec::new();
-        if let Some(e) = err {
-            for l in BufReader::new(e).lines().map_while(Result::ok) {
-                out.push(l);
-            }
-        }
-        out
-    });
-    if let Some(o) = child.stdout.take() {
-        for l in BufReader::new(o).lines().map_while(Result::ok) {
-            log(&l);
-            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
-                procs::terminate(&mut child, Duration::from_secs(3));
-                return Err("cancelado".into());
-            }
-        }
-    }
-    let code = child.wait().map_err(|e| e.to_string())?;
-    let errs = errs.join().unwrap_or_default();
-    for l in &errs {
-        log(l);
-    }
-    if !code.success() {
-        return Err(format!("npm saiu com erro: {}", errs.last().cloned().unwrap_or_default()));
-    }
+/// Download Pi's own build for this machine (checked against its SHA-256),
+/// unpack it into `install_dir()/<version>` and check that it runs.
+pub fn install(
+    progress: &mut crate::install::Progress,
+    on_stage: &mut dyn FnMut(&str),
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<PathBuf, crate::install::InstallError> {
+    use crate::install::{fail, RemoteFile};
     let bin = own_bin();
-    if !bin.is_file() {
-        return Err("o npm terminou, mas o comando pi não apareceu".into());
+    if bin.is_file() {
+        return Ok(bin);
     }
+    let Some((name, sha)) = asset() else {
+        return fail(format!("o Pi não tem versão para {} {}", std::env::consts::OS, std::env::consts::ARCH));
+    };
+    let io = |e: std::io::Error| crate::install::InstallError::Failed(format!("instalando o Pi: {e}"));
+    let root = install_dir();
+    let url = format!("{}/{PI_REPO}/releases/download/v{PI_VERSION}/{name}", crate::llama::download_base());
+    let remote = RemoteFile { path: name.to_string(), size: 0, sha256: sha.to_string() };
+    let archive = crate::install::download_url(&url, &remote, &root.join("downloads").join(name), progress, cancel)?;
+    on_stage("extracting");
+    let dir = root.join(PI_VERSION);
+    let partial = root.join(format!("{PI_VERSION}.partial"));
+    if partial.exists() {
+        std::fs::remove_dir_all(&partial).map_err(io)?;
+    }
+    crate::llama::extract(&archive, &partial)?;
+    if !partial.join(paths::exe_name("pi")).is_file() {
+        let _ = std::fs::remove_dir_all(&partial);
+        return fail("o pacote do Pi não trouxe o executável pi");
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(io)?;
+    }
+    std::fs::rename(&partial, &dir).map_err(io)?;
+    on_stage("verifying");
+    if version(&bin).is_empty() {
+        return fail(format!("o Pi foi instalado, mas não rodou ({})", bin.display()));
+    }
+    let _ = std::fs::remove_file(&archive);
+    let _ = std::fs::remove_dir(root.join("downloads"));
     Ok(bin)
 }
 
@@ -644,6 +673,17 @@ pub fn version(bin: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_pi_build_is_pinned_by_hash() {
+        for (os, arch, name, sha) in PI_ASSETS {
+            assert!(name.starts_with("pi-") && (name.ends_with(".tar.gz") || name.ends_with(".zip")), "{os} {arch}");
+            assert!(sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit()), "{name}");
+        }
+        if cfg!(any(target_os = "linux", target_os = "macos", windows)) && cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
+            assert!(asset().is_some());
+        }
+    }
 
     #[test]
     fn gateway_uses_loopback_for_unspecified_binds() {

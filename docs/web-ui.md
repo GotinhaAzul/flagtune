@@ -74,13 +74,18 @@ Defaults are deliberately strong:
 | folder | `<data dir>/workspace`, changeable from the gear (`agent_dir` in `settings.json`) |
 | sessions | at most 3 alive; the oldest is closed |
 
+Pi comes with the engine: when a model is installed, flagtune fetches Pi right
+after llama.cpp, so agent mode works on the first chat. It downloads Pi's own
+self-contained build (no Node.js), pinned to a tested release (`PI_VERSION` in
+`src/agent.rs`) and checked against that release's SHA-256, into
+`<data dir>/pi/<version>/`. A failed Pi download never stops the model install;
+the chat then offers **Instalar o Pi**.
+
 When the sandbox is missing or fails to start, Pi runs with the user's own
-permissions and the chat says so ("sem sandbox"). flagtune finds `pi` in the
-`pi_bin` setting, `FLAGTUNE_PI`, its own copy in `<data dir>/pi`, or `PATH`
-(npm's `.cmd` shims on Windows are run through `node` directly). When it is
-missing and `npm` exists, the chat offers to install it
-(`npm install --prefix <data dir>/pi --ignore-scripts`); otherwise it points to
-Node.js 22+. The log is `<data dir>/logs/agent.log`.
+permissions, the chat says so ("sem sandbox") and `<data dir>/logs/agent.log`
+records why. flagtune finds `pi` in the `pi_bin` setting, `FLAGTUNE_PI`, its own
+copy, or `PATH` (npm's `.cmd` shims on Windows are run through `node`
+directly).
 
 API: `GET /api/agent` (status), `POST /api/agent/install` (a job),
 `POST /api/agent/sessions` (`{"model"?}`), `POST /api/agent/sessions/<id>/turns`

@@ -198,7 +198,7 @@ fn api_base() -> String {
     std::env::var("FLAGTUNE_GITHUB_API").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://api.github.com".into())
 }
 
-fn download_base() -> String {
+pub fn download_base() -> String {
     std::env::var("FLAGTUNE_GITHUB").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://github.com".into())
 }
 

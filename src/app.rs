@@ -1466,6 +1466,7 @@ impl App {
         // llama.cpp first: small, and the model is useless without it.
         if !o.b("dry_run") && (!spec.tcmd.is_empty() || o.b("start")) {
             self.ensure_llama(job)?;
+            self.ensure_agent(job)?;
             job.update(json!({"stage": "resolving", "message": "Preparando o download do modelo…", "bps": 0}));
         }
         let files = spec.files.clone();
@@ -1815,18 +1816,45 @@ impl App {
 
     /// Install Pi, the agent behind the chat's agent mode, with npm.
     fn agent_job(self: &Arc<Self>, job: &Arc<Job>) -> JobResult {
-        job.update(json!({"stage": "downloading", "message": "Instalando o Pi, o agente da conversa (npm)…"}));
-        let bin = crate::agent::install(&mut |l: &str| job.add_log(l), &job.cancel).map_err(|e| {
-            if job.cancel.load(Ordering::SeqCst) {
-                JobErr::Cancelled
-            } else {
-                JobErr::Failed(e)
-            }
-        })?;
+        let bin = self.install_agent(job)?;
         let v = crate::agent::version(&bin);
-        job.add_log(&format!("Pi {v} em {}", bin.display()));
         job.update(json!({"stage": "done", "message": format!("Pi {v} pronto. O modo agente já pode ser usado na conversa.")}));
         Ok(())
+    }
+
+    /// Download Pi's own build (no Node.js needed) into the data folder.
+    fn install_agent(&self, job: &Arc<Job>) -> Result<PathBuf, JobErr> {
+        job.update(json!({
+            "stage": "downloading", "file_count": 1, "file_index": 1, "files": [], "bytes_done": 0, "bytes_total": 0, "bps": 0,
+            "message": format!("Baixando o Pi {}, o agente da conversa…", crate::agent::PI_VERSION),
+        }));
+        let bin = {
+            let mut meter = Self::meter(job, 0);
+            let mut progress = |r: &RemoteFile, have: u64, total: u64| meter(have, json!({"bytes_total": total, "file": r.path}));
+            let mut on_stage = |s: &str| {
+                let msg = if s == "extracting" { "Descompactando o Pi…" } else { "Testando o Pi…" };
+                job.update(json!({"stage": "verifying", "message": msg}));
+            };
+            crate::agent::install(&mut progress, &mut on_stage, Some(&job.cancel))?
+        };
+        job.add_log(&format!("Pi {} em {}", crate::agent::version(&bin), bin.display()));
+        Ok(bin)
+    }
+
+    /// Fetch Pi next to llama.cpp, so agent mode works on the first chat. A
+    /// failure here never stops the model install; the chat can retry.
+    fn ensure_agent(&self, job: &Arc<Job>) -> JobResult {
+        if crate::agent::find_pi().is_some() || crate::agent::asset().is_none() {
+            return Ok(());
+        }
+        match self.install_agent(job) {
+            Err(JobErr::Cancelled) => Err(JobErr::Cancelled),
+            Err(JobErr::Failed(e)) => {
+                job.add_log(&format!("o Pi (modo agente) não foi instalado agora: {e}"));
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+        }
     }
 
     fn tune(&self, job: &Arc<Job>, cmd: &[String], profile: &Path) -> JobResult {

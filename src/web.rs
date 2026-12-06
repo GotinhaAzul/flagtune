@@ -558,8 +558,11 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         }
         "/api/settings" => return post_settings(app, &body, r),
         "/api/agent/install" => {
-            if crate::agent::find_npm().is_none() {
-                return r.json(400, &json!({"error": "o Pi precisa do Node.js 22 ou mais novo; instale o Node.js (nodejs.org) ou o Pi (pi.dev) e reinicie o flagtune"}));
+            if crate::agent::asset().is_none() {
+                return r.json(
+                    400,
+                    &json!({"error": "o Pi não tem versão pronta para este sistema; instale-o de pi.dev e reinicie o flagtune"}),
+                );
             }
             return job_reply(r, app.start_agent_install());
         }

@@ -1275,8 +1275,8 @@ function renderChat() {
   const ag = S.agent || {};
   let line = '';
   if (AG.on && !ag.available) line = ag.can_install
-    ? `O modo agente usa o <b>Pi</b>, um agente de código que roda aqui. <button data-ag="install">Instalar o Pi</button>`
-    : `O modo agente usa o Pi, que precisa do Node.js 22+. Instale o Node.js (nodejs.org) ou o Pi (pi.dev) e reinicie o flagtune.`;
+    ? `O modo agente usa o <b>Pi</b>, um agente de código que roda aqui. <button data-ag="install">Instalar o Pi (60 MB)</button>`
+    : `O modo agente usa o Pi, que não tem versão pronta para este sistema. Instale-o de pi.dev e reinicie o flagtune.`;
   else if (AG.on) {
     const boxed = AG.session ? AG.sandboxed : ag.sandboxed;
     line = `Agente · <span class="path">${esc(tilde(ag.workspace))}</span> · ${boxed ? 'só escreve nesta pasta' : 'sem sandbox: roda com as suas permissões'} · <button data-ag="dir">trocar pasta</button>`;
