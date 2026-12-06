@@ -524,10 +524,8 @@ def test_start_chat_proxy_and_stop_with_a_fake_backend(app_server, tmp_path):
 
     status, body = get(base + "/api/state")
     assert body["installed"][0]["id"] == "tiny"
-    req = urllib.request.Request(base + "/v1/models")
-    with pytest.raises(urllib.error.HTTPError) as err:
-        urllib.request.urlopen(req)
-    assert err.value.code == 503  # nothing running yet
+    _s, models = get(base + "/v1/models")  # the library is listed before anything loads
+    assert [(m["id"], m["loaded"]) for m in models["data"]] == [("tiny", False)]
 
     status, body = post(base + "/api/models/tiny/start")
     assert status == 202
@@ -543,7 +541,8 @@ def test_start_chat_proxy_and_stop_with_a_fake_backend(app_server, tmp_path):
     assert int(cmd[cmd.index("--port") + 1]) not in (8099, 8787, 8090)
 
     _s, models = get(base + "/v1/models")
-    assert models["data"][0]["id"] == "tiny-Q4_K_M"
+    assert models["data"][0]["id"] == "tiny" and models["data"][0]["loaded"] is True
+    assert "--alias" in cmd and cmd[cmd.index("--alias") + 1] == "tiny"
 
     req = urllib.request.Request(
         base + "/v1/chat/completions",
@@ -558,7 +557,7 @@ def test_start_chat_proxy_and_stop_with_a_fake_backend(app_server, tmp_path):
               if line.startswith("data:") and "[DONE]" not in line]
     assert "".join(c["choices"][0]["delta"]["content"] for c in chunks) == "olá do fake"
     assert sse.rstrip().endswith("data: [DONE]")
-    assert {c["model"] for c in chunks} == {"tiny-Q4_K_M"}  # model defaulted by the gateway
+    assert {c["model"] for c in chunks} == {"tiny"}  # model defaulted by the gateway
 
     _s, status_body = get(base + "/api/status")
     assert status_body["ok"] is True and status_body["context"] == 4096
@@ -567,8 +566,10 @@ def test_start_chat_proxy_and_stop_with_a_fake_backend(app_server, tmp_path):
     status, body = post(base + "/api/stop")
     assert body["running"]["state"] == "idle"
     assert proc.poll() is not None
+    _s, models = get(base + "/v1/models")
+    assert models["data"][0]["loaded"] is False
     with pytest.raises(urllib.error.HTTPError) as err:
-        urllib.request.urlopen(base + "/v1/models")
+        urllib.request.urlopen(base + "/v1/props")  # backend-only routes need a loaded model
     assert err.value.code == 503
 
 
@@ -607,7 +608,7 @@ def test_install_and_start_end_to_end(app_server, hub, monkeypatch):
     assert stages[-1] == "done", snaps[-1]
     assert "starting" in stages
     _s, models = get(base + "/v1/models")
-    assert models["data"][0]["id"].startswith("m-")
+    assert models["data"][0]["id"] == app.plan().model.id and models["data"][0]["loaded"]
 
 
 def test_cli_install_dry_run_still_works(monkeypatch, capsys):
@@ -849,3 +850,231 @@ def test_page_script_parses(app_server, tmp_path):
     f.write_text(script)
     out = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
+
+
+# --------------------------------------------------------------------------
+# the gateway a harness talks to, bring your own, take it out
+
+
+def _chat(base, model=None, headers=None, path="/v1/chat/completions"):
+    body = {"messages": [{"role": "user", "content": "oi"}]}
+    if model:
+        body["model"] = model
+    return post(base + path, body, headers)
+
+
+def test_gateway_loads_the_model_a_request_names(app_server):
+    base, app = app_server()
+    _installed_model(app.cfg.models_dir, "one")
+    _installed_model(app.cfg.models_dir, "two")
+    status, body = _chat(base, "two")
+    assert status == 200 and body["choices"][0]["message"]["content"] == "ok:two"
+    assert app.runner.status()["model_id"] == "two"
+    status, body = _chat(base, "flagtune/one")  # provider prefixes are tolerated
+    assert status == 200 and app.runner.status()["model_id"] == "one"
+    status, body = _chat(base, "gpt-4o")  # unknown names go to whatever is loaded
+    assert status == 200 and app.runner.status()["model_id"] == "one"
+    _s, models = get(base + "/v1/models")
+    assert [m["id"] for m in models["data"]] == ["one", "two"] and models["data"][0]["loaded"]
+    _s, card = get(base + "/v1/models/two")
+    assert card["id"] == "two" and card["loaded"] is False
+
+
+def test_gateway_loads_a_default_when_nothing_runs(app_server):
+    base, app = app_server()
+    _installed_model(app.cfg.models_dir, "only")
+    status, body = _chat(base)  # no model field at all
+    assert status == 200 and body["choices"][0]["message"]["content"] == "ok:only"
+
+
+def test_gateway_without_autoload_or_models_says_why(app_server):
+    base2, _app2 = app_server()
+    status, body = _chat(base2, "x")
+    assert status == 503 and "no model installed" in body["error"]["message"]
+    base, app = app_server(autoload=False)
+    status, body = _chat(base, "x")
+    assert status == 503 and "no model is running" in body["error"]["message"]
+    _installed_model(app.cfg.models_dir, "a")
+    _installed_model(app.cfg.models_dir, "b")
+    post(base + "/api/models/a/start")
+    wait_for(lambda: app.runner.status()["state"] == "running")
+    status, body = _chat(base, "b")
+    assert status == 409 and "autoload is off" in body["error"]["message"]
+
+
+def test_api_key_guards_v1_but_not_the_page_chat(app_server):
+    base, app = app_server(api_key="s3cret")
+    _installed_model(app.cfg.models_dir, "tiny")
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(base + "/v1/models")
+    assert err.value.code == 401
+    req = urllib.request.Request(base + "/v1/models", headers={"Authorization": "Bearer s3cret"})
+    with urllib.request.urlopen(req) as r:
+        assert json.load(r)["data"][0]["id"] == "tiny"
+    status, _body = _chat(base, "tiny", {"Authorization": "Bearer nope"})
+    assert status == 401
+    status, body = _chat(base, "tiny", path="/api/chat/completions")
+    assert status == 200 and body["choices"][0]["message"]["content"] == "ok:tiny"
+    status, _body = _chat(base, "tiny", {"Origin": "http://evil.example"}, path="/api/chat/completions")
+    assert status == 403
+    _s, state = get(base + "/api/state")
+    assert state["api"]["key_required"] is True and "s3cret" not in json.dumps(state)
+
+
+def test_api_only_serves_just_the_gateway(app_server):
+    base, app = app_server(api_only=True)
+    _installed_model(app.cfg.models_dir, "tiny")
+    for path in ("/", "/api/state", "/lively/kit.css"):
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(base + path)
+        assert err.value.code == 404
+    _s, models = get(base + "/v1/models")
+    assert models["data"][0]["id"] == "tiny"
+    _s, health = get(base + "/health")
+    assert health["ok"] is True
+
+
+def test_gateway_streams_any_sse_endpoint(app_server):
+    base, app = app_server()
+    _installed_model(app.cfg.models_dir, "tiny")
+    req = urllib.request.Request(base + "/v1/completions",
+                                 data=json.dumps({"model": "tiny", "prompt": "a", "stream": True}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        assert r.headers["Content-Type"].startswith("text/event-stream")
+        assert "[DONE]" in r.read().decode()
+
+
+def _gguf_file(path, size=4096):
+    from helpers import llama_gguf
+    path.parent.mkdir(parents=True, exist_ok=True)
+    llama_gguf(str(path), size_bytes=size)
+    return path
+
+
+def test_bring_your_own_link_then_tune_then_chat(app_server, monkeypatch, tmp_path):
+    seen = {}
+
+    def factory(model, first, context, cfg, profile):
+        seen.update(context=context, first=str(first), preset=cfg.preset)
+        code = ("import json,sys; print('screen 1/1  ngl=99 ub=512 kv=q8_0 fa=on', flush=True);"
+                "print('  -> tg 33.0  pp 500  (1.0s)', flush=True);"
+                "json.dump({'result': {'context': 8192, 'decode_tok_s': 33.0,"
+                "'command': ['llama-server', '-m', sys.argv[1], '-c', '8192', '-ngl', '99']}}, open(sys.argv[2], 'w'))")
+        return [sys.executable, "-c", code, str(first), str(profile)]
+
+    monkeypatch.setattr(ui, "tune_command", factory)
+    base, app = app_server()
+    src = _gguf_file(tmp_path / "mine" / "Mine-Q4_K_M.gguf")
+    status, body = post(base + "/api/import/local", {"path": str(src.parent)})
+    assert status == 201 and body["model"]["id"] == "mine-q4_k_m" and body["model"]["linked"]
+    assert body["model"]["grade"] == "ok"  # graded from the GGUF header
+    status, body = post(base + "/api/import/local", {"path": str(src)})
+    assert status == 409
+
+    _s, started = post(base + "/api/models/mine-q4_k_m/tune", {"preset": "fastest", "start": True})
+    snaps = events(base, started["job_id"])
+    assert snaps[-1]["stage"] == "done", snaps[-1]
+    assert seen == {"context": 0, "first": str(src.resolve()), "preset": "fastest"}
+    entry = app.find_installed("mine-q4_k_m")
+    assert entry["tuned"] and entry["decode_tok_s"] == 33.0 and entry["context"] == 8192
+    assert not Path(entry["dir"], "profile.new.json").exists()
+    assert app.runner.status()["model_id"] == "mine-q4_k_m"
+    status, body = _chat(base, "mine-q4_k_m")
+    assert status == 200
+
+
+def test_bring_your_own_copy_import_job(app_server, tmp_path):
+    base, app = app_server()
+    src = _gguf_file(tmp_path / "in" / "Copied-Q8_0.gguf", size=300_000)
+    _s, started = post(base + "/api/import/local", {"path": str(src), "mode": "copy", "name": "Copied"})
+    snaps = events(base, started["job_id"])
+    assert snaps[-1]["stage"] == "done", snaps[-1]
+    assert any(s["stage"] == "copying" for s in snaps)
+    entry = app.find_installed("copied")
+    assert entry and not entry["linked"] and src.is_file()
+
+
+def test_bring_your_own_from_hugging_face(app_server, hub, monkeypatch):
+    fake_tune(monkeypatch)
+    base, app = app_server()
+    hub.files = {"Foo-Q4_K_M.gguf": os.urandom(20000), "Foo-Q8_0.gguf": os.urandom(30000),
+                 "mmproj-F16.gguf": b"x" * 10}
+    _s, choices = get(base + "/api/hf?repo=https://huggingface.co/someone/Foo-GGUF")
+    assert choices["repo"] == "someone/Foo-GGUF"
+    assert [g["quant"] for g in choices["groups"]] == ["Q4_K_M", "Q8_0"]
+    assert choices["groups"][0]["fit"] == "full" and choices["mmproj"]
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(base + "/api/hf?repo=not-a-repo")
+    assert err.value.code == 400
+
+    _s, started = post(base + "/api/import/hf", {"repo": "someone/Foo-GGUF", "files": ["Foo-Q4_K_M.gguf"],
+                                                 "vision": True})
+    snaps = events(base, started["job_id"])
+    assert snaps[-1]["stage"] == "done", snaps[-1]
+    entry = app.find_installed("foo-q4_k_m")
+    assert entry and entry["source"] == "hf" and entry["tuned"] and entry["mmproj"]
+    assert entry["model_path"].endswith("Foo-Q4_K_M.gguf")  # the mmproj is never the model
+    _s, again = get(base + "/api/hf?repo=someone/Foo-GGUF")
+    assert again["groups"][0]["installed"] is None  # installed with the mmproj: a different file set
+
+
+def test_take_it_out_downloads_and_bundle(app_server, tmp_path):
+    base, app = app_server()
+    model_dir = _installed_model(app.cfg.models_dir, "tiny")
+    _s, info = get(base + "/api/models/tiny/export")
+    assert "-c 4096 -ngl 99" in info["command"] and "--port 1 " not in info["command"]
+    assert info["run_sh"].startswith("#!/bin/sh")
+    with urllib.request.urlopen(base + "/api/models/tiny/export/run.sh") as r:
+        assert 'attachment; filename="tiny-run.sh"' == r.headers["Content-Disposition"]
+        assert b"exec" in r.read()
+    with urllib.request.urlopen(base + "/api/models/tiny.tar") as r:
+        import io
+        import tarfile
+        names = tarfile.open(fileobj=io.BytesIO(r.read())).getnames()
+    assert "tiny/tiny-Q4_K_M.gguf" in names and "tiny/profile.json" in names
+
+    status, body = post(base + "/api/models/tiny/export", {"dest": "relative/path"})
+    assert status == 400
+    _s, started = post(base + "/api/models/tiny/export", {"dest": str(tmp_path / "out"), "move": True})
+    snaps = events(base, started["job_id"])
+    assert snaps[-1]["stage"] == "done", snaps[-1]
+    assert (tmp_path / "out" / "tiny" / "run.sh").is_file() and not model_dir.exists()
+
+
+def test_connect_endpoint_builds_snippets_for_this_host(app_server):
+    base, app = app_server()
+    _installed_model(app.cfg.models_dir, "tiny")
+    _s, data = get(base + "/api/connect")
+    assert data["base_url"] == base + "/v1" and data["models"][0]["id"] == "tiny"
+    env = next(s for s in data["snippets"] if s["id"] == "env")["text"]
+    assert "OPENAI_BASE_URL=%s/v1" % base in env and "OPENAI_MODEL=tiny" in env
+
+
+def test_scan_endpoint_lists_found_models(app_server, tmp_path):
+    folder = tmp_path / "found"
+    folder.mkdir()
+    with open(folder / "Found-Q4_K_M.gguf", "wb") as f:
+        f.truncate(60 * 1024 * 1024)
+    base, app = app_server(scan_dirs=[str(folder)])
+    _s, data = get(base + "/api/scan?refresh=1")
+    assert str(folder) in data["roots"]
+    assert any(r["file"] == "Found-Q4_K_M.gguf" and not r["registered"] for r in data["found"])
+
+
+def test_tune_refuses_while_a_job_runs_and_start_refuses_while_tuning(app_server, hub, monkeypatch):
+    fake_tune(monkeypatch, "sleep")
+    base, app = app_server()
+    _installed_model(app.cfg.models_dir, "tiny")
+    _s, started = post(base + "/api/models/tiny/tune", {})
+    wait_for(lambda: app.get_job(started["job_id"]).data["stage"] == "tuning")
+    status, body = post(base + "/api/models/tiny/tune", {})
+    assert status == 409 and body["job_id"] == started["job_id"]
+    status, body = post(base + "/api/models/tiny/start", {})
+    assert status == 409 and "medição" in body["error"]
+    status, body = _chat(base, "tiny")
+    assert status == 503 and "measuring" in body["error"]["message"]
+    post(base + "/api/jobs/%s/cancel" % started["job_id"])
+    snaps = events(base, started["job_id"])
+    assert snaps[-1]["stage"] == "cancelled"
+    assert app.find_installed("tiny")["decode_tok_s"] == 99.5  # the old profile is untouched

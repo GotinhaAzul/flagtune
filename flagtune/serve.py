@@ -29,8 +29,8 @@ STATE_DIR = Path(os.environ.get("FLAGTUNE_STATE", "~/.local/share/flagtune")).ex
 MODELS_DIR = STATE_DIR / "models"
 LOG_DIR = STATE_DIR / "logs"
 CHAT_FILE = Path(__file__).resolve().parent / "web" / "chat.html"
-DEFAULT_PORT = 8080
-DEFAULT_BACKEND_PORT = 8081
+DEFAULT_PORT = 8090
+DEFAULT_BACKEND_PORT = 18091
 
 
 class ServeError(Exception):
@@ -168,7 +168,7 @@ def wait_health(port: int, timeout: int, process: subprocess.Popen) -> bool:
 
 
 class GatewayHandler(BaseHTTPRequestHandler):
-    server_version = "flagtune-gateway/0.1"
+    server_version = "flagtune-gateway/0.2"
     backend_port = DEFAULT_BACKEND_PORT
     model_id = "local-model"
     model_path = ""
@@ -247,25 +247,32 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return
         self._json({"error": "not found"}, 404)
 
-    def _proxy(self, method: str, path: str) -> None:
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = 0
-        body = self.rfile.read(length) if length else b""
+    def _proxy(self, method: str, path: str, body: Optional[bytes] = None) -> None:
+        if body is None:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            body = self.rfile.read(length) if length else b""
+            if body and "json" in (self.headers.get("Content-Type") or "") and path.endswith("/chat/completions"):
+                try:
+                    payload = json.loads(body)
+                    if isinstance(payload, dict) and "model" not in payload:
+                        payload["model"] = self.model_id
+                        body = json.dumps(payload).encode("utf-8")
+                except ValueError:
+                    pass
         headers = {}
         for key in ("Content-Type", "Accept", "Authorization"):
             if self.headers.get(key):
                 headers[key] = self.headers[key]
+        if body and "Content-Type" not in headers:
+            headers["Content-Type"] = "application/json"
         stream = False
-        if body and "json" in (headers.get("Content-Type") or ""):
+        if body:
             try:
                 payload = json.loads(body)
-                if isinstance(payload, dict):
-                    if path.endswith("/chat/completions"):
-                        payload.setdefault("model", self.model_id)
-                        stream = bool(payload.get("stream"))
-                        body = json.dumps(payload).encode("utf-8")
+                stream = isinstance(payload, dict) and bool(payload.get("stream"))
             except ValueError:
                 pass
         try:
@@ -273,21 +280,22 @@ class GatewayHandler(BaseHTTPRequestHandler):
             conn.request(method, path, body=body or None, headers=headers)
             resp = conn.getresponse()
         except (OSError, http.client.HTTPException) as e:
-            self._json({"error": "backend unavailable: %s" % e}, 502)
+            self._json({"error": {"message": "backend unavailable: %s" % e, "type": "unavailable"}}, 502)
             return
 
         try:
-            if stream:
+            if stream or "text/event-stream" in (resp.getheader("Content-Type") or ""):
                 self.send_response(resp.status)
                 for key, value in resp.getheaders():
                     if key.lower() in ("transfer-encoding", "connection", "content-length"):
                         continue
                     self.send_header(key, value)
                 self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Accel-Buffering", "no")
                 self.send_header("Connection", "close")
                 self.end_headers()
                 while True:
-                    chunk = resp.read(1024)
+                    chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(1024)
                     if not chunk:
                         break
                     self.wfile.write(chunk)
@@ -308,6 +316,75 @@ class GatewayHandler(BaseHTTPRequestHandler):
             conn.close()
 
 
+def dry_run_command(model: Optional[str], profile_path: Optional[str], bin_dir: Optional[str],
+                    backend_port: int, context: Optional[int],
+                    models_dir: Optional[Path] = None) -> Tuple[List[str], Path, Optional[Path]]:
+    """The llama-server command `serve` would start, without registering or starting anything."""
+    entry = None
+    if models_dir is not None:
+        from . import library
+        if model:
+            entry = library.find(models_dir, model)
+        else:
+            entries = [m for m in library.installed_models(models_dir) if m["complete"]]
+            entries.sort(key=lambda m: (bool(m["tuned"]), m.get("mtime") or 0), reverse=True)
+            entry = entries[0] if entries else None
+    if entry is not None:
+        model_path = Path(entry["model_path"])
+        profile, used = load_profile(profile_path or entry.get("profile_path"), model_path)
+        command, _server = build_command(profile, model_path, bin_dir, backend_port, context)
+        if entry.get("mmproj"):
+            command += ["--mmproj", entry["mmproj"]]
+        command += ["--alias", entry["id"]]
+        return command, model_path, used
+    if model:
+        try:
+            model_path = Path(resolve_model_path(model))
+        except WeightsError as e:
+            raise ServeError(str(e))
+        profile, used = load_profile(profile_path, model_path)
+    else:
+        model_path, profile, used = discover_model()
+    command, _server = build_command(profile, model_path, bin_dir, backend_port, context)
+    return command, model_path, used
+
+
+def pick_entry(models_dir: Path, model: Optional[str], profile_path: Optional[str]) -> Optional[dict]:
+    """The library entry `serve` preloads: an id, a path (linked in on first use) or the newest."""
+    from . import library
+
+    if model:
+        by_id = library.find(models_dir, model)
+        if by_id is not None:
+            return by_id
+        try:
+            first = Path(resolve_model_path(model)).resolve()
+        except WeightsError as e:
+            raise ServeError(str(e))
+        owner = library.owner_of(models_dir, first)
+        if owner is not None:
+            return owner
+        profile = profile_path or (str(first.parent / "profile.json") if (first.parent / "profile.json").is_file() else None)
+        try:
+            entry = library.register_local(models_dir, str(first), profile=profile)
+        except library.LibraryError as e:
+            raise ServeError(str(e))
+        print("linked:   %s -> %s (the file stays where it is)" % (entry["id"], first), flush=True)
+        return entry
+    entries = [m for m in library.installed_models(models_dir) if m["complete"]]
+    if entries:
+        entries.sort(key=lambda m: (bool(m["tuned"]), m.get("mtime") or 0), reverse=True)
+        return entries[0]
+    try:
+        first = Path(resolve_model_path(DEFAULT_WEIGHTS))
+    except WeightsError:
+        return None
+    try:
+        return library.register_local(models_dir, str(first))
+    except library.LibraryError:
+        return None
+
+
 def run(
     model: Optional[str],
     profile_path: Optional[str],
@@ -318,85 +395,33 @@ def run(
     context: Optional[int],
     startup_timeout: int,
     dry_run: bool,
+    api_key: str = "",
+    api_only: bool = False,
+    models_dir: Optional[Path] = None,
+    autoload: bool = True,
 ) -> int:
-    if model:
-        try:
-            model_path = Path(resolve_model_path(model))
-        except WeightsError as e:
-            raise ServeError(str(e))
-        profile, used_profile = load_profile(profile_path, model_path)
-    else:
-        model_path, profile, used_profile = discover_model()
+    """One command for a harness: preload a model and serve /v1 (plus the web UI)."""
+    from . import install as install_mod
+    from . import ui as ui_mod
 
-    if not model_path.is_file():
-        raise ServeError("model not found: %s" % model_path)
-
-    bind_host = host
-    if host == "tailscale":
-        try:
-            bind_host = subprocess.check_output(["tailscale", "ip", "-4"], text=True).strip().splitlines()[0]
-        except (OSError, subprocess.SubprocessError, IndexError) as e:
-            raise ServeError("cannot read the Tailscale IP: %s" % e)
-    gateway_port = _free_port(bind_host, port)
-    backend = _free_port("127.0.0.1", backend_port)
-    command, server = build_command(profile, model_path, bin_dir, backend, context)
-    model_id = model_path.stem
-    if used_profile and profile:
-        from_profile = _profile_model(profile)
-        if from_profile:
-            model_id = Path(from_profile).stem
-
-    print("model:   %s" % model_path)
-    print("backend: %s" % " ".join(command))
-    print("chat:    http://%s:%d/" % (bind_host, gateway_port))
-    if bind_host == "127.0.0.1":
-        print("tailnet: add --host tailscale (or --host 0.0.0.0) to expose it")
-    if used_profile:
-        print("profile: %s" % used_profile)
-    else:
-        print("profile: none — using conservative flags; run `flagtune local` for a tuned profile")
+    root = Path(models_dir).expanduser() if models_dir else install_mod.DEFAULT_DIR
     if dry_run:
+        command, model_path, used = dry_run_command(model, profile_path, bin_dir, backend_port, context, root)
+        print("model:    %s" % model_path)
+        print("profile:  %s" % (used or "none (conservative flags; `flagtune tune` makes one)"))
+        print("backend:  %s" % " ".join(command))
         return 0
 
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    log_path = LOG_DIR / ("%s-%s.log" % (model_id, time.strftime("%Y%m%d-%H%M%S")))
-    log = log_path.open("w", encoding="utf-8")
-    print("log:     %s" % log_path)
-    try:
-        proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
-    except OSError as e:
-        raise ServeError("cannot start llama-server: %s" % e)
-
-    if not wait_health(backend, startup_timeout, proc):
-        code = proc.poll()
-        log.flush()
-        tail = ""
-        try:
-            tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-12:])
-        except OSError:
-            pass
-        proc.terminate()
-        raise ServeError(
-            "llama-server did not become healthy (exit %s)\n%s" % (code, tail)
-        )
-
-    GatewayHandler.backend_port = backend
-    GatewayHandler.model_id = model_id
-    GatewayHandler.model_path = str(model_path)
-    GatewayHandler.started = time.time()
-    GatewayHandler.profile = profile
-    httpd = ThreadingHTTPServer((bind_host, gateway_port), GatewayHandler)
-    print("ready:   http://%s:%d/" % (bind_host, gateway_port), flush=True)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        httpd.server_close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        log.close()
-    return 0
+    entry = pick_entry(root, model, profile_path)
+    if entry is not None and context and not entry.get("tuned"):
+        entry = dict(entry, context=context)
+    cfg = ui_mod.Config(llama_bin=bin_dir, models_dir=root, backend_port=backend_port,
+                        startup_timeout=startup_timeout, api_key=api_key, api_only=api_only,
+                        autoload=autoload)
+    if entry is None:
+        print("no model yet: open the web UI to install one, or `flagtune import FILE.gguf`", flush=True)
+    else:
+        print("model:    %s%s" % (entry["id"], "" if entry.get("tuned") else
+                                  " (not tuned: conservative flags; `flagtune tune %s` measures it)" % entry["id"]),
+              flush=True)
+    return ui_mod.run(cfg, host, port, preload=entry)

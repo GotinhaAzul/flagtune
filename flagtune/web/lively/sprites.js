@@ -199,6 +199,21 @@ const SPRITES = {
     "............",
     "............",
   ],
+  // flagtune's mascot: a little radio with a screen face and a tuning dial
+  radio: [
+    "........y...",
+    ".......G....",
+    "......G.....",
+    ".cccccccccc.",
+    "caaaaaaaaaab",
+    "awwwwwwaGaab",
+    "awkwwkwaaaab",
+    "awwwwwwaGaab",
+    "aaaaaaaaaaab",
+    "aGGyGGGGGGab",
+    ".bbbbbbbbbb.",
+    ".b........b.",
+  ],
 };
 const SPRITE_FIXED = { w: "#f4f1ea", k: "#14161f", o: "#f08a3c", y: "#ffcf4a", r: "#ef5b5b", g: "#a7afbf", G: "#6b7387",
                        p: "#ff9fbd", l: "#79c9ff", n: "#9a6440" };

@@ -15,6 +15,7 @@ it. Nothing here downloads a model unless the user asks for an install.
 from __future__ import annotations
 
 import collections
+import hmac
 import itertools
 import json
 import os
@@ -31,10 +32,11 @@ from dataclasses import dataclass, field, replace
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import catalog as catalog_mod
 from . import install as install_mod
+from . import library
 from . import presets as presets_mod
 from . import serve as serve_mod
 from .engine import EngineError, find_binary
@@ -76,6 +78,11 @@ class Config:
     max_seconds: int = 300
     startup_timeout: int = 300
     catalog: Optional[str] = None
+    # The gateway: /v1 is what a harness talks to.
+    api_key: str = ""          # when set, /v1 needs "Authorization: Bearer <key>"
+    api_only: bool = False     # headless: only /v1 and /health, no web UI or /api
+    autoload: bool = True      # a /v1 request naming an installed model loads it
+    scan_dirs: List[str] = field(default_factory=list)  # extra folders to look for GGUFs
 
 
 # --------------------------------------------------------------------------
@@ -89,6 +96,10 @@ def explain(error: str) -> str:
     if "llama-bench" in low or "llama-server" in low and "could not find" in low:
         return ("O llama.cpp não foi encontrado. Instale o llama.cpp e reinicie com "
                 "`flagtune ui --llama-bin /pasta/do/llama.cpp/bin` (ou defina LLAMA_BIN).")
+    if "nothing in the catalog fits" in low:
+        return ("Nenhum modelo do catálogo cabe nesta máquina deixando espaço para o "
+                "sistema (o flagtune reserva 3 a 4 GB de RAM para o SO). Use um GGUF "
+                "seu em Modelos → Trazer o seu, ou rode `flagtune local`.")
     if "http error 404" in low:
         return ("O Hugging Face respondeu 404: o repositório ou arquivo não existe mais. "
                 "Atualize o catálogo do flagtune ou escolha outro modelo.")
@@ -111,70 +122,14 @@ def explain(error: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# installed models
+# installed models (the library module owns the on-disk layout)
 
 
 def _read_json(path: Path) -> Optional[dict]:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return library.read_json(path)
 
 
-def installed_models(models_dir: Path) -> List[dict]:
-    """Every folder under models_dir with a model.json and/or profile.json."""
-    out = []
-    root = Path(models_dir)
-    if not root.is_dir():
-        return out
-    for d in sorted(p for p in root.iterdir() if p.is_dir()):
-        manifest = _read_json(d / "model.json")
-        profile_path = d / "profile.json"
-        profile = _read_json(profile_path) if profile_path.is_file() else None
-        if manifest is None and profile is None:
-            continue
-        files = (manifest or {}).get("files") or []
-        have = 0
-        total = 0
-        complete = bool(files)
-        for f in files:
-            p = d / f.get("path", "")
-            size = int(f.get("size") or 0)
-            got = p.stat().st_size if p.is_file() else 0
-            total += size
-            have += min(got, size) if size else got
-            if not p.is_file() or (size and got != size):
-                complete = False
-        model_path = None
-        mains = [f["path"] for f in files if "mmproj" not in f.get("path", "").lower()]
-        if mains:
-            model_path = str(d / sorted(mains)[0])
-        elif profile:
-            model_path = serve_mod._profile_model(profile)
-            complete = bool(model_path and Path(model_path).is_file())
-        result = (profile or {}).get("result") or {}
-        out.append({
-            "id": d.name,
-            "dir": str(d),
-            "catalog_id": (manifest or {}).get("model") or d.name,
-            "name": (manifest or {}).get("name") or (Path(model_path).stem if model_path else d.name),
-            "quant": (manifest or {}).get("quant") or "",
-            "context": serve_mod._profile_context(profile or {}) or (manifest or {}).get("context"),
-            "model_path": model_path,
-            "complete": complete,
-            "bytes_done": have,
-            "bytes_total": total,
-            "tuned": profile is not None,
-            "profile_path": str(profile_path) if profile else None,
-            "decode_tok_s": result.get("decode_tok_s"),
-            "prefill_tok_s": result.get("prefill_tok_s"),
-            "command": result.get("command"),
-            "flags": result.get("flags"),
-            "validated": result.get("validated"),
-            "tune_elapsed_s": result.get("elapsed_s"),
-            "stopped": result.get("stopped"),
-        })
-    return out
+installed_models = library.installed_models
 
 
 # --------------------------------------------------------------------------
@@ -198,6 +153,7 @@ class Runner:
         self.log_path = ""
         self.started = 0.0
         self.generation = 0
+        self.last_model_id: Optional[str] = None
 
     def status(self) -> dict:
         with self.lock:
@@ -226,8 +182,9 @@ class Runner:
 
     @property
     def served_name(self) -> str:
+        """The model id clients use: the library folder name (stable, short)."""
         m = self.model or {}
-        return Path(m["model_path"]).stem if m.get("model_path") else "local-model"
+        return m.get("id") or "local-model"
 
     def _tail(self, n: int = 12) -> str:
         if not self.log_path:
@@ -260,8 +217,13 @@ class Runner:
                 )
             except (EngineError, serve_mod.ServeError) as e:
                 return self._fail(str(e), explain(str(e)))
+            if model.get("mmproj") and "--mmproj" not in command:
+                command += ["--mmproj", model["mmproj"]]
+            if "--alias" not in command and "-a" not in command:
+                command += ["--alias", model["id"]]
             self.port = port
             self.command = command
+            self.last_model_id = model["id"]
             serve_mod.LOG_DIR.mkdir(parents=True, exist_ok=True)
             self.log_path = str(serve_mod.LOG_DIR / ("ui-%s-%s.log" % (
                 model["id"], time.strftime("%Y%m%d-%H%M%S"))))
@@ -484,10 +446,10 @@ class TuneTracker:
         m = self.CONFIRM.match(line)
         if m:
             if d["phase"] != "confirm":
-                d["step"] = 0
+                d["step"], d["total"] = 0, 2  # the screen's total does not carry over
             self._phase("confirm")
             d["step"] += 1
-            d["total"] = max(d["total"] if d["phase"] == "confirm" else 0, 2, d["step"])
+            d["total"] = max(d["total"], d["step"])
             d["current"] = m.group(1).strip()
             d["rows"].append({"stage": "confirm", "label": d["current"], "ok": None})
             return True
@@ -627,6 +589,8 @@ class App:
         self._hw = None
         self._hw_at = 0.0
         self.hw_lock = threading.Lock()
+        self.load_lock = threading.Lock()  # one model load at a time (UI or gateway)
+        self._scan = (0.0, None)
 
     # --- hardware and recommendation
 
@@ -806,63 +770,185 @@ class App:
                              vram_budget_mib=vram, ram_budget_mib=ram, unified=unified,
                              has_gpu=hw.has_gpu),
             "recommendation": self.recommendation(),
-            "installed": [self._graded(m) for m in installed_models(self.cfg.models_dir)],
+            "installed": self.library(),
             "running": self.runner.status(),
             "jobs": active,
             "llama": self.llama(),
             "models_dir": str(self.cfg.models_dir),
+            "api": {"key_required": bool(self.cfg.api_key), "autoload": self.cfg.autoload},
         }
 
+    def library(self) -> List[dict]:
+        return [self._graded(m) for m in installed_models(self.cfg.models_dir)]
+
     def _graded(self, entry: dict) -> dict:
-        try:
-            g = self.grade_for(entry["catalog_id"], entry.get("quant") or "", int(entry.get("context") or 0))
-        except (OSError, ValueError):
-            g = None
+        g = None
+        if not entry.get("custom"):
+            try:
+                g = self.grade_for(entry["catalog_id"], entry.get("quant") or "", int(entry.get("context") or 0))
+            except (OSError, ValueError):
+                g = None
+        if g is None and entry.get("complete") and entry.get("model_path"):
+            vram, ram, unified = self.budget()
+            g = library.custom_fit(entry["model_path"], vram, ram, unified, int(entry.get("context") or 0))
         return dict(entry, grade=(g or {}).get("grade"), fit_status=(g or {}).get("status"))
 
     def find_installed(self, model_id: str) -> Optional[dict]:
         return next((m for m in installed_models(self.cfg.models_dir) if m["id"] == model_id), None)
 
+    def _job_on(self, entry: dict) -> Optional["Job"]:
+        with self.jobs_lock:
+            return next((j for j in self.jobs.values() if not j.terminal and (
+                j.data.get("target") == entry["id"] or j.options.get("model") == entry.get("catalog_id"))), None)
+
     def uninstall_model(self, model_id: str) -> dict:
-        """Delete one downloaded model directory, stopping it first if needed."""
+        """Delete one library folder, stopping it first if needed. Linked weights stay put."""
         entry = self.find_installed(model_id)
         if entry is None:
             raise LookupError("modelo não instalado")
-        with self.jobs_lock:
-            busy = next((j for j in self.jobs.values()
-                         if not j.terminal and j.options.get("model") == entry.get("catalog_id")), None)
-        if busy is not None:
-            raise RuntimeError("há uma instalação deste modelo em andamento")
-        if not Path(entry["id"]).name == entry["id"]:
-            raise RuntimeError("nome de modelo inválido")
-        root = Path(self.cfg.models_dir).expanduser().resolve()
-        dest = (root / entry["id"]).resolve()
-        if dest.parent != root or dest.is_symlink() or not dest.is_dir():
-            raise RuntimeError("caminho de modelo inválido")
+        if self._job_on(entry) is not None:
+            raise RuntimeError("há uma tarefa deste modelo em andamento")
         if self.runner.status().get("model_id") == entry["id"]:
             self.runner.stop()
-        freed = sum(p.stat().st_size for p in dest.rglob("*") if p.is_file())
-        shutil.rmtree(dest)
-        return {"ok": True, "id": entry["id"], "freed_bytes": freed}
+        try:
+            return library.remove(self.cfg.models_dir, entry["id"])
+        except library.LibraryError:
+            raise RuntimeError("caminho de modelo inválido")
+
+    # --- the gateway: which model answers a /v1 request
+
+    def resolve(self, name: Optional[str]) -> Optional[dict]:
+        """An installed, complete model by id, file stem, catalog id or display name."""
+        if not name:
+            return None
+        n = str(name).strip()
+        for prefix in ("flagtune/", "openai/", "local/"):
+            if n.lower().startswith(prefix):
+                n = n[len(prefix):]
+        low = n.lower()
+        entries = [m for m in installed_models(self.cfg.models_dir) if m["complete"]]
+        for test in (lambda m: m["id"] == n,
+                     lambda m: m["id"].lower() == low,
+                     lambda m: m["model_path"] and Path(m["model_path"]).stem.lower() == low,
+                     lambda m: str(m.get("catalog_id") or "").lower() == low,
+                     lambda m: str(m.get("name") or "").lower() == low):
+            hit = [m for m in entries if test(m)]
+            if hit:
+                return hit[0]
+        return None
+
+    def default_entry(self) -> Optional[dict]:
+        """Last model started, else the newest tuned one, else the newest complete one."""
+        entries = [m for m in installed_models(self.cfg.models_dir) if m["complete"]]
+        if not entries:
+            return None
+        last = next((m for m in entries if m["id"] == self.runner.last_model_id), None)
+        if last:
+            return last
+        entries.sort(key=lambda m: (bool(m["tuned"]), m.get("mtime") or 0), reverse=True)
+        return entries[0]
+
+    def gpu_job(self) -> Optional["Job"]:
+        """A job that is measuring on (or loading into) the GPU right now."""
+        with self.jobs_lock:
+            return next((j for j in self.jobs.values()
+                         if not j.terminal and j.data["stage"] in ("tuning", "starting")), None)
+
+    def ensure_running(self, entry: dict) -> bool:
+        """Load this model unless it is already the one running; blocks until /health."""
+        with self.load_lock:
+            st = self.runner.status()
+            if st["model_id"] == entry["id"] and st["state"] == "running":
+                return True
+            if st["model_id"] == entry["id"] and st["state"] == "starting":
+                deadline = time.monotonic() + self.cfg.startup_timeout + 5
+                while time.monotonic() < deadline and self.runner.status()["state"] == "starting":
+                    time.sleep(0.2)
+                return self.runner.status()["state"] == "running"
+            return self.runner.start(entry)
+
+    def route_model(self, name: Optional[str]):
+        """(entry, None) for the model that should answer, or (None, (status, message))."""
+        st = self.runner.status()
+        running = st["state"] == "running"
+        entry = self.resolve(name)
+        if entry is None:
+            if running:  # an unknown name ("gpt-4o", a harness default) goes to what is loaded
+                return self.find_installed(st["model_id"]) or {"id": st["model_id"]}, None
+            if not self.cfg.autoload:
+                return None, (503, "no model is running; start one in the flagtune UI or with `flagtune serve`")
+            entry = self.default_entry()
+            if entry is None:
+                return None, (503, "no model installed; open the flagtune UI or run `flagtune import`")
+        if running and st["model_id"] == entry["id"]:
+            return entry, None
+        if not self.cfg.autoload:
+            return None, (409, "model %s is not loaded (%s is); autoload is off" % (
+                entry["id"], st["model_id"] or "nothing"))
+        busy = self.gpu_job()
+        if busy is not None and busy.data["stage"] == "tuning":
+            return None, (503, "flagtune is measuring flags on the GPU; try again in a few minutes")
+        if self._graded(entry).get("grade") == "no":
+            return None, (409, "model %s does not fit this machine; start it from the UI to force it" % entry["id"])
+        if not self.ensure_running(entry):
+            st = self.runner.status()
+            return None, (502, "model %s failed to load: %s" % (entry["id"], st.get("error") or "unknown error"))
+        return entry, None
+
+    # --- bring your own / take it out
+
+    def scan(self, refresh: bool = False) -> List[dict]:
+        at, data = self._scan
+        if refresh or data is None or time.monotonic() - at > 20:
+            roots = library.default_scan_roots(self.cfg.scan_dirs)
+            data = {"found": library.scan(roots, self.cfg.models_dir),
+                    "roots": [str(r) for r in roots if r.is_dir()]}
+            self._scan = (time.monotonic(), data)
+        return data
+
+    def hf_choices(self, repo: str) -> dict:
+        tree = install_mod.fetch_tree(repo)
+        data = library.hf_groups(tree)
+        vram, ram, unified = self.budget()
+        for g in data["groups"]:
+            g["fit"] = library.rough_fit(g["size"], vram, ram, unified)
+            g["fit_label"] = FIT_LABELS.get(g["fit"], ("tight", ""))[0] if g["fit"] != "no" else "não cabe"
+            prev = library.hf_entry_for(self.cfg.models_dir, repo, g["files"])
+            g["installed"] = prev["id"] if prev else None
+        data["repo"] = repo
+        return data
 
     # --- jobs
 
-    def start_install(self, options: dict) -> Job:
+    def _start_job(self, kind: str, options: dict, target: Optional[str] = None) -> "Job":
         with self.jobs_lock:
             for j in self.jobs.values():
-                if j.kind == "install" and not j.terminal:
+                if not j.terminal:
                     raise Busy(j.id)
-            job = Job("install", options)
+            job = Job(kind, options)
+            job.data["target"] = target
             self.jobs[job.id] = job
-        threading.Thread(target=self._install_worker, args=(job,), daemon=True,
-                         name="flagtune-install-%s" % job.id).start()
+        threading.Thread(target=self._job_worker, args=(job,), daemon=True,
+                         name="flagtune-%s-%s" % (kind, job.id)).start()
         return job
 
-    def get_job(self, job_id: str) -> Optional[Job]:
+    def start_install(self, options: dict) -> "Job":
+        return self._start_job("hf" if options.get("repo") else "install", options)
+
+    def start_tune(self, entry: dict, options: dict) -> "Job":
+        return self._start_job("tune", dict(options, model_id=entry["id"]), entry["id"])
+
+    def start_copy_import(self, options: dict) -> "Job":
+        return self._start_job("import", options)
+
+    def start_export(self, entry: dict, options: dict) -> "Job":
+        return self._start_job("export", dict(options, model_id=entry["id"]), entry["id"])
+
+    def get_job(self, job_id: str) -> Optional["Job"]:
         with self.jobs_lock:
             return self.jobs.get(job_id)
 
-    def cancel_job(self, job: Job) -> None:
+    def cancel_job(self, job: "Job") -> None:
         job.cancel.set()
         proc = job.proc
         if proc is not None and proc.poll() is None:
@@ -870,42 +956,108 @@ class App:
         if job.data["stage"] == "starting":
             self.runner.stop()
 
-    def _install_worker(self, job: Job) -> None:
+    CANCELLED = {
+        "install": "Cancelado. O que já foi baixado ficou guardado; Retomar continua de onde parou.",
+        "hf": "Cancelado. O que já foi baixado ficou guardado; Retomar continua de onde parou.",
+        "tune": "Medição cancelada. O perfil anterior continua valendo.",
+        "import": "Cancelado. O arquivo original não foi tocado.",
+        "export": "Cancelado. Nada saiu da biblioteca.",
+    }
+
+    def _job_worker(self, job: "Job") -> None:
+        work = {"install": self._install, "hf": self._install, "tune": self._retune,
+                "import": self._copy_import, "export": self._export}[job.kind]
         try:
-            self._install(job)
-        except install_mod.InstallCancelled:
-            job.update(stage="cancelled", message="Cancelado. O que já foi baixado ficou guardado; "
-                                                  "Retomar continua de onde parou.")
+            work(job)
+        except (install_mod.InstallCancelled, library.LibraryCancelled):
+            job.update(stage="cancelled", message=self.CANCELLED.get(job.kind, "Cancelado."))
         except Exception as e:  # report every failure; never leave a spinner
             msg = str(e) or e.__class__.__name__
             job.add_log("erro: %s" % msg)
             job.update(stage="error", error=msg, hint=explain(msg))
 
-    def _check_cancel(self, job: Job) -> None:
+    _install_worker = _job_worker  # older name
+
+    def _check_cancel(self, job: "Job") -> None:
         if job.cancel.is_set():
             raise install_mod.InstallCancelled("cancelled")
 
-    def _install(self, job: Job) -> None:
-        opts = job.options
+    @staticmethod
+    def _meter(job: "Job", base: int = 0):
+        """A progress callback that tracks bytes and a smoothed speed."""
+        speed = {"t": time.monotonic(), "b": base, "bps": 0.0}
+
+        def update(done: int, **kw) -> None:
+            now = time.monotonic()
+            dt = now - speed["t"]
+            if dt >= 2.0:
+                inst = (done - speed["b"]) / dt
+                speed["bps"] = inst if not speed["bps"] else 0.6 * speed["bps"] + 0.4 * inst
+                speed["t"], speed["b"] = now, done
+            job.update(bytes_done=done, bps=round(max(0.0, speed["bps"])), **kw)
+        return update
+
+    def _cfg_for(self, opts: dict) -> Config:
         preset_name = opts.get("preset") or self.cfg.preset
         if preset_name not in presets_mod.PRESETS:
             raise install_mod.InstallError("unknown preset %s" % preset_name)
-        cfg = replace(self.cfg, preset=preset_name)
+        return replace(self.cfg, preset=preset_name)
+
+    def _spec_catalog(self, job: "Job", cfg: Config) -> dict:
+        opts = job.options
         job.update(stage="resolving", message="Escolhendo modelo e listando arquivos no Hugging Face…")
         plan = self.plan(opts.get("model") or None, opts.get("quant") or None,
                          int(opts.get("context") or 0))
         model = plan.model
         job.update(model={"id": model.id, "name": model.name, "quant": plan.quant,
-                          "context": plan.context, "repo": plan.repo, "fit": plan.fit.status})
+                          "context": plan.context, "repo": plan.repo, "fit": plan.fit.status},
+                   target=model.id)
         job.add_log("modelo: %s · %s · contexto %d · %s" % (model.name, plan.quant, plan.context, plan.repo))
         tree = install_mod.fetch_tree(plan.repo)
         self._check_cancel(job)
         files = install_mod.pick_files(tree, quant=plan.quant, vision=bool(opts.get("vision")))
         dest = Path(cfg.models_dir) / model.id
         profile = dest / "profile.json"
-        first = dest / files[0].path
+        first = dest / _main_file(files).path
+        tcmd = tune_command(model, first, plan.context, cfg, profile) if not opts.get("no_tune") else []
+        return {"repo": plan.repo, "files": files, "dest": dest, "profile": profile, "tcmd": tcmd,
+                "ident": model.id, "manifest": lambda: install_mod.write_manifest(dest, plan, files)}
+
+    def _spec_hf(self, job: "Job", cfg: Config) -> dict:
+        """Bring your own from Hugging Face: any GGUF repo, not only the catalog."""
+        opts = job.options
+        repo = normalize_repo(opts.get("repo") or "")
+        job.update(stage="resolving", message="Listando arquivos em %s…" % repo)
+        tree = install_mod.fetch_tree(repo)
+        self._check_cancel(job)
+        wanted = [str(f) for f in (opts.get("files") or []) if f]
+        files = install_mod.pick_files(tree, quant=opts.get("quant") or None, files=wanted or None,
+                                       vision=bool(opts.get("vision")))
+        main = _main_file(files)
+        if "mmproj" in main.path.lower():
+            raise install_mod.InstallError("escolha um arquivo de modelo, não só o mmproj")
+        prev = library.hf_entry_for(cfg.models_dir, repo, [f.path for f in files])
+        quant = library.guess_quant(main.path)
+        base = re.sub(r"(?i)[-_]gguf$", "", repo.split("/")[-1]) + ("-" + quant if quant else "")
+        ident = prev["id"] if prev else library.unique_id(cfg.models_dir, base)
+        dest = Path(cfg.models_dir) / ident
+        name = str(opts.get("name") or "").strip()
+        display = name or "%s %s" % (re.sub(r"(?i)[-_]gguf$", "", repo.split("/")[-1]), quant)
+        job.update(model={"id": ident, "name": display.strip(), "quant": quant, "context": None,
+                          "repo": repo, "fit": None, "custom": True}, target=ident)
+        job.add_log("modelo: %s · %s" % (repo, ", ".join(f.path for f in files)))
+        profile = dest / "profile.json"
         do_tune = not opts.get("no_tune")
-        tcmd = tune_command(model, first, plan.context, cfg, profile) if do_tune else []
+        tcmd = tune_command(types.SimpleNamespace(tune_args=[]), dest / main.path, 0, cfg, profile) if do_tune else []
+        return {"repo": repo, "files": files, "dest": dest, "profile": profile, "tcmd": tcmd, "ident": ident,
+                "manifest": lambda: library.write_hf_manifest(dest, ident, repo, files, name)}
+
+    def _install(self, job: "Job") -> None:
+        opts = job.options
+        cfg = self._cfg_for(opts)
+        spec = self._spec_hf(job, cfg) if job.kind == "hf" else self._spec_catalog(job, cfg)
+        files, dest, profile, tcmd = spec["files"], spec["dest"], spec["profile"], spec["tcmd"]
+        do_tune = bool(tcmd)
         total = sum(f.size for f in files)
         rows = []
         for f in files:
@@ -942,22 +1094,15 @@ class App:
                 "espaço insuficiente: faltam %s, livres %s em %s" % (
                     install_mod.human(left), install_mod.human(free), probe))
 
-        install_mod.write_manifest(dest, plan, files)
+        spec["manifest"]()
         done_before = [0]
-        speed = {"t": time.monotonic(), "b": total - left, "bps": 0.0}
+        meter = self._meter(job, total - left)
 
         def progress(remote, have, _total):
             idx = next(i for i, f in enumerate(files) if f.path == remote.path)
             rows[idx]["have"] = have
             rows[idx]["state"] = "pronto" if remote.size and have >= remote.size else "baixando"
-            done = done_before[0] + have
-            now = time.monotonic()
-            dt = now - speed["t"]
-            if dt >= 2.0:
-                inst = (done - speed["b"]) / dt
-                speed["bps"] = inst if not speed["bps"] else 0.6 * speed["bps"] + 0.4 * inst
-                speed["t"], speed["b"] = now, done
-            job.update(bytes_done=done, files=rows, bps=round(max(0.0, speed["bps"])))
+            meter(done_before[0] + have, files=rows)
 
         for i, remote in enumerate(files):
             self._check_cancel(job)
@@ -974,7 +1119,7 @@ class App:
                 if have:
                     job.add_log("retomando %s a partir de %s" % (remote.path, install_mod.human(have)))
             try:
-                install_mod.download_file(plan.repo, remote, path, progress, job.cancel)
+                install_mod.download_file(spec["repo"], remote, path, progress, job.cancel)
             except OSError as e:
                 raise install_mod.InstallError("%s: %s" % (remote.path, e))
             rows[i]["have"] = remote.size
@@ -983,24 +1128,129 @@ class App:
             job.update(bytes_done=done_before[0], files=rows)
             job.add_log("ok: %s" % remote.path)
 
+        spec["manifest"]()  # again: a BYO manifest learns the native context from the file
         job.add_log("download completo em %s" % dest)
         if do_tune:
             self._tune(job, tcmd, profile)
         if opts.get("start"):
-            self._check_cancel(job)
-            entry = self.find_installed(model.id)
-            job.update(stage="starting", message="Carregando o modelo na GPU com os flags ajustados…")
-            if entry is None or not self.runner.start(entry):
-                self._check_cancel(job)
-                st = self.runner.status()
-                raise install_mod.InstallError(st["error"] or "llama-server não iniciou")
-            job.add_log("rodando: " + " ".join(self.runner.command))
-            job.update(stage="done", message="Pronto! O modelo está rodando.")
+            self._start_after(job, spec["ident"])
             return
         job.update(stage="done", message="Instalado%s." % (" e ajustado" if do_tune else ""))
 
-    def _tune(self, job: Job, cmd: List[str], profile: Path) -> None:
+    def _start_after(self, job: "Job", ident: str) -> None:
         self._check_cancel(job)
+        entry = self.find_installed(ident)
+        job.update(stage="starting", message="Carregando o modelo na GPU com os flags ajustados…")
+        if entry is None or not self.ensure_running(entry):
+            self._check_cancel(job)
+            st = self.runner.status()
+            raise install_mod.InstallError(st["error"] or "llama-server não iniciou")
+        job.add_log("rodando: " + " ".join(self.runner.command))
+        job.update(stage="done", message="Pronto. O modelo está rodando.")
+
+    def _tune_entry(self, job: "Job", entry: dict, cfg: Config) -> None:
+        """Measure flags for an installed model (catalog or your own) into its profile."""
+        if not entry.get("complete") or not entry.get("model_path"):
+            raise install_mod.InstallError("o download deste modelo está incompleto")
+        cat = None if entry.get("custom") else next(
+            (m for m in self.models() if m.id == entry.get("catalog_id")), None)
+        context = 0
+        if cat is not None:
+            preset = presets_mod.get(cfg.preset)
+            context = min(preset.context, cat.native_ctx) if preset.context else (cat.practical_ctx or cat.native_ctx)
+        model_obj = cat if cat is not None else types.SimpleNamespace(tune_args=[])
+        dest = Path(entry["dir"])
+        tmp = dest / "profile.new.json"
+        tcmd = tune_command(model_obj, Path(entry["model_path"]), context, cfg, tmp)
+        job.update(tune_command=tcmd)
+        try:
+            self._tune(job, tcmd, tmp)
+            os.replace(tmp, dest / "profile.json")
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+        job.add_log("perfil: %s" % (dest / "profile.json"))
+
+    def _retune(self, job: "Job") -> None:
+        opts = job.options
+        cfg = self._cfg_for(opts)
+        entry = self.find_installed(opts.get("model_id") or "")
+        if entry is None:
+            raise install_mod.InstallError("modelo não instalado")
+        job.update(model={"id": entry["id"], "name": entry["name"], "quant": entry["quant"],
+                          "context": entry.get("context"), "custom": entry.get("custom")},
+                   target=entry["id"], dest=entry["dir"])
+        self._tune_entry(job, entry, cfg)
+        if opts.get("start"):
+            self._start_after(job, entry["id"])
+            return
+        job.update(stage="done", message="Flags medidos. O perfil novo vale a partir da próxima carga.")
+
+    def _copy_import(self, job: "Job") -> None:
+        opts = job.options
+        cfg = self._cfg_for(opts)
+        first, files = library.resolve_source(str(opts.get("path") or ""))
+        taken = library.owner_of(cfg.models_dir, first)
+        if taken is not None:
+            raise install_mod.InstallError("já está no flagtune como %s" % taken["id"])
+        total = sum(p.stat().st_size for p in files)
+        rows = [{"path": p.name, "size": p.stat().st_size, "have": 0, "state": "pendente"} for p in files]
+        job.update(stage="copying", message="Copiando para a biblioteca (a origem fica como está)…",
+                   model={"name": opts.get("name") or library.pretty_name(library.model_stem(first.name)),
+                          "quant": library.guess_quant(first.name), "custom": True},
+                   files=rows, file_count=len(files), bytes_total=total, dest=str(cfg.models_dir))
+        meter = self._meter(job)
+
+        def progress(done, _total, name):
+            acc = 0
+            for r in rows:
+                r["have"] = max(0, min(r["size"], done - acc))
+                r["state"] = "pronto" if r["have"] >= r["size"] else ("copiando" if r["have"] else "pendente")
+                acc += r["size"]
+            meter(done, file=name, files=rows)
+
+        entry = library.copy_in(cfg.models_dir, str(first), str(opts.get("name") or ""), progress, job.cancel)
+        job.update(target=entry["id"], dest=entry.get("dir", ""),
+                   model={"id": entry["id"], "name": entry.get("name"), "quant": entry.get("quant"),
+                          "custom": True})
+        job.add_log("copiado para %s" % entry.get("dir"))
+        if opts.get("tune"):
+            self._tune_entry(job, self.find_installed(entry["id"]), cfg)
+        if opts.get("start"):
+            self._start_after(job, entry["id"])
+            return
+        job.update(stage="done", message="Na biblioteca%s." % (" e medido" if opts.get("tune") else ""))
+
+    def _export(self, job: "Job") -> None:
+        opts = job.options
+        entry = self.find_installed(opts.get("model_id") or "")
+        if entry is None:
+            raise install_mod.InstallError("modelo não instalado")
+        move = bool(opts.get("move")) and not entry.get("linked")
+        if move and self.runner.status().get("model_id") == entry["id"]:
+            self.runner.stop()
+            job.add_log("modelo desligado para poder mover os arquivos")
+        dest = Path(str(opts.get("dest") or "")).expanduser()
+        job.update(stage="moving" if move else "copying",
+                   message="%s para %s…" % ("Movendo" if move else "Copiando", dest / entry["id"]),
+                   model={"id": entry["id"], "name": entry["name"], "quant": entry["quant"]},
+                   bytes_total=entry.get("bytes_total") or 0, file_count=len(entry["paths"]),
+                   dest=str(dest / entry["id"]))
+        meter = self._meter(job)
+        out = library.export_bundle(entry, dest, move=move, models_dir=self.cfg.models_dir,
+                                    progress=lambda done, _t, name: meter(done, file=name),
+                                    cancel=job.cancel)
+        job.add_log("pronto: %s" % out)
+        job.update(stage="done", dest=str(out), message=(
+            "Movido para %s. Saiu da biblioteca; `flagtune import` traz de volta." if move
+            else "Copiado para %s. Rode ./run.sh lá dentro.") % out)
+
+    def _tune(self, job: "Job", cmd: List[str], profile: Path) -> None:
+        self._check_cancel(job)
+        st = self.runner.status()
+        if st["state"] in ("running", "starting"):
+            self.runner.stop()  # measuring next to a loaded model gives wrong numbers (or an OOM)
+            job.add_log("desliguei %s para medir com a GPU livre" % (st.get("model_id") or "o modelo"))
         job.update(stage="tuning", message="Medindo os melhores flags para a sua máquina (alguns minutos)…")
         job.add_log("$ " + " ".join(cmd))
         env = dict(os.environ)
@@ -1035,12 +1285,37 @@ class App:
         job.add_log("perfil: %s" % profile)
 
 
+def _main_file(files):
+    """The model file to tune (never the vision projector, even if it sorts first)."""
+    return next((f for f in files if "mmproj" not in f.path.lower()), files[0])
+
+
+REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
+
+
+def normalize_repo(text: str) -> str:
+    """'org/name', a huggingface.co URL or 'hf:org/name' -> 'org/name'."""
+    t = str(text or "").strip()
+    t = re.sub(r"^(hf:|hf://|https?://(www\.)?huggingface\.co/)", "", t)
+    t = t.split("?")[0].strip("/")
+    parts = t.split("/")
+    if len(parts) >= 2:
+        t = "/".join(parts[:2])
+    if not REPO_RE.match(t):
+        raise install_mod.InstallError("repositório inválido: use dono/nome, por exemplo unsloth/Qwen3-8B-GGUF")
+    return t
+
+
 # --------------------------------------------------------------------------
 # HTTP
 
 
+EXPORT_FILES = {"run.sh": "text/x-shellscript", "Modelfile": "text/plain", "profile.json": "application/json",
+                "llama-swap.yaml": "text/yaml"}
+
+
 class UIHandler(serve_mod.GatewayHandler):
-    server_version = "flagtune-ui/0.1"
+    server_version = "flagtune/0.2"
     app: App = None  # set by make_server
 
     # GatewayHandler._proxy reads these; route them to the live runner.
@@ -1057,12 +1332,14 @@ class UIHandler(serve_mod.GatewayHandler):
             return
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
 
-    def _send_bytes(self, body: bytes, ctype: str, status: int = 200) -> None:
+    def _send_bytes(self, body: bytes, ctype: str, status: int = 200, extra: Optional[dict] = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -1088,9 +1365,32 @@ class UIHandler(serve_mod.GatewayHandler):
             return True
         return urlparse(origin).netloc == (self.headers.get("Host") or "")
 
+    def _authorized(self) -> bool:
+        key = self.app.cfg.api_key
+        if not key:
+            return True
+        auth = self.headers.get("Authorization") or ""
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else (self.headers.get("X-Api-Key") or "")
+        return hmac.compare_digest(token.encode("utf-8"), key.encode("utf-8"))
+
+    def _v1_error(self, status: int, message: str, kind: str = "unavailable") -> None:
+        self._json({"error": {"message": message, "type": kind, "code": status}}, status)
+
+    def _base_url(self) -> str:
+        return "http://%s" % (self.headers.get("Host") or "127.0.0.1:%d" % self.server.server_address[1])
+
+    def _hidden(self, path: str) -> bool:
+        """--api-only serves the gateway and nothing else."""
+        return self.app.cfg.api_only and not (path.startswith("/v1/") or path in ("/v1", "/health"))
+
+    # --- GET
+
     def do_GET(self) -> None:
-        path = urlparse(self.path).path
-        query = urlparse(self.path).query
+        url = urlparse(self.path)
+        path, query = url.path, parse_qs(url.query)
+        if self._hidden(path):
+            self._json({"error": "not found"}, 404)
+            return
         if path in ("/", "/index.html"):
             try:
                 self._send_bytes(UI_FILE.read_bytes(), "text/html; charset=utf-8")
@@ -1105,8 +1405,15 @@ class UIHandler(serve_mod.GatewayHandler):
         if path.startswith("/lively/"):
             self._static(path[len("/lively/"):])
             return
+        if path == "/health":
+            st = self.app.runner.status()
+            self._json({"ok": True, "backend": st["state"], "model": st["model_id"]})
+            return
+        if path.startswith("/v1/") or path == "/v1":
+            self._gateway_get(path)
+            return
         if path == "/api/state":
-            if "refresh=1" in query:
+            if query.get("refresh") == ["1"]:
                 self.app.hardware(refresh=True)
             self._json(self.app.state())
             return
@@ -1130,6 +1437,33 @@ class UIHandler(serve_mod.GatewayHandler):
                         "state": st["state"], "model": st["served_name"],
                         "context": st["context"], "uptime_s": st["uptime_s"]})
             return
+        if path == "/api/scan":
+            self._json(self.app.scan(refresh=query.get("refresh") == ["1"]))
+            return
+        if path == "/api/hf":
+            try:
+                repo = normalize_repo((query.get("repo") or [""])[0])
+                self._json(self.app.hf_choices(repo))
+            except install_mod.InstallError as e:
+                self._json({"error": str(e), "hint": explain(str(e))}, 400)
+            return
+        if path == "/api/connect":
+            models = [{"id": m["id"], "name": m["name"]} for m in self.app.library() if m["complete"]]
+            run = self.app.runner.status()
+            models.sort(key=lambda m: m["id"] != run.get("model_id"))
+            base = self._base_url()
+            self._json({"base_url": base + "/v1", "models": models,
+                        "key_required": bool(self.app.cfg.api_key), "autoload": self.app.cfg.autoload,
+                        "snippets": library.connect_snippets(base, models, bool(self.app.cfg.api_key))})
+            return
+        m = re.fullmatch(r"/api/models/([\w.\-]+)/export(?:/(.+))?", path)
+        if m:
+            self._export_get(m.group(1), m.group(2))
+            return
+        m = re.fullmatch(r"/api/models/([\w.\-]+)\.tar", path)
+        if m:
+            self._export_tar(m.group(1))
+            return
         m = re.fullmatch(r"/api/jobs/([\w-]+)(/events)?", path)
         if m:
             job = self.app.get_job(m.group(1))
@@ -1140,29 +1474,108 @@ class UIHandler(serve_mod.GatewayHandler):
             else:
                 self._json(job.snapshot(200))
             return
-        if path == "/health":
-            self._json({"ok": True, "backend": self.app.runner.status()["state"]})
-            return
-        if path.startswith("/v1/"):
-            if not self.app.runner.running:
-                self._json({"error": {"message": "nenhum modelo rodando; inicie um em http://%s/" %
-                                      (self.headers.get("Host") or "localhost"),
-                                      "type": "unavailable"}}, 503)
-                return
-            super().do_GET()
-            return
         self._json({"error": "não encontrado"}, 404)
+
+    def _gateway_get(self, path: str) -> None:
+        if not self._authorized():
+            self._v1_error(401, "missing or wrong API key (Authorization: Bearer <key>)", "invalid_request_error")
+            return
+        if path in ("/v1/models", "/v1/models/"):
+            self._json({"object": "list", "data": self._model_cards()})
+            return
+        m = re.fullmatch(r"/v1/models/(.+)", path)
+        if m:
+            card = next((c for c in self._model_cards() if c["id"] == m.group(1)), None)
+            if card is None:
+                self._v1_error(404, "model %s is not installed" % m.group(1), "invalid_request_error")
+            else:
+                self._json(card)
+            return
+        if not self.app.runner.running:
+            self._v1_error(503, "no model is running; start one in the flagtune UI or send a request "
+                                "naming an installed model")
+            return
+        self._proxy("GET", path)
+
+    def _model_cards(self) -> List[dict]:
+        st = self.app.runner.status()
+        cards = []
+        for m in installed_models(self.app.cfg.models_dir):
+            if not m["complete"]:
+                continue
+            loaded = st["state"] == "running" and st["model_id"] == m["id"]
+            cards.append({
+                "id": m["id"], "object": "model", "created": int(m.get("mtime") or 0), "owned_by": "flagtune",
+                "name": m["name"], "quant": m["quant"], "context": m["context"], "tuned": m["tuned"],
+                "decode_tok_s": m["decode_tok_s"], "loaded": loaded,
+                "status": "loaded" if loaded else ("loading" if st["model_id"] == m["id"] and
+                                                   st["state"] == "starting" else "available"),
+            })
+        cards.sort(key=lambda c: (not c["loaded"], c["id"]))
+        return cards
+
+    def _export_get(self, ident: str, name: Optional[str]) -> None:
+        entry = self.app.find_installed(ident)
+        if entry is None or not entry.get("model_path"):
+            self._json({"error": "modelo não instalado"}, 404)
+            return
+        server = self.app.llama().get("server") or "llama-server"
+        if not name:
+            self._json(library.export_info(entry, server))
+            return
+        if name not in EXPORT_FILES:
+            self._json({"error": "não encontrado"}, 404)
+            return
+        if name == "run.sh":
+            text = library.run_script(entry)
+        elif name == "Modelfile":
+            text = library.modelfile(entry)
+        elif name == "llama-swap.yaml":
+            text = library.llama_swap(entry, server)
+        else:
+            if not entry.get("profile_path"):
+                self._json({"error": "este modelo ainda não foi medido"}, 404)
+                return
+            text = Path(entry["profile_path"]).read_text(encoding="utf-8")
+        filename = "%s-%s" % (entry["id"], name) if name != "Modelfile" else "Modelfile"
+        self._send_bytes(text.encode("utf-8"), EXPORT_FILES[name] + "; charset=utf-8",
+                         extra={"Content-Disposition": 'attachment; filename="%s"' % filename})
+
+    def _export_tar(self, ident: str) -> None:
+        entry = self.app.find_installed(ident)
+        if entry is None or not entry.get("complete"):
+            self._json({"error": "modelo não instalado ou incompleto"}, 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-tar")
+        self.send_header("Content-Disposition", 'attachment; filename="%s.tar"' % entry["id"])
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            library.stream_tar(entry, self.wfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    # --- POST
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if self._hidden(path):
+            self._json({"error": "not found"}, 404)
+            return
         if path.startswith("/v1/"):
-            if not self.app.runner.running:
-                self._json({"error": {"message": "nenhum modelo rodando", "type": "unavailable"}}, 503)
+            if not self._authorized():
+                self._v1_error(401, "missing or wrong API key (Authorization: Bearer <key>)",
+                               "invalid_request_error")
                 return
-            self._proxy("POST", path)
+            self._gateway_post(path)
             return
         if not self._same_origin():
             self._json({"error": "origem não permitida"}, 403)
+            return
+        if path == "/api/chat/completions":  # the page's own chat: same origin, no API key needed
+            self._gateway_post("/v1/chat/completions")
             return
         try:
             body = self._body()
@@ -1170,31 +1583,23 @@ class UIHandler(serve_mod.GatewayHandler):
             self._json({"error": "JSON inválido: %s" % e}, 400)
             return
         if path == "/api/install":
-            opts = {k: body.get(k) for k in ("model", "quant", "context", "dry_run", "no_tune",
-                                             "start", "vision", "preset")}
+            self._post_install(body)
+            return
+        if path == "/api/import/hf":
+            opts = {k: body.get(k) for k in ("repo", "files", "quant", "name", "vision", "no_tune",
+                                             "start", "preset", "dry_run")}
+            try:
+                opts["repo"] = normalize_repo(opts.get("repo") or "")
+            except install_mod.InstallError as e:
+                self._json({"error": str(e)}, 400)
+                return
             if opts.get("preset") and opts["preset"] not in presets_mod.PRESETS:
                 self._json({"error": "preset desconhecido: %s" % opts["preset"]}, 400)
                 return
-            if opts.get("model") and opts.get("quant"):
-                try:
-                    g = self.app.grade_for(opts["model"], opts["quant"], int(opts.get("context") or 0))
-                except (OSError, ValueError):
-                    g = None
-                if g is None:
-                    self._json({"error": "modelo/quant desconhecido no catálogo"}, 400)
-                    return
-                if g["grade"] == "no" and not opts.get("dry_run"):
-                    if not body.get("force"):
-                        self._json({"error": "este modelo não cabe nesta máquina (%s); envie force para "
-                                             "baixar mesmo assim" % g["reason"], "grade": "no"}, 409)
-                        return
-                    opts["start"] = False  # never auto-start a model that does not fit
-            try:
-                job = self.app.start_install(opts)
-            except Busy as e:
-                self._json({"error": "já existe uma instalação em andamento", "job_id": str(e)}, 409)
-                return
-            self._json({"job_id": job.id, "events": "/api/jobs/%s/events" % job.id}, 202)
+            self._job_reply(lambda: self.app.start_install(opts))
+            return
+        if path == "/api/import/local":
+            self._post_import_local(body)
             return
         m = re.fullmatch(r"/api/jobs/([\w-]+)/cancel", path)
         if m:
@@ -1205,36 +1610,46 @@ class UIHandler(serve_mod.GatewayHandler):
             self.app.cancel_job(job)
             self._json({"ok": True, "job_id": job.id})
             return
-        m = re.fullmatch(r"/api/models/([\w.\-]+)/uninstall", path)
+        m = re.fullmatch(r"/api/models/([\w.\-]+)/(uninstall|start|tune|export)", path)
         if m:
-            try:
-                result = self.app.uninstall_model(m.group(1))
-            except LookupError as e:
-                self._json({"error": str(e)}, 404)
-            except RuntimeError as e:
-                self._json({"error": str(e)}, 409)
-            except OSError as e:
-                self._json({"error": "não consegui apagar: %s" % e}, 500)
-            else:
-                self._json(result)
-            return
-        m = re.fullmatch(r"/api/models/([\w.\-]+)/start", path)
-        if m:
-            entry = self.app.find_installed(m.group(1))
+            ident, action = m.group(1), m.group(2)
+            if action == "uninstall":
+                try:
+                    result = self.app.uninstall_model(ident)
+                except LookupError as e:
+                    self._json({"error": str(e)}, 404)
+                except RuntimeError as e:
+                    self._json({"error": str(e)}, 409)
+                except OSError as e:
+                    self._json({"error": "não consegui apagar: %s" % e}, 500)
+                else:
+                    self._json(result)
+                return
+            entry = self.app.find_installed(ident)
             if entry is None:
                 self._json({"error": "modelo não instalado"}, 404)
                 return
-            graded = self.app._graded(entry)
-            if graded.get("grade") == "no" and not body.get("force"):
-                self._json({"error": "este modelo não cabe nesta máquina; envie force para tentar",
-                            "grade": "no"}, 409)
-                return
-            threading.Thread(target=self.app.runner.start, args=(entry,), daemon=True).start()
-            for _ in range(20):  # let the state flip before answering
-                if self.app.runner.status()["model_id"] == entry["id"]:
-                    break
-                time.sleep(0.01)
-            self._json({"ok": True, "running": self.app.runner.status()}, 202)
+            if action == "start":
+                self._post_start(entry, body)
+            elif action == "tune":
+                preset = body.get("preset") or self.app.cfg.preset
+                if preset not in presets_mod.PRESETS:
+                    self._json({"error": "preset desconhecido: %s" % preset}, 400)
+                    return
+                if not entry.get("complete"):
+                    self._json({"error": "o download deste modelo está incompleto"}, 409)
+                    return
+                self._job_reply(lambda: self.app.start_tune(entry, {"preset": preset,
+                                                                    "start": bool(body.get("start"))}))
+            else:
+                dest = str(body.get("dest") or "").strip()
+                if not dest or not Path(dest).expanduser().is_absolute():
+                    self._json({"error": "informe uma pasta de destino absoluta, por exemplo ~/modelos"}, 400)
+                    return
+                if not entry.get("complete"):
+                    self._json({"error": "o download deste modelo está incompleto"}, 409)
+                    return
+                self._job_reply(lambda: self.app.start_export(entry, {"dest": dest, "move": bool(body.get("move"))}))
             return
         if path == "/api/stop":
             self.app.runner.stop()
@@ -1242,8 +1657,100 @@ class UIHandler(serve_mod.GatewayHandler):
             return
         self._json({"error": "não encontrado"}, 404)
 
+    def _job_reply(self, start) -> None:
+        try:
+            job = start()
+        except Busy as e:
+            self._json({"error": "já existe uma tarefa em andamento", "job_id": str(e)}, 409)
+            return
+        self._json({"job_id": job.id, "events": "/api/jobs/%s/events" % job.id}, 202)
+
+    def _post_install(self, body: dict) -> None:
+        opts = {k: body.get(k) for k in ("model", "quant", "context", "dry_run", "no_tune",
+                                         "start", "vision", "preset")}
+        if opts.get("preset") and opts["preset"] not in presets_mod.PRESETS:
+            self._json({"error": "preset desconhecido: %s" % opts["preset"]}, 400)
+            return
+        if opts.get("model") and opts.get("quant"):
+            try:
+                g = self.app.grade_for(opts["model"], opts["quant"], int(opts.get("context") or 0))
+            except (OSError, ValueError):
+                g = None
+            if g is None:
+                self._json({"error": "modelo/quant desconhecido no catálogo"}, 400)
+                return
+            if g["grade"] == "no" and not opts.get("dry_run"):
+                if not body.get("force"):
+                    self._json({"error": "este modelo não cabe nesta máquina (%s); envie force para "
+                                         "baixar mesmo assim" % g["reason"], "grade": "no"}, 409)
+                    return
+                opts["start"] = False  # never auto-start a model that does not fit
+        self._job_reply(lambda: self.app.start_install(opts))
+
+    def _post_import_local(self, body: dict) -> None:
+        path = str(body.get("path") or "").strip()
+        if not path:
+            self._json({"error": "informe o caminho de um .gguf ou de uma pasta"}, 400)
+            return
+        mode = body.get("mode") or "link"
+        name = str(body.get("name") or "")
+        if mode == "copy":
+            opts = {"path": path, "name": name, "tune": bool(body.get("tune")), "start": bool(body.get("start")),
+                    "preset": body.get("preset") or None}
+            self._job_reply(lambda: self.app.start_copy_import(opts))
+            return
+        if mode != "link":
+            self._json({"error": "modo desconhecido: %s" % mode}, 400)
+            return
+        try:
+            entry = library.register_local(self.app.cfg.models_dir, path, name)
+        except library.LibraryError as e:
+            self._json({"error": str(e)}, 409 if "already" in str(e) else 400)
+            return
+        self.app._scan = (0.0, None)
+        self._json({"ok": True, "model": self.app._graded(entry)}, 201)
+
+    def _post_start(self, entry: dict, body: dict) -> None:
+        graded = self.app._graded(entry)
+        if graded.get("grade") == "no" and not body.get("force"):
+            self._json({"error": "este modelo não cabe nesta máquina; envie force para tentar",
+                        "grade": "no"}, 409)
+            return
+        busy = self.app.gpu_job()
+        if busy is not None and busy.data["stage"] == "tuning":
+            self._json({"error": "há uma medição de flags usando a GPU; espere terminar", "job_id": busy.id}, 409)
+            return
+        threading.Thread(target=self.app.ensure_running, args=(entry,), daemon=True).start()
+        for _ in range(40):  # let the state flip before answering
+            if self.app.runner.status()["model_id"] == entry["id"]:
+                break
+            time.sleep(0.01)
+        self._json({"ok": True, "running": self.app.runner.status()}, 202)
+
+    def _gateway_post(self, path: str) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        raw = self.rfile.read(length) if length else b""
+        payload = None
+        if raw:
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = None
+        name = payload.get("model") if isinstance(payload, dict) else None
+        entry, err = self.app.route_model(name)
+        if err:
+            self._v1_error(*err)
+            return
+        if isinstance(payload, dict) and not name:
+            payload["model"] = entry["id"]
+            raw = json.dumps(payload).encode("utf-8")
+        self._proxy("POST", path, raw)
+
     def _static(self, rel: str) -> None:
-        """Serve the bundled Lively UI kit (css/js/fonts) and nothing else."""
+        """Serve the bundled UI kit (css/js/fonts) and nothing else."""
         target = (LIVELY_DIR / rel).resolve()
         ctype = STATIC_TYPES.get(target.suffix)
         if ctype is None or LIVELY_DIR.resolve() not in target.parents or not target.is_file():
@@ -1253,7 +1760,7 @@ class UIHandler(serve_mod.GatewayHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "public, max-age=3600")
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
@@ -1297,23 +1804,56 @@ def make_server(cfg: Config, host: str = "127.0.0.1", port: int = DEFAULT_PORT):
     return httpd, app
 
 
-def run(cfg: Config, host: str, port: int) -> int:
-    bind = host
-    if host == "tailscale":
-        try:
-            bind = subprocess.check_output(["tailscale", "ip", "-4"], text=True).strip().splitlines()[0]
-        except (OSError, subprocess.SubprocessError, IndexError) as e:
-            raise serve_mod.ServeError("cannot read the Tailscale IP: %s" % e)
+def bind_address(host: str) -> str:
+    if host != "tailscale":
+        return host
+    try:
+        return subprocess.check_output(["tailscale", "ip", "-4"], text=True).strip().splitlines()[0]
+    except (OSError, subprocess.SubprocessError, IndexError) as e:
+        raise serve_mod.ServeError("cannot read the Tailscale IP: %s" % e)
+
+
+def harness_hint(base: str, models: List[str], key_required: bool) -> str:
+    model = models[0] if models else "MODEL_ID"
+    lines = [
+        "harness:  export OPENAI_BASE_URL=%s/v1" % base,
+        "          export OPENAI_API_KEY=%s" % ("$FLAGTUNE_API_KEY" if key_required else "flagtune"),
+        "          export OPENAI_MODEL=%s" % model,
+        "          (more: flagtune connect --format opencode|python|curl|aider)",
+    ]
+    return "\n".join(lines)
+
+
+def run(cfg: Config, host: str, port: int, preload: Optional[dict] = None) -> int:
+    bind = bind_address(host)
     try:
         httpd, app = make_server(cfg, bind, port)
     except OSError as e:
-        raise serve_mod.ServeError("cannot bind %s:%d: %s" % (bind, port, e))
-    print("flagtune ui: http://%s:%d/" % (bind, port), flush=True)
-    print("models:      %s" % cfg.models_dir, flush=True)
-    llama = app.llama()
-    print("llama.cpp:   %s" % (llama["server"] or "not found (pass --llama-bin or set LLAMA_BIN)"),
+        raise serve_mod.ServeError("cannot bind %s:%d: %s (is another flagtune running? pass --port)" % (
+            bind, port, e))
+    base = "http://%s:%d" % (bind, httpd.server_address[1])
+    if not cfg.api_only:
+        print("web:      %s/" % base, flush=True)
+    print("api:      %s/v1  (OpenAI-compatible%s)" % (
+        base, "; models load on demand" if cfg.autoload else ""), flush=True)
+    print("key:      %s" % ("required (Authorization: Bearer ...)" if cfg.api_key else "none; any string works"),
           flush=True)
-    print("api:         http://%s:%d/v1 (when a model is running)" % (bind, port), flush=True)
+    print("models:   %s" % cfg.models_dir, flush=True)
+    llama = app.llama()
+    print("llama.cpp: %s" % (llama["server"] or "not found (pass --llama-bin or set LLAMA_BIN)"), flush=True)
+    ids = [m["id"] for m in installed_models(cfg.models_dir) if m["complete"]]
+    if preload:
+        ids = [preload["id"]] + [i for i in ids if i != preload["id"]]
+    print(harness_hint(base, ids, bool(cfg.api_key)), flush=True)
+    if preload:
+        def load() -> None:
+            print("loading:  %s …" % preload["id"], flush=True)
+            if app.ensure_running(preload):
+                print("ready:    %s on %s/v1" % (preload["id"], base), flush=True)
+            else:
+                st = app.runner.status()
+                print("failed:   %s\n%s\n%s" % (st["error"], st["hint"], st["log_tail"]), flush=True)
+        threading.Thread(target=load, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
