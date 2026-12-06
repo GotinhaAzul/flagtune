@@ -9,6 +9,7 @@ use crate::placement::PlacementRow;
 use crate::planner::{Candidate, Plan};
 use crate::presets::Preset;
 use crate::search::{Measurement, Outcome};
+use crate::spec::SpecOutcome;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -52,6 +53,7 @@ pub struct ReportInput<'a> {
     pub final_context: Option<i64>,
     pub extra_args: &'a [String],
     pub placement: &'a [PlacementRow],
+    pub spec: Option<&'a SpecOutcome>,
 }
 
 fn first_line(s: &str) -> &str {
@@ -103,7 +105,7 @@ pub fn report(r: &ReportInput) -> String {
 
     let stage1 = sorted_stage(r.outcome, "screen");
     if !stage1.is_empty() {
-        lines.push("screened (128/32, 1 rep)".into());
+        lines.push(format!("screened ({}/32, 1 rep)", r.outcome.screen_prompt.max(1)));
         for m in stage1 {
             if m.ok {
                 lines.push(format!("  {:<42} tg {:>6.1}  pp {:>6.0}  {:.1}s", m.cand.label(), m.tg, m.pp, m.wall_s));
@@ -115,7 +117,7 @@ pub fn report(r: &ReportInput) -> String {
     }
     let stage2 = sorted_stage(r.outcome, "confirm");
     if !stage2.is_empty() {
-        lines.push("confirmed (512/128, 3 reps)".into());
+        lines.push(format!("confirmed ({}/128, 3 reps)", r.outcome.confirm_prompt.max(1)));
         for m in stage2 {
             if m.ok {
                 lines.push(format!("  {:<42} tg {:>6.1} ± {:>4.1}  pp {:>6.0} ± {:>4.0}", m.cand.label(), m.tg, m.tg_std, m.pp, m.pp_std));
@@ -161,6 +163,35 @@ pub fn report(r: &ReportInput) -> String {
             if let Some(last) = p.log_tail.trim().lines().last() {
                 lines.push(format!("         {}", last.chars().take(160).collect::<String>()));
             }
+        }
+    }
+    if let Some(s) = r.spec.filter(|s| !s.rows.is_empty()) {
+        let base = s.rows.first().and_then(|b| b.speed.clone());
+        lines.push(format!(
+            "speculative (code edit / prose, tok/s){}",
+            if s.stopped != "done" { format!(" — stopped: {}", s.stopped) } else { String::new() }
+        ));
+        for row in &s.rows {
+            match &row.speed {
+                Some(sp) => lines.push(format!(
+                    "  {:<14} code {:>6.1}  prose {:>6.1}{}{}",
+                    row.name,
+                    sp.code,
+                    sp.prose,
+                    if sp.accept > 0.0 { format!("  accept {:>3.0}%", sp.accept * 100.0) } else { String::new() },
+                    if base.is_some() && row.name != "none" { format!("  {:+.0}%", (row.gain - 1.0) * 100.0) } else { String::new() }
+                )),
+                None => lines.push(format!("  {:<14} rejected: {}", row.name, first_line(&row.error))),
+            }
+        }
+        match &s.chosen {
+            Some(c) => lines.push(format!(
+                "spec     {} ({:+.0}% overall, prose {:+.0}%)",
+                c.name,
+                (c.gain - 1.0) * 100.0,
+                (c.prose_ratio - 1.0) * 100.0
+            )),
+            None => lines.push("spec     none (no type paid off on both requests)".into()),
         }
     }
     lines.push(String::new());
@@ -240,6 +271,20 @@ pub fn as_json(r: &ReportInput) -> Value {
             "ok": m.ok,
             "error": first_line(&m.error),
         })).collect::<Vec<_>>(),
+        "spec": r.spec.map(|s| json!({
+            "chosen": s.chosen.as_ref().map(|c| c.name.clone()),
+            "args": s.args(),
+            "stopped": s.stopped,
+            "elapsed_s": round(s.elapsed_s, 1),
+            "rows": s.rows.iter().map(|row| json!({
+                "name": row.name,
+                "code_tok_s": row.speed.as_ref().map(|x| round(x.code, 2)),
+                "prose_tok_s": row.speed.as_ref().map(|x| round(x.prose, 2)),
+                "accept": row.speed.as_ref().map(|x| round(x.accept, 3)),
+                "gain": round(row.gain, 3),
+                "error": first_line(&row.error),
+            })).collect::<Vec<_>>(),
+        })),
         "placement": r.placement.iter().map(|p| json!({
             "ncmoe": p.ncmoe, "ubatch": p.ubatch, "ok": p.ok, "vram_free_mib": p.vram_free_mib,
             "load_s": round(p.load_s, 2), "error": p.error,

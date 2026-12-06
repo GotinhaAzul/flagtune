@@ -120,7 +120,7 @@ pub fn explain(error: &str) -> String {
 pub fn fit_label(status: &str) -> (&'static str, &'static str) {
     match status {
         "full" => ("full GPU", "Fits entirely on the GPU"),
-        "partial" => ("offload", "GPU + RAM: some experts stay in system memory"),
+        "partial" => ("offload", "GPU + RAM: part of the model stays in system memory"),
         "cpu" => ("CPU", "Runs on the processor only (slower)"),
         _ => ("tight", "Very tight: may use swap"),
     }
@@ -387,6 +387,9 @@ struct TuneRes {
     stopped: Regex,
     ctx_ok: Regex,
     ctx_bad: Regex,
+    spec: Regex,
+    spec_speed: Regex,
+    spec_kept: Regex,
 }
 
 fn flag_map(label: &str) -> Value {
@@ -416,6 +419,7 @@ impl TuneTracker {
             data: json!({
                 "phase": "starting", "seen": [], "step": 0, "total": 0, "current": "",
                 "best": null, "rows": [], "probes": [], "context": null, "validated": null, "stopped": "",
+                "spec_rows": [], "spec": null,
             })
             .as_object()
             .unwrap()
@@ -437,6 +441,9 @@ impl TuneTracker {
                 stopped: r(r"^\s+stopped: (.*)"),
                 ctx_ok: r(r"^context\s+(\d+) validated in ([\d.]+)s, (\d+) MiB"),
                 ctx_bad: r(r"^context\s+NOT validated \((.*)\)"),
+                spec: r(r"^spec\s+(\S+)$"),
+                spec_speed: r(r"^\s+-> code ([\d.]+)\s+prose ([\d.]+) tok/s"),
+                spec_kept: r(r"^spec: (?:(\S+) kept|no speculative)"),
             },
         }
     }
@@ -594,6 +601,33 @@ impl TuneTracker {
                 last["error"] = json!(err);
                 return true;
             }
+        }
+        if let Some(c) = self.re.spec.captures(line) {
+            self.phase("spec");
+            self.data.insert("current".into(), json!(&c[1]));
+            self.data.get_mut("spec_rows").unwrap().as_array_mut().unwrap().push(json!({"name": &c[1], "ok": null}));
+            return true;
+        }
+        if self.data["phase"] == "spec" && self.last_open("spec_rows") {
+            let speed = self.re.spec_speed.captures(line).map(|c| (f(&c, 1), f(&c, 2)));
+            let reject = self.re.reject.captures(line).map(|c| c[1].trim().to_string());
+            let last = self.data.get_mut("spec_rows").unwrap().as_array_mut().unwrap().last_mut().unwrap();
+            if let Some((code, prose)) = speed {
+                last["ok"] = json!(true);
+                last["code"] = json!(code);
+                last["prose"] = json!(prose);
+                return true;
+            }
+            if let Some(err) = reject {
+                last["ok"] = json!(false);
+                last["error"] = json!(err);
+                return true;
+            }
+        }
+        if let Some(c) = self.re.spec_kept.captures(line) {
+            self.phase("spec");
+            self.data.insert("spec".into(), json!(c.get(1).map(|m| m.as_str()).unwrap_or("none")));
+            return true;
         }
         if let Some(c) = self.re.validate.captures(line) {
             self.phase("validate");

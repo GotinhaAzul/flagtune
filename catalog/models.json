@@ -59,7 +59,7 @@
       "default": "UD-Q3_K_XL",
       "kv_mib_per_1k": 29.0,
       "kv_source": "measured at 64K load",
-      "tiers": {"long": 2, "chat": 2, "agentic": 1, "vision": 1},
+      "tiers": {"long": 2, "chat": 3, "agentic": 1, "vision": 1},
       "evidence": "66.3 tok/s decode @64K, 1.3k prefill 8K (local, b12927)",
       "sources": "Quant sizes: GGUF files in the Hugging Face tree of unsloth/Inkling-2-Mini-GGUF (main, decimal GB, shards summed), checked 2026-12-06; context and params: GGUF metadata from the HF model API; license: model card.",
       "notes": "24 physical blocks / 48 passes: -ngl 49. -ot border layers or ncmoe for >64K; --no-op-offload is mandatory. The default Q3_K_XL keeps 128K with ~1.7 GiB of experts on the host.",

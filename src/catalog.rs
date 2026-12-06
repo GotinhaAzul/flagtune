@@ -17,6 +17,18 @@ pub const DEFAULT_BROWSE_CONTEXT: i64 = 32768;
 pub const TIGHT_VRAM_HEADROOM_MIB: f64 = 1024.0;
 pub const TIGHT_HOST_SHARE: f64 = 0.60;
 pub const TIGHT_CPU_SHARE: f64 = 0.80;
+/// Most of the usable RAM a host offload may take (the rest is page cache and apps).
+pub const HOST_SHARE_MAX: f64 = 0.65;
+/// Smallest share of a MoE assumed to stay on the GPU (attention, shared experts,
+/// embeddings); the model's active/total parameter ratio is used when larger,
+/// since the always-on weights are a subset of the active ones.
+pub const MOE_GPU_FLOOR_MIN: f64 = 0.06;
+/// A dense split below this GPU share decodes at roughly CPU speed: not offered.
+pub const DENSE_MIN_GPU_SHARE: f64 = 0.5;
+/// Below this share a dense split works but is slow enough to call tight.
+pub const DENSE_TIGHT_GPU_SHARE: f64 = 0.75;
+/// Shortest context an offload may cut down to before it is not worth offering.
+pub const MIN_OFFLOAD_CTX: i64 = 8192;
 
 const EMBEDDED_MODELS: &str = include_str!("../catalog/models.json");
 const EMBEDDED_TIERS: &str = include_str!("../catalog/tiers.json");
@@ -207,26 +219,33 @@ pub fn tier_candidates(tiers: &Value, vram_mib: i64, ram_mib: i64, unified: bool
     let vram_gb = vram_mib as f64 * 1.048576 / 1000.0;
     let ram_gb = ram_mib as f64 * 1.048576 / 1000.0;
     let list = |k: &str| tiers.get(k).and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    let mut rows = Vec::new();
+    let ram_rows = || {
+        let mut v: Vec<(f64, f64, Value, String)> = list("ram")
+            .into_iter()
+            .filter(|t| getf(t, "ram_gb", 0.0) <= ram_gb)
+            .map(|t| (getf(&t, "ram_gb", 0.0), 0.0, t, "ram".to_string()))
+            .collect();
+        v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+        v
+    };
     if unified || vram_mib <= 0 {
-        for t in list("ram") {
-            if getf(&t, "ram_gb", 0.0) <= ram_gb {
-                rows.push((getf(&t, "ram_gb", 0.0), 0.0, t, "ram".to_string()));
-            }
+        return ram_rows();
+    }
+    let mut rows = Vec::new();
+    for t in list("combined") {
+        if getf(&t, "vram_gb", 0.0) <= vram_gb && getf(&t, "ram_gb", 0.0) <= ram_gb {
+            rows.push((getf(&t, "vram_gb", 0.0), getf(&t, "ram_gb", 0.0), t, "combined".to_string()));
         }
-    } else {
-        for t in list("combined") {
-            if getf(&t, "vram_gb", 0.0) <= vram_gb && getf(&t, "ram_gb", 0.0) <= ram_gb {
-                rows.push((getf(&t, "vram_gb", 0.0), getf(&t, "ram_gb", 0.0), t, "combined".to_string()));
-            }
-        }
-        for t in list("vram") {
-            if getf(&t, "vram_gb", 0.0) <= vram_gb {
-                rows.push((getf(&t, "vram_gb", 0.0), 0.0, t, "vram".to_string()));
-            }
+    }
+    for t in list("vram") {
+        if getf(&t, "vram_gb", 0.0) <= vram_gb {
+            rows.push((getf(&t, "vram_gb", 0.0), 0.0, t, "vram".to_string()));
         }
     }
     rows.sort_by(|a, b| (b.0, b.1).partial_cmp(&(a.0, a.1)).unwrap_or(Ordering::Equal));
+    // A card below the smallest GPU rung still runs the RAM ladder, with the
+    // GPU taking what it can (attention and KV for a MoE, some layers for a dense model).
+    rows.extend(ram_rows());
     rows
 }
 
@@ -391,26 +410,97 @@ pub fn fit_model(model: &Model, quant: &str, vram_mib: i64, ram_mib: i64, contex
         return fit(model, quant, "full", ctx, max_ctx, weights, kv, total, 0.0, vram_cap - total, "fully resident");
     }
 
+    // RAM offload is a real option: a MoE keeps attention, shared weights and
+    // the KV cache on the card and streams experts from RAM (decode stays
+    // fast, since only the active experts are read); a dense model splits by
+    // layer, and the host share slows decode in proportion.
+    let host_cap = ram_cap * HOST_SHARE_MAX;
+    if unified {
+        // One pool of memory: there is no host to offload to.
+        return fit(
+            model,
+            quant,
+            "no",
+            ctx,
+            0,
+            weights,
+            kv,
+            total,
+            0.0,
+            0.0,
+            format!("needs {:.1} GiB of the unified memory", total / 1024.0),
+        );
+    }
     if model.moe {
-        let gpu_floor = (weights * 0.28).max(vram_cap - kv - OVERHEAD_MIB);
-        let host = weights - gpu_floor;
-        if gpu_floor <= vram_cap && host <= ram_cap * 0.65 {
+        let floor = weights * moe_gpu_floor(model);
+        let kv_room = vram_cap - floor - OVERHEAD_MIB;
+        let fit_ctx = ((kv_room / model.kv_mib_per_1k.max(1e-6) * 1000.0) as i64).min(model.practical_ctx);
+        let ctx_p = ctx.min(fit_ctx);
+        if kv_room > 0.0 && ctx_p >= MIN_OFFLOAD_CTX.min(ctx) {
+            let kv_p = model.kv_mib_per_1k * ctx_p as f64 / 1000.0;
+            let on_gpu = (vram_cap - kv_p - OVERHEAD_MIB).min(weights);
+            let host = weights - on_gpu;
+            if host <= host_cap {
+                let reason = if ctx_p < ctx {
+                    format!("experts on the host; context cut to {}K to fit the card", ctx_p / 1024)
+                } else {
+                    "experts on the host".into()
+                };
+                let total_p = weights + kv_p + OVERHEAD_MIB;
+                return fit(
+                    model,
+                    quant,
+                    "partial",
+                    ctx_p,
+                    fit_ctx.max(ctx_p),
+                    weights,
+                    kv_p,
+                    total_p,
+                    host,
+                    vram_cap - (on_gpu + kv_p + OVERHEAD_MIB),
+                    reason,
+                );
+            }
+        }
+    } else {
+        // KV follows its layer, so the split is over weights + KV.
+        let share = ((vram_cap - OVERHEAD_MIB) / (weights + kv)).clamp(0.0, 1.0);
+        let host = (1.0 - share) * (weights + kv);
+        if share >= DENSE_MIN_GPU_SHARE && host <= host_cap {
             return fit(
                 model,
                 quant,
                 "partial",
                 ctx,
-                model.practical_ctx,
+                ctx,
                 weights,
                 kv,
                 total,
                 host,
-                vram_cap - (gpu_floor + kv + OVERHEAD_MIB),
-                "experts on the host",
+                0.0,
+                format!("{:.0}% of the layers on the host; decode slows with the host share", (1.0 - share) * 100.0),
             );
         }
     }
     fit(model, quant, "no", ctx, 0, weights, kv, total, 0.0, 0.0, format!("needs {:.1} GiB VRAM + KV; no safe offload", weights / 1024.0))
+}
+
+/// Share of a MoE's weights that must stay on the GPU with every expert on the host.
+pub fn moe_gpu_floor(model: &Model) -> f64 {
+    let ratio = if model.params_total_b > 0.0 { model.params_active_b / model.params_total_b } else { 0.0 };
+    ratio.clamp(MOE_GPU_FLOOR_MIN, 1.0)
+}
+
+/// Share of a dense model that stays on the GPU (1.0 for anything else).
+pub fn gpu_share(f: &Fit) -> f64 {
+    if f.status != "partial" || f.model.moe || f.total_mib <= 0.0 {
+        return 1.0;
+    }
+    let split = f.weights_mib + f.kv_mib;
+    if split <= 0.0 {
+        return 1.0;
+    }
+    1.0 - f.host_mib / split
 }
 
 /// "ok", "tight" or "no": what a beginner must know about a fit.
@@ -423,6 +513,9 @@ pub fn fit_grade(f: &Fit, vram_mib: i64, ram_mib: i64, unified: bool) -> &'stati
         return "tight";
     }
     if f.status == "partial" && ram_cap > 0.0 && f.host_mib > ram_cap * TIGHT_HOST_SHARE {
+        return "tight";
+    }
+    if f.status == "partial" && gpu_share(f) < DENSE_TIGHT_GPU_SHARE {
         return "tight";
     }
     if f.status == "cpu" && f.total_mib > cpu_cap(ram_mib, unified, None) * TIGHT_CPU_SHARE {
@@ -570,15 +663,39 @@ pub fn browse(models: &[Model], vram_mib: i64, ram_mib: i64, unified: bool, tier
     Ok(Browse { entries, manual, pick })
 }
 
+/// Placement class for ranking: full GPU and a MoE offload both decode at GPU
+/// speed (only the active experts are read from RAM), a dense split does not.
+/// On the CPU every token reads the active weights from RAM: a big dense
+/// model is too slow to recommend there even when it fits.
+pub const CPU_DENSE_ACTIVE_MAX_B: f64 = 8.0;
+
+pub fn placement_class(f: &Fit) -> i64 {
+    match f.status.as_str() {
+        "full" => 4,
+        "partial" if f.model.moe => 4,
+        "partial" => 3,
+        "cpu" if f.model.params_active_b <= CPU_DENSE_ACTIVE_MAX_B => 2,
+        "cpu" => 1,
+        _ => 0,
+    }
+}
+
 pub fn best_quant(model: &Model, vram_mib: i64, ram_mib: i64, context: i64, unified: bool) -> Option<Fit> {
     let fits: Vec<Fit> =
         model.quants_by_size_desc().iter().map(|q| fit_model(model, q, vram_mib, ram_mib, context, unified, None)).collect();
-    // The best placement first; within it the largest quant that does not
-    // cost context (more bits are not worth a shorter window).
-    for status in ["full", "partial", "cpu"] {
-        let same: Vec<&Fit> = fits.iter().filter(|f| f.status == status).collect();
-        let Some(ctx) = same.iter().map(|f| f.max_ctx).max() else { continue };
-        if let Some(f) = same.into_iter().find(|f| f.max_ctx == ctx) {
+    // The best placement class first; within it a fit that is not tight, then
+    // the largest quant that does not cost context (more bits are not worth a
+    // shorter window). A MoE offload counts as fast as full residency, so a
+    // bigger quant with experts in RAM beats a tiny one squeezed onto the card.
+    for class in [4, 3, 2, 1] {
+        let same: Vec<&Fit> = fits.iter().filter(|f| placement_class(f) == class).collect();
+        if same.is_empty() {
+            continue;
+        }
+        let ok: Vec<&Fit> = same.iter().copied().filter(|f| fit_grade(f, vram_mib, ram_mib, unified) == "ok").collect();
+        let pool = if ok.is_empty() { same } else { ok };
+        let Some(ctx) = pool.iter().map(|f| f.context).max() else { continue };
+        if let Some(f) = pool.into_iter().find(|f| f.context == ctx) {
             return Some(f.clone());
         }
     }
@@ -673,10 +790,15 @@ pub fn recommend(
             _ => {}
         }
     }
+    // Quality tier, then a placement that decodes at GPU speed, then the
+    // bigger file (parameters x bits: a 2-bit 27B is not better than a 4-bit
+    // 19B), then context.
     rows.sort_by(|a, b| {
-        let ka = (use_tier(&a.model, use_), status_rank(&a.status), a.max_ctx);
-        let kb = (use_tier(&b.model, use_), status_rank(&b.status), b.max_ctx);
-        kb.cmp(&ka).then_with(|| b.weights_mib.partial_cmp(&a.weights_mib).unwrap_or(Ordering::Equal))
+        let ka = (use_tier(&a.model, use_), placement_class(a), std::cmp::Reverse(grade_rank(fit_grade(a, vram_mib, ram_mib, unified))));
+        let kb = (use_tier(&b.model, use_), placement_class(b), std::cmp::Reverse(grade_rank(fit_grade(b, vram_mib, ram_mib, unified))));
+        kb.cmp(&ka)
+            .then_with(|| b.weights_mib.partial_cmp(&a.weights_mib).unwrap_or(Ordering::Equal))
+            .then_with(|| b.context.cmp(&a.context))
     });
     rows.truncate(limit);
     rows
@@ -743,7 +865,7 @@ pub fn matrix_markdown(models: &[Model], context: i64) -> String {
     }
     lines.push(String::new());
     lines.push(
-        "⤓ = experts offloaded to host RAM; CPU = RAM-only (slow). Context shown is the requested target, not a measured ceiling.".into(),
+        "⤓ = part of the model in host RAM (MoE experts: still fast; dense layers: slower); CPU = RAM-only (slow). Context shown is the requested target, not a measured ceiling.".into(),
     );
     lines.join("\n")
 }
@@ -949,6 +1071,96 @@ mod tests {
         for e in &b.entries {
             assert!(e.model.has_quant(&e.quant));
         }
+    }
+
+    /// More memory never buys a smaller quant of the same model.
+    #[test]
+    fn ladder_never_downgrades_a_quant_with_more_memory() {
+        let ms = models();
+        let tiers = load_tiers(None).unwrap();
+        let size = |row: &Value| {
+            let m = ms.iter().find(|m| m.id == row["model"].as_str().unwrap()).unwrap();
+            m.quant(row["quant"].as_str().unwrap()).unwrap()
+        };
+        for (kind, keys) in [("ram", vec!["ram_gb"]), ("vram", vec!["vram_gb"]), ("combined", vec!["vram_gb", "ram_gb"])] {
+            let rows = tiers[kind].as_array().unwrap();
+            for a in rows {
+                for b in rows {
+                    let ge = keys.iter().all(|k| getf(b, k, 0.0) >= getf(a, k, 0.0));
+                    if ge && a["model"] == b["model"] && a != b {
+                        assert!(size(b) >= size(a), "{kind}: {b} has a smaller quant than {a}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn moe(id: &str, gb: f64, kv: f64) -> Model {
+        Model {
+            id: id.into(),
+            name: id.into(),
+            moe: true,
+            params_total_b: 30.0,
+            params_active_b: 3.0,
+            practical_ctx: 131072,
+            native_ctx: 131072,
+            quants: vec![("Q4".into(), gb)],
+            kv_mib_per_1k: kv,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn moe_offload_counts_kv_on_the_card_and_cuts_context_to_fit() {
+        // 13 GB MoE, 29 MiB/1K KV: 128K of KV (3.7 GiB) cannot sit on a 6 GB card next to the floor.
+        let m = moe("m", 13.0, 29.0);
+        let f = fit_model(&m, "Q4", 6144, 32768, 131072, false, None);
+        assert_eq!(f.status, "partial");
+        assert!(f.context < 131072 && f.context >= MIN_OFFLOAD_CTX, "{}", f.context);
+        assert!(f.headroom_mib >= -1.0, "VRAM over budget: {}", f.headroom_mib);
+        assert!(f.reason.contains("context cut"));
+        // Plenty of card: the full context stays.
+        let f = fit_model(&m, "Q4", 12288, 32768, 131072, false, None);
+        assert_eq!((f.status.as_str(), f.context), ("partial", 131072));
+        // Not enough RAM for the experts: no.
+        assert_eq!(fit_model(&m, "Q4", 6144, 8192, 32768, false, None).status, "no");
+    }
+
+    #[test]
+    fn dense_offload_is_offered_when_most_of_it_stays_on_the_gpu() {
+        let mut m = moe("d", 10.0, 40.0);
+        m.moe = false;
+        // 9.3 GiB + 1.3 GiB KV on a 8 GB card: ~70% on the GPU, slow but viable.
+        let f = fit_model(&m, "Q4", 8192, 32768, 32768, false, None);
+        assert_eq!(f.status, "partial");
+        assert!(f.reason.contains("layers on the host"));
+        assert_eq!(fit_grade(&f, 8192, 32768, false), "tight");
+        assert_eq!(placement_class(&f), 3);
+        // A 4 GB card would hold under half of it: not offered.
+        assert_eq!(fit_model(&m, "Q4", 4096, 32768, 32768, false, None).status, "no");
+    }
+
+    #[test]
+    fn unified_memory_never_offloads_to_itself() {
+        let m = moe("m", 13.0, 29.0);
+        assert_eq!(fit_model(&m, "Q4", 12288, 12288, 32768, true, None).status, "no");
+        assert_eq!(fit_model(&m, "Q4", 32768, 32768, 32768, true, None).status, "full");
+    }
+
+    #[test]
+    fn a_card_below_the_gpu_rungs_still_reaches_the_ram_ladder() {
+        let ms = models();
+        let tiers = load_tiers(None).unwrap();
+        let (f, kind, _) = pick_tier(&ms, 4096, 32768, false, Some(&tiers)).unwrap().unwrap();
+        assert_eq!(kind, "ram");
+        assert_ne!(f.status, "no");
+    }
+
+    #[test]
+    fn matrix_prefers_a_bigger_moe_offload_over_a_smaller_full_fit() {
+        let ms = models();
+        let best = recommend(&ms, 24576, 65536, 32768, "chat", false, 1, true).into_iter().next().unwrap();
+        assert!(best.model.params_total_b >= 30.0, "{} {}", best.model.id, best.quant);
     }
 
     #[test]

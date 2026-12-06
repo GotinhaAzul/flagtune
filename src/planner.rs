@@ -31,6 +31,7 @@ impl Candidate {
         }
         parts.push(format!("ub={}", self.ubatch));
         parts.push(format!("kv={}", self.ctk));
+        parts.push(format!("t={}", self.threads));
         if self.fa != "auto" {
             parts.push(format!("fa={}", self.fa));
         }
@@ -128,17 +129,51 @@ fn ncmoe_ladder(model: &ModelInfo, deficit_mib: f64, weights_mib: f64) -> Vec<i6
     out
 }
 
+/// Physical batch sizes worth measuring.
+///
+/// When weights live on the host (MoE experts or dense layers), every ubatch
+/// streams them over PCIe for the GPU to compute, so prefill grows with ubatch
+/// until the compute buffer costs placement; that is a trade the probe and the
+/// search settle, so offloaded models get the large values.
 fn ubatches(model: &ModelInfo, hw: &Hardware, fits_full: bool, context: i64) -> Vec<i64> {
     if !hw.has_gpu() {
         return vec![256, 512];
     }
-    if !fits_full || context >= 65536 {
-        return vec![128, 256, 512];
+    if !fits_full {
+        return vec![512, 1024, 2048];
+    }
+    if context >= 65536 {
+        return vec![256, 512, 1024];
     }
     if hw.vram_free_mib as f64 - model.weights_mib() >= 2048.0 {
         return vec![512, 1024, 2048];
     }
     vec![256, 512, 1024]
+}
+
+/// True when the CPU computes part of every token (offload or CPU only), the
+/// only case where the thread count moves throughput.
+pub fn cpu_bound(model: &ModelInfo, hw: &Hardware, cand: &Candidate) -> bool {
+    !hw.has_gpu() || cand.ngl < model.layer_slots() + 1 || cand.ncmoe > 0
+}
+
+/// Thread counts to try around a screened winner when the CPU does real work.
+///
+/// Decode on the host is memory-bound and often peaks below the physical core
+/// count (hybrid CPUs, SMT siblings, the GPU driver thread competing), so one
+/// fewer core and half the cores are the usual winners; SMT threads rarely are.
+pub fn thread_variants(model: &ModelInfo, hw: &Hardware, cand: &Candidate) -> Vec<Candidate> {
+    if !cpu_bound(model, hw, cand) {
+        return vec![];
+    }
+    let phys = if hw.cpu_physical > 0 { hw.cpu_physical } else { hw.cpu_logical.max(1) };
+    let mut out: Vec<Candidate> = Vec::new();
+    for t in [phys, phys - 1, phys / 2] {
+        if t >= 2 && t != cand.threads && !out.iter().any(|c| c.threads == t) {
+            out.push(Candidate { threads: t, ..cand.clone() });
+        }
+    }
+    out
 }
 
 fn ngl_options(
@@ -209,6 +244,15 @@ pub fn build(model: &ModelInfo, hw: &Hardware, preset: &Preset, context: i64, o:
     } else {
         ncmoe_ladder(model, weights_mib + kv_mib - usable as f64, weights_mib)
     };
+    // f16 KV is never a quality loss next to q8_0, and on small models it is
+    // often faster (no dequant in attention); offer it whenever it fits too.
+    let mut kv_list = kv_list;
+    if o.kv_types.as_ref().is_none_or(|v| v.is_empty()) && fits_full && !kv_list.iter().any(|k| k == "f16") {
+        let f16_mib = model.kv_tok("f16") * context as f64 / (1024.0 * 1024.0);
+        if f16_mib > 0.0 && weights_mib + f16_mib <= usable as f64 {
+            kv_list.push("f16".into());
+        }
+    }
     let mut ubs = ubatches(model, hw, fits_full, context);
     let cores = if hw.cpu_physical > 0 {
         hw.cpu_physical
@@ -218,9 +262,6 @@ pub fn build(model: &ModelInfo, hw: &Hardware, preset: &Preset, context: i64, o:
         4
     };
     let mut threads = cores.min(16);
-    if !hw.has_gpu() {
-        threads = (cores / 2).max(2);
-    }
     if let Some(v) = &o.ncmoe_override {
         let mut s: Vec<i64> = v.iter().map(|x| (*x).min(model.layer_slots()).max(0)).collect();
         s.sort();
@@ -325,20 +366,61 @@ pub mod tests {
         assert_eq!(ctx, 65536);
         let plan = build(&m, &hw, &p, ctx, &BuildOpts::default()).unwrap();
         assert!(plan.fits_full);
-        assert!(plan.candidates.iter().all(|c| c.ngl == 33 && c.ncmoe == 0 && c.ctk == "q8_0"));
-        assert_eq!(plan.candidates.len(), 3);
+        assert!(plan.candidates.iter().all(|c| c.ngl == 33 && c.ncmoe == 0));
+        // q8_0 first (the preset's type), f16 offered too because it fits.
+        assert_eq!(plan.candidates[0].ctk, "q8_0");
+        assert!(plan.candidates.iter().any(|c| c.ctk == "f16"));
+        assert_eq!(plan.candidates.len(), 6);
+        // Fully on the GPU: the thread count is not worth measuring.
+        assert!(thread_variants(&m, &hw, &plan.candidates[0]).is_empty());
     }
 
     #[test]
-    fn big_dense_model_refused_by_balanced_but_offloaded_by_fastest() {
+    fn f16_kv_only_when_it_fits_and_not_when_types_are_given() {
+        let m = model(32, 9.0, false);
+        let hw = gpu(16384);
+        let p = presets::get("balanced").unwrap();
+        // 9 GiB + 8 GiB of f16 KV at 64K does not fit 16 GB; q8_0 (4 GiB) does.
+        let plan = build(&m, &hw, &p, 65536, &BuildOpts::default()).unwrap();
+        assert!(plan.fits_full);
+        assert!(plan.candidates.iter().all(|c| c.ctk == "q8_0"));
+        let small = model(32, 4.0, false);
+        let o = BuildOpts { kv_types: Some(vec!["q8_0".into()]), ..Default::default() };
+        let plan = build(&small, &hw, &p, 65536, &o).unwrap();
+        assert!(plan.candidates.iter().all(|c| c.ctk == "q8_0"));
+    }
+
+    #[test]
+    fn offloaded_models_get_large_ubatches_and_thread_variants() {
+        let m = model(40, 18.0, true);
+        let hw = gpu(8192);
+        let p = presets::get("balanced").unwrap();
+        let plan = build(&m, &hw, &p, 65536, &BuildOpts::default()).unwrap();
+        assert!(!plan.fits_full);
+        let mut ubs: Vec<i64> = plan.candidates.iter().map(|c| c.ubatch).collect();
+        ubs.sort();
+        ubs.dedup();
+        assert_eq!(ubs, vec![512, 1024, 2048]);
+        let v = thread_variants(&m, &hw, &plan.candidates[0]);
+        let ts: Vec<i64> = v.iter().map(|c| c.threads).collect();
+        assert_eq!(ts, vec![7, 4]);
+    }
+
+    #[test]
+    fn big_dense_model_is_offloaded_by_every_preset() {
         let m = model(48, 20.0, false);
         let hw = gpu(8192);
+        for name in presets::NAMES {
+            let p = presets::get(name).unwrap();
+            let plan = build(&m, &hw, &p, 8192, &BuildOpts::default()).unwrap();
+            assert!(!plan.fits_full, "{name}");
+            assert!(plan.candidates.iter().all(|c| c.ngl < 49), "{name}");
+        }
+        // Without a forced context, balanced still shrinks the window to fit fully first.
+        let small = model(32, 4.0, false);
         let bal = presets::get("balanced").unwrap();
-        assert!(build(&m, &hw, &bal, 8192, &BuildOpts::default()).is_err());
-        let fast = presets::get("fastest").unwrap();
-        let plan = build(&m, &hw, &fast, 8192, &BuildOpts::default()).unwrap();
-        assert!(!plan.fits_full);
-        assert!(plan.candidates.iter().all(|c| c.ngl < 49));
+        let ctx = fit_context(&small, &gpu(6144), &bal, None, &[]);
+        assert!(build(&small, &gpu(6144), &bal, ctx, &BuildOpts::default()).unwrap().fits_full);
     }
 
     #[test]
@@ -354,12 +436,14 @@ pub mod tests {
     }
 
     #[test]
-    fn cpu_only_uses_half_the_cores() {
+    fn cpu_only_starts_at_the_physical_cores_and_tries_fewer() {
         let m = model(32, 4.0, false);
         let hw = Hardware { cpu_physical: 8, cpu_logical: 16, ram_total_mib: 32768, ..Hardware::cpu() };
         let p = presets::get("balanced").unwrap();
         let plan = build(&m, &hw, &p, 8192, &BuildOpts::default()).unwrap();
-        assert!(plan.candidates.iter().all(|c| c.ngl == 0 && c.threads == 4));
+        assert!(plan.candidates.iter().all(|c| c.ngl == 0 && c.threads == 8));
+        let ts: Vec<i64> = thread_variants(&m, &hw, &plan.candidates[0]).iter().map(|c| c.threads).collect();
+        assert_eq!(ts, vec![7, 4]);
         assert_eq!(plan.note, "no GPU detected: tuning CPU only");
     }
 

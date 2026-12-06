@@ -48,7 +48,9 @@ pub fn all() -> [Preset; 3] {
             headroom_mib: 512,
             weight_tg: 0.5,
             weight_pp: 0.5,
-            allow_partial: false,
+            // Offload is a real option (the recommender offers it); the context
+            // is still stepped down first when no context is asked for.
+            allow_partial: true,
         },
         Preset {
             name: "quality",
@@ -58,7 +60,7 @@ pub fn all() -> [Preset; 3] {
             headroom_mib: 1024,
             weight_tg: 0.3,
             weight_pp: 0.7,
-            allow_partial: false,
+            allow_partial: true,
         },
     ]
 }

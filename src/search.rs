@@ -1,8 +1,14 @@
 //! Budgeted two-stage search: screen everything cheap, confirm the winners.
 //!
-//! Stage 1 ranks every planned candidate with a small payload (no warmup).
-//! Stage 2 re-measures the top two with llama-bench's normal 512/128 workload
-//! and three repetitions; their standard deviation decides the plateau.
+//! Stage 1 ranks every planned candidate with a small payload (no warmup),
+//! then refines the screened winner along axes that are cheap to vary and
+//! only matter on some machines (threads, when the CPU computes).
+//! Stage 2 re-measures the top two with a longer workload and three
+//! repetitions; their standard deviation decides the plateau.
+//!
+//! The prompt is never shorter than the largest ubatch being compared: a
+//! 128-token prompt fits in one ubatch of any size, so prefill would not see
+//! the ubatch at all and the axis would be chosen by noise.
 
 use std::time::Instant;
 
@@ -17,6 +23,14 @@ pub const CONFIRM_GEN: i64 = 128;
 pub const CONFIRM_REPS: i64 = 3;
 pub const PLATEAU_MARGIN: f64 = 0.03;
 pub const EARLY_STOP_AFTER_STALE: i64 = 3;
+/// Longest prompt a screen or confirm run uses, however large the ubatch.
+pub const MAX_PROMPT: i64 = 2048;
+
+/// Prompt length that lets every candidate's ubatch take effect.
+pub fn prompt_for(cands: &[&Candidate], floor: i64) -> i64 {
+    let ub = cands.iter().map(|c| c.ubatch).max().unwrap_or(0);
+    ub.clamp(floor, MAX_PROMPT.max(floor))
+}
 
 #[derive(Debug, Clone)]
 pub struct Measurement {
@@ -59,6 +73,9 @@ pub struct Outcome {
     pub screened: usize,
     pub confirmed: usize,
     pub runner_up: Option<Measurement>,
+    /// Prompt tokens used by each stage (they follow the largest ubatch).
+    pub screen_prompt: i64,
+    pub confirm_prompt: i64,
 }
 
 fn refs(rows: &[Measurement]) -> (f64, f64) {
@@ -70,11 +87,11 @@ fn refs(rows: &[Measurement]) -> (f64, f64) {
 }
 
 /// One confirm run, estimated from the screened throughput.
-fn confirm_cost(m: &Measurement) -> f64 {
+fn confirm_cost(m: &Measurement, screen_prompt: i64, confirm_prompt: i64) -> f64 {
     let pp = m.pp.max(1e-6);
     let tg = m.tg.max(1e-6);
-    let load = (m.wall_s - SCREEN_PROMPT as f64 / pp - SCREEN_GEN as f64 / tg).max(0.5);
-    (load + CONFIRM_PROMPT as f64 / pp + (CONFIRM_GEN * CONFIRM_REPS) as f64 / tg).max(2.0)
+    let load = (m.wall_s - screen_prompt as f64 / pp - SCREEN_GEN as f64 / tg).max(0.5);
+    (load + (confirm_prompt * (CONFIRM_REPS + 1)) as f64 / pp + (CONFIRM_GEN * (CONFIRM_REPS + 1)) as f64 / tg).max(2.0)
 }
 
 fn first_line(s: &str) -> String {
@@ -109,7 +126,26 @@ pub fn tune(
     say: &mut dyn FnMut(&str),
     clock: &Clock,
 ) -> Outcome {
+    tune_with(engine, model_path, candidates, preset, budget_s, say, clock, &|_| vec![])
+}
+
+/// Variants of a screened winner to screen as well (see `planner::thread_variants`).
+pub type RefineFn<'a> = dyn Fn(&Candidate) -> Vec<Candidate> + 'a;
+
+#[allow(clippy::too_many_arguments)]
+pub fn tune_with(
+    engine: &dyn Engine,
+    model_path: &str,
+    candidates: &[Candidate],
+    preset: &Preset,
+    budget_s: f64,
+    say: &mut dyn FnMut(&str),
+    clock: &Clock,
+    refine: &RefineFn,
+) -> Outcome {
     let start = clock.now();
+    let all: Vec<&Candidate> = candidates.iter().collect();
+    let screen_prompt = prompt_for(&all, SCREEN_PROMPT);
     let mut measurements: Vec<Measurement> = Vec::new();
     let mut screen_ok: Vec<Measurement> = Vec::new();
     let (mut ref_tg, mut ref_pp) = (0.0, 0.0);
@@ -125,18 +161,45 @@ pub fn tune(
         }
     }
 
-    for (idx, cand) in candidates.iter().enumerate() {
+    let mut queue: Vec<Candidate> = candidates.to_vec();
+    let mut refined = false;
+    let mut idx = 0;
+    while idx < queue.len() || !refined {
+        if idx >= queue.len() {
+            // Every planned candidate is screened: vary the winner once.
+            refined = true;
+            let Some(best) = screen_ok.iter().max_by(|a, b| a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal)) else {
+                break;
+            };
+            let extra: Vec<Candidate> = refine(&best.cand).into_iter().filter(|c| !queue.contains(c)).collect();
+            if extra.is_empty() || clock.now() - start >= budget_s * 0.75 {
+                break;
+            }
+            say(&format!("refine   {} variant(s) of {}", extra.len(), best.cand.label()));
+            stale = 0;
+            queue.extend(extra);
+            continue;
+        }
+        let cand = queue[idx].clone();
+        let cand = &cand;
+        idx += 1;
         let elapsed = clock.now() - start;
-        if !screen_ok.is_empty() && elapsed >= budget_s * 0.65 {
+        if !screen_ok.is_empty() && elapsed >= budget_s * if refined { 0.75 } else { 0.65 } {
             stopped = "budget".into();
-            break;
+            if refined {
+                break;
+            }
+            // Skip the rest of the plan but still give the winner its variants.
+            idx = queue.len();
+            continue;
         }
-        if screen_ok.len() >= 4 && stale >= EARLY_STOP_AFTER_STALE {
+        if !refined && screen_ok.len() >= 4 && stale >= EARLY_STOP_AFTER_STALE {
             stopped = "plateau".into();
-            break;
+            idx = queue.len();
+            continue;
         }
-        say(&format!("screen {}/{}  {}", idx + 1, candidates.len(), cand.label()));
-        let m = match engine.run(model_path, cand, SCREEN_PROMPT, SCREEN_GEN, 1, false) {
+        say(&format!("screen {}/{}  {}", idx, queue.len(), cand.label()));
+        let m = match engine.run(model_path, cand, screen_prompt, SCREEN_GEN, 1, false) {
             Ok(r) => {
                 let mut m = Measurement {
                     cand: cand.clone(),
@@ -181,21 +244,30 @@ pub fn tune(
     let screened = screen_ok.len();
     say(&format!("screened {} candidate(s) in {:.0}s", screened, clock.now() - start));
     if screen_ok.is_empty() {
-        return Outcome { best: None, measurements, elapsed_s: clock.now() - start, stopped: "no-valid".into(), ..Default::default() };
+        return Outcome {
+            best: None,
+            measurements,
+            elapsed_s: clock.now() - start,
+            stopped: "no-valid".into(),
+            screen_prompt,
+            ..Default::default()
+        };
     }
 
     let mut ranked = screen_ok.clone();
     by_score_desc(&mut ranked);
 
     let mut confirmed: Vec<Measurement> = Vec::new();
+    let top: Vec<&Candidate> = ranked.iter().take(2).map(|m| &m.cand).collect();
+    let confirm_prompt = prompt_for(&top, CONFIRM_PROMPT);
     for cm in ranked.iter().take(2) {
         let elapsed = clock.now() - start;
-        if elapsed + confirm_cost(cm) > budget_s * 0.95 {
+        if elapsed + confirm_cost(cm, screen_prompt, confirm_prompt) > budget_s * 0.95 {
             stopped = "budget".into();
             break;
         }
         say(&format!("confirm  {}", cm.cand.label()));
-        match engine.run(model_path, &cm.cand, CONFIRM_PROMPT, CONFIRM_GEN, CONFIRM_REPS, true) {
+        match engine.run(model_path, &cm.cand, confirm_prompt, CONFIRM_GEN, CONFIRM_REPS, true) {
             Ok(r) => {
                 let m = Measurement {
                     cand: cm.cand.clone(),
@@ -262,6 +334,8 @@ pub fn tune(
         screened,
         confirmed: confirmed.len(),
         runner_up: runner,
+        screen_prompt,
+        confirm_prompt,
     }
 }
 
@@ -321,6 +395,44 @@ mod tests {
         let o = tune(&e, "m", &c, &preset, 300.0, &mut |_| {}, &Clock::custom(|| 0.0));
         assert!(o.best.is_none());
         assert_eq!(o.stopped, "no-valid");
+    }
+
+    #[test]
+    fn the_prompt_covers_the_largest_ubatch() {
+        let e = std::rc::Rc::new(std::cell::RefCell::new(Vec::<i64>::new()));
+        struct Rec(std::rc::Rc<std::cell::RefCell<Vec<i64>>>);
+        impl Engine for Rec {
+            fn run(&self, _m: &str, _c: &Candidate, p: i64, _n: i64, _r: i64, _w: bool) -> Result<crate::engine::BenchResult, EngineError> {
+                self.0.borrow_mut().push(p);
+                Ok(crate::engine::BenchResult { tg: 50.0, pp: 500.0, ..Default::default() })
+            }
+        }
+        let preset = presets::get("balanced").unwrap();
+        let o = tune(&Rec(e.clone()), "m", &cands(), &preset, 300.0, &mut |_| {}, &Clock::custom(|| 0.0));
+        let prompts = e.borrow().clone();
+        // preload (16), every screen at 2048 (the largest ubatch); the confirm
+        // follows the pair it compares (all tie, so ub 256 and 512: 512).
+        assert_eq!(prompts, vec![16, 2048, 2048, 2048, 2048, 512, 512]);
+        assert_eq!((o.screen_prompt, o.confirm_prompt), (2048, 512));
+        let small: Vec<Candidate> = cands().into_iter().take(1).collect();
+        let refs: Vec<&Candidate> = small.iter().collect();
+        assert_eq!(prompt_for(&refs, SCREEN_PROMPT), 256);
+        assert_eq!(prompt_for(&refs, CONFIRM_PROMPT), 512);
+    }
+
+    #[test]
+    fn refine_screens_variants_of_the_winner_and_can_win() {
+        let mut e = FakeEngine::new();
+        // Fewer threads decode faster on this "CPU".
+        e.tg = Box::new(|c, _, _| 40.0 + (8 - c.threads) as f64 * 3.0 + if c.ubatch == 512 { 1.0 } else { 0.0 });
+        let preset = presets::get("fastest").unwrap();
+        let refine = |c: &Candidate| vec![Candidate { threads: 7, ..c.clone() }, Candidate { threads: 4, ..c.clone() }];
+        let mut log = Vec::new();
+        let o = tune_with(&e, "m", &cands(), &preset, 300.0, &mut |s| log.push(s.to_string()), &Clock::custom(|| 0.0), &refine);
+        let best = o.best.unwrap().cand;
+        assert_eq!((best.threads, best.ubatch), (4, 512));
+        assert!(log.iter().any(|l| l.starts_with("refine   2 variant(s)")));
+        assert_eq!(o.screened, 6);
     }
 
     #[test]

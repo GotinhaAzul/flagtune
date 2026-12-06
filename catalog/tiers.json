@@ -68,13 +68,13 @@
   {
    "vram_gb": 32,
    "model": "qwen4-35b-a3b",
-   "quant": "UD-IQ3_XXS",
+   "quant": "UD-Q4_K_XL",
    "context": 131072
   },
   {
    "vram_gb": 48,
    "model": "qwen4-35b-a3b",
-   "quant": "UD-IQ4_XS",
+   "quant": "UD-Q4_K_XL",
    "context": 131072
   }
  ],
@@ -181,14 +181,14 @@
    "vram_gb": 32,
    "ram_gb": 64,
    "model": "qwen4-35b-a3b",
-   "quant": "UD-IQ4_XS",
+   "quant": "UD-Q4_K_XL",
    "context": 131072
   },
   {
    "vram_gb": 48,
    "ram_gb": 128,
    "model": "qwen4-35b-a3b",
-   "quant": "UD-IQ4_XS",
+   "quant": "UD-Q4_K_XL",
    "context": 131072
   }
  ],

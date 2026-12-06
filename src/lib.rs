@@ -27,6 +27,7 @@ pub mod search;
 pub mod serve;
 pub mod settings;
 pub mod signals;
+pub mod spec;
 #[cfg(test)]
 pub mod testserver;
 pub mod web;

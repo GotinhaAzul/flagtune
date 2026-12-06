@@ -105,6 +105,9 @@ pub struct TuneOpts {
     /// cap the placement probes (default 8)
     #[arg(long, default_value_t = 8)]
     pub max_probes: i64,
+    /// skip the speculative-decoding stage (n-gram lookup, MTP)
+    #[arg(long)]
+    pub no_spec: bool,
 }
 
 #[derive(Subcommand)]
@@ -745,7 +748,9 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
         }
     }
     let tune_budget = (a.max_seconds as f64 - start.elapsed().as_secs_f64()).max(20.0);
-    let outcome = search::tune(&engine as &dyn Engine, &model.path, &plan.candidates, &preset, tune_budget, &mut say, &Clock::real());
+    let refine = |c: &Candidate| if a.threads.is_some() { vec![] } else { crate::planner::thread_variants(&model, &hw, c) };
+    let outcome =
+        search::tune_with(&engine as &dyn Engine, &model.path, &plan.candidates, &preset, tune_budget, &mut say, &Clock::real(), &refine);
 
     let mut probe: Option<ProbeResult> = None;
     let best_cand: Option<Candidate> = outcome.best.as_ref().map(|b| b.cand.clone());
@@ -779,6 +784,62 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
             say("note: budget spent, context not validated");
         }
     }
+    let mut spec_outcome: Option<crate::spec::SpecOutcome> = None;
+    let loaded = probe.as_ref().map(|p| p.ok).unwrap_or(!hw.has_gpu());
+    if let (false, Some(fc), true) = (a.no_spec, final_cand.as_ref(), loaded) {
+        // A stage of its own budget: it pays back on every request after the tune.
+        let left = a.max_seconds as f64 * 1.25 - start.elapsed().as_secs_f64();
+        let budget = left.max(a.max_seconds as f64 * 0.4).min(240.0);
+        match find_binary(a.llama_bin.as_deref(), "llama-server") {
+            Ok(server) => {
+                let cfgs = crate::spec::configs(&model, &crate::spec::supported_types(&crate::spec::server_help(&server)));
+                if cfgs.is_empty() {
+                    say("note: this llama-server has no speculative decoding to try");
+                } else {
+                    let measure_ctx = final_ctx.min(crate::spec::MEASURE_CTX);
+                    let measure = |cfg: &crate::spec::SpecConfig| {
+                        crate::spec::measure_server(&server, &model.path, fc, measure_ctx, &server_extra, cfg, 300)
+                    };
+                    let mut o = crate::spec::choose(&cfgs, budget, &measure, &mut say);
+                    // A draft head needs memory: it must still load at the full context.
+                    if let Some(ch) = o.chosen.clone().filter(|ch| cfgs.iter().any(|c| c.name == ch.name && c.needs_memory)) {
+                        let mut args = server_extra.clone();
+                        args.extend(ch.args.iter().cloned());
+                        say(&format!("validate context {}  {} + {}", final_ctx, fc.label(), ch.name));
+                        let p = context::probe(&model.path, fc, final_ctx, 300, a.llama_bin.as_deref(), &args);
+                        let ok = p.ok && (p.vram_free_mib == 0 || p.vram_free_mib >= preset.headroom_mib);
+                        if ok {
+                            probe = Some(p);
+                        } else {
+                            say(&format!("  -> {} does not fit at {}; keeping the best that needs no memory", ch.name, final_ctx));
+                            o.chosen = o
+                                .rows
+                                .iter()
+                                .skip(1)
+                                .filter(|r| {
+                                    r.speed.is_some()
+                                        && r.gain >= crate::spec::MIN_GAIN
+                                        && r.prose_ratio >= crate::spec::MIN_PROSE
+                                        && cfgs.iter().any(|c| c.name == r.name && !c.needs_memory)
+                                })
+                                .max_by(|x, y| x.gain.partial_cmp(&y.gain).unwrap_or(std::cmp::Ordering::Equal))
+                                .cloned();
+                        }
+                    }
+                    match &o.chosen {
+                        Some(c) => say(&format!("spec: {} kept, {:+.0}% overall", c.name, (c.gain - 1.0) * 100.0)),
+                        None => say("spec: no speculative type paid off; serving without it"),
+                    }
+                    spec_outcome = Some(o);
+                }
+            }
+            Err(e) => say(&format!("note: speculative decoding not measured ({e})")),
+        }
+    }
+    let mut final_extra = server_extra.clone();
+    if let Some(o) = &spec_outcome {
+        final_extra.extend(o.args());
+    }
     let input = ReportInput {
         model: &model,
         hw: &hw,
@@ -788,8 +849,9 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
         probe: probe.as_ref(),
         final_cand: final_cand.as_ref(),
         final_context: Some(final_ctx),
-        extra_args: &server_extra,
+        extra_args: &final_extra,
         placement: &placement_rows,
+        spec: spec_outcome.as_ref(),
     };
     println!();
     println!("{}", report::report(&input));

@@ -178,6 +178,7 @@ Options for `tune`:
 --threads N                         override the thread count
 --no-placement-probe                skip the load probes that find the MoE frontier
 --max-probes 8                      cap the placement probes
+--no-spec                           skip the speculative-decoding stage
 ```
 
 ## Reading the output
@@ -249,18 +250,39 @@ queried.
   dimensions, expert counts and native context. Most of the flag space — full
   offload, KV size, the context that fits, the expert-offload neighbourhood — is
   arithmetic, decided before anything loads.
-* **Small screen.** Stage one runs every surviving candidate at 128 prompt / 32
-  generated tokens, one repetition, no warmup: enough to rank, cheap to repeat. A
-  single tiny preload first warms the page cache, so the candidate that happens
-  to run first is not penalised by the disk read.
-* **Successive halving.** Only the top two see the normal 512/128 workload with
-  three repetitions, which is also where the standard deviation comes from.
+* **Small screen.** Stage one runs every surviving candidate with 32 generated
+  tokens, one repetition, no warmup: enough to rank, cheap to repeat. The prompt
+  is as long as the largest ubatch being compared (128 at least, 2048 at most):
+  a prompt shorter than the ubatch fits in one batch of any size, so prefill
+  would not see the ubatch and the axis would be chosen by noise. A single tiny
+  preload first warms the page cache, so the candidate that happens to run first
+  is not penalised by the disk read.
+* **What gets searched depends on the model.** Fully on the GPU: ubatch and the
+  KV type (f16 is added next to the preset's q8_0 whenever it fits; it is never
+  a quality loss and small models often decode faster with it). Weights on the
+  host (MoE experts or dense layers): larger ubatches (512–2048), because each
+  ubatch streams those weights to the GPU and bigger ones amortise the
+  transfer, then the screened winner is refined over thread counts (physical
+  cores, one fewer, half), since host decode is memory-bound and often peaks
+  below the core count. CPU only: ubatch and threads.
+* **Successive halving.** Only the top two see the longer workload (prompt at
+  least 512, as long as their ubatch) with three repetitions, which is also
+  where the standard deviation comes from.
 * **Plateau stop.** Three consecutive candidates that fail to beat the incumbent
   by more than the noise margin end the screen early; a winner within 3% of the
   runner-up is reported as a plateau, not as a discovery.
 * **Load-only validation.** The winning config gets one `llama-server` load at
   the target context (`/health`, then killed). That catches the estimate
   overshooting on hybrid/SWA models and reports the real free VRAM after load.
+* **Speculative decoding is measured, not assumed.** llama-bench cannot draft,
+  so the last stage loads `llama-server` once per spec type (no speculation,
+  `ngram-simple`, `ngram-mod`, and the model's own MTP head with 2 and 3
+  draft tokens when the GGUF has one) and times two real requests: a code edit
+  that mostly repeats its input, where n-gram lookup shines, and free prose,
+  where it can only cost. A type is kept when the geometric mean of both gains
+  at least 5% and prose loses no more than 3%; an MTP head must also still load
+  at the full context with the preset's headroom. The chosen `--spec-type` goes
+  into the profile's command. `--no-spec` skips the stage.
 
 A process per candidate keeps an out-of-memory failure attributable to one config
 instead of killing a whole sweep; with the model already in the page cache, a
@@ -281,7 +303,7 @@ reload costs a few seconds.
   against Hugging Face on 2026-12-06.
 * The web app's `/api` has no login (`--api-key` guards `/v1` only); bind it to
   `127.0.0.1` or a tailnet.
-* Single GPU. `--tensor-split`, `--main-gpu` and draft-model tuning are not
-  searched. Per-tensor `-ot` rules can be supplied with `--override-tensor`,
+* Single GPU. `--tensor-split`, `--main-gpu` and separate draft models are not
+  searched (n-gram lookup and a built-in MTP head are). Per-tensor `-ot` rules can be supplied with `--override-tensor`,
   but the tool does not invent them or vary them; the `-ncmoe` ladder is the
   automatic MoE lever.

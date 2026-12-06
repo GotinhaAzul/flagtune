@@ -765,6 +765,7 @@ const PHASES = [
   ['screen', 'Screening', 'Runs each configuration briefly to rank them.'],
   ['confirm', 'Confirmation', 'Repeats the best two under a normal load, three times.'],
   ['validate', 'Context', 'Opens the winner at the full context to make sure it loads.'],
+  ['spec', 'Speculation', 'Times n-gram lookup (and the model\'s own draft head, if it has one) on a code edit and on prose; kept only when it pays.'],
 ];
 function tunePhasesHtml(t, jobStage) {
   const order = PHASES.map(p => p[0]);
@@ -785,6 +786,11 @@ function tunePhasesHtml(t, jobStage) {
       if (t.validated === true) { right = `${kctx(t.context)} ok`; dot = 'ok'; }
       else if (t.validated === false) { right = 'not validated'; dot = 'warn'; }
       else if (t.phase === 'report') right = 'skipped';
+    }
+    if (k === 'spec') {
+      if (t.spec) { right = t.spec === 'none' ? 'not worth it' : t.spec; dot = 'ok'; }
+      else if ((t.spec_rows || []).length) right = `${t.spec_rows.length} tried`;
+      else if (t.phase === 'report') { right = 'skipped'; dot = ''; }
     }
     return `<div class="row"><span class="dot ${dot}"></span><div class="main"><div class="t">${label}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><span class="r">${esc(right)}</span></div>`;
   }).join('');

@@ -60,8 +60,11 @@ point it at.
 - **Your machine decides.** The GGUF header gives layers, KV heads, expert
   counts and context, so most of the flag space is arithmetic before anything
   loads; a short measured search settles the rest.
-- **A small search, not a sweep.** One screen at 128/32 tokens, a confirmation
-  of the top two at 512/128, and a plateau stop. A tune takes minutes, not
+- **A small search, not a sweep.** One short screen (the prompt as long as the
+  largest ubatch, so ubatch is actually measured), threads refined only when the
+  CPU computes, a confirmation of the top two, and a plateau stop; then n-gram /
+  MTP speculation is timed on a code edit and on prose and kept only when it
+  pays. A tune takes minutes, not
   hours.
 - **Placement is probed, not predicted.** For a MoE that does not fit, flagtune
   loads `llama-server` at the target context for a few `(ncmoe, ubatch)` pairs
@@ -221,12 +224,15 @@ The long version, including the measurements behind the rules:
 
 ## Status
 
-0.3.0 — the first public release: a native desktop app (Rust +
+0.4.0 — the first public release: a native desktop app (Rust +
 [Tauri](https://tauri.app)) and a single-binary CLI, with an English interface, a
-Pi agent mode in the chat, and a catalog checked against Hugging Face. This
-release hardened the failure paths: resumable downloads that verify every file,
-a folder per quant, cancel and shutdown that leave nothing running, and
-`flagtune clean` for the downloaded llama.cpp/Pi builds.
+Pi agent mode in the chat, and a catalog checked against Hugging Face. The tuner
+adapts its search to the model (ubatch measured with a long enough prompt, f16 KV
+when it fits, threads when the CPU computes) and times n-gram / MTP speculative
+decoding on real requests; the recommender treats RAM offload as a real option
+for MoE and dense models. Failure paths are hardened: resumable downloads that
+verify every file, a folder per quant, cancel and shutdown that leave nothing
+running, and `flagtune clean` for the downloaded llama.cpp/Pi builds.
 
 Early software: the API and the catalog format may change between releases. CI
 runs lint, an MSRV check and the tests on Linux and Windows; the release workflow
@@ -234,7 +240,7 @@ also builds macOS, but macOS runners have not been available to this repository,
 so the macOS builds (and the macOS agent sandbox) are not verified yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no
-draft-model tuning; the tier ladder and speed claims were measured on one
+separate draft-model tuning (n-gram and built-in MTP are tuned); the tier ladder and speed claims were measured on one
 reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); the web app's `/api` has no
 login, so expose `flagtune ui` only on a network you trust. The list lives in
 [docs/usage.md#limits](docs/usage.md#limits).
