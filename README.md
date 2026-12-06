@@ -13,7 +13,7 @@
   <a href="https://github.com/GotinhaAzul/flagtune/actions/workflows/ci.yml"><img src="https://github.com/GotinhaAzul/flagtune/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/python-3.9%2B-blue.svg" alt="Python 3.9+">
-  <img src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-blue.svg" alt="Linux and macOS">
+  <img src="https://img.shields.io/badge/platform-linux-blue.svg" alt="Linux">
   <a href="#contributing"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
 </p>
 
@@ -163,7 +163,8 @@ The long version, including the measurements behind the rules:
 
 0.1.0 — llama.cpp + GGUF tuning, hardware detection and engine recommendation
 for dense and MoE placements, with three presets and the one-click path. Early
-software: the API and the catalog format may change between releases.
+software: the API and the catalog format may change between releases. CI runs
+the suite on Linux with Python 3.9 through 3.13; macOS is not in the matrix yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); no AMD/Apple
 VRAM detection yet (pass `--vram-mib`); single GPU; no draft-model tuning. The

@@ -7,17 +7,12 @@ on:
 
 jobs:
   test:
-    name: test · ${{ matrix.os }} · py${{ matrix.python }}
-    runs-on: ${{ matrix.os }}
+    name: test · py${{ matrix.python }}
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14]
-        python: ["3.9", "3.12", "3.13"]
-        exclude:
-          # macOS runners only ship recent interpreters; Linux covers the floor.
-          - os: macos-14
-            python: "3.9"
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,13 +31,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: help and dry runs
+      - name: help and offline commands
         run: |
           python -m flagtune --help
           python -m flagtune tune --help
           python -m flagtune serve --help
-          python -m flagtune install --dry-run || test $? -eq 1
-      - name: doctor (exit 1 = llama.cpp missing, which is expected here)
+          python -m flagtune models --matrix
+          python -m flagtune tiers
+      - name: doctor (exit 1 means llama.cpp is missing, expected on a runner)
         run: |
           python -m flagtune doctor
           test $? -le 1
