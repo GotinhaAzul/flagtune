@@ -4,6 +4,7 @@
 pub mod agent;
 pub mod app;
 pub mod catalog;
+pub mod clean;
 pub mod cli;
 pub mod context;
 #[cfg(feature = "desktop")]

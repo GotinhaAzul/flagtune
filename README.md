@@ -108,6 +108,7 @@ flagtune pick                     # what should this machine run?
 flagtune install                  # download + tune the pick
 flagtune serve                    # chat + OpenAI-compatible /v1
 flagtune ui --host 0.0.0.0        # the app in a browser, e.g. on a headless box
+flagtune clean --llama            # delete the downloaded llama.cpp builds (~1 GB each)
 ```
 
 Already have weights? `flagtune tune model.gguf --llama-bin DIR` tunes them in

@@ -1307,7 +1307,7 @@ pub fn stream_tar(entry: &Value, out: &mut dyn Write) -> std::io::Result<()> {
     tar.finish()
 }
 
-fn dir_size(d: &Path) -> u64 {
+pub fn dir_size(d: &Path) -> u64 {
     let mut total = 0;
     let mut stack = vec![d.to_path_buf()];
     while let Some(dir) = stack.pop() {

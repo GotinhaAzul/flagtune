@@ -370,6 +370,21 @@ pub enum Command {
         #[arg(long)]
         dir: Option<String>,
     },
+    /// delete flagtune's downloaded llama.cpp and Pi builds (never models)
+    Clean {
+        /// only llama.cpp builds and their download cache
+        #[arg(long)]
+        llama: bool,
+        /// only Pi builds (Pi's settings in pi/agent are kept)
+        #[arg(long)]
+        pi: bool,
+        /// list what would be deleted, delete nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
     /// install llama.cpp: the official build for this OS and GPU (CUDA, Vulkan, Metal or CPU)
     Llama {
         /// llama.cpp release tag, or "latest" (default: the tested one)
@@ -586,6 +601,7 @@ pub fn run(cli: Cli) -> i32 {
         Command::Export { id, dest, move_, print, llama_bin, dir } => export(&id, dest, move_, print, llama_bin, &models_dir(&dir)),
         Command::Llama { tag, backend, dry_run, yes } => llama_cmd(tag.as_deref(), backend.as_deref(), dry_run, yes),
         Command::Remove { id, yes, dir } => remove(&id, yes, &models_dir(&dir)),
+        Command::Clean { llama, pi, dry_run, yes } => clean_cmd(llama, pi, dry_run, yes),
         Command::Ui {
             host,
             port,
@@ -896,6 +912,17 @@ fn doctor(hw: &Hardware) {
     }
     println!("backends  {}", if hw.backends.is_empty() { "cpu".to_string() } else { hw.backends.join(", ") });
     println!("disk      {:.0} GiB free", hw.disk_free_gib);
+    let (llama, pi) = crate::clean::runtime_bytes(&crate::paths::state_dir());
+    if llama + pi > 0 {
+        let mut parts = Vec::new();
+        if llama > 0 {
+            parts.push(format!("llama.cpp {}", install::human(llama as f64)));
+        }
+        if pi > 0 {
+            parts.push(format!("Pi {}", install::human(pi as f64)));
+        }
+        println!("runtimes  {} in {} (remove with `flagtune clean`)", parts.join(", "), crate::paths::state_dir().display());
+    }
 }
 
 fn synthetic_model(size_gib: f64, context: i64, path: &str) -> ModelInfo {
@@ -1499,6 +1526,59 @@ fn export(id: &str, dest: Option<String>, move_: bool, print: Option<String>, ll
         println!("it left the library; `flagtune import {}` brings it back", out.display());
     }
     0
+}
+
+fn clean_cmd(llama: bool, pi: bool, dry_run: bool, yes: bool) -> i32 {
+    // Neither flag: both kinds.
+    let (llama, pi) = if !llama && !pi { (true, true) } else { (llama, pi) };
+    let state = crate::paths::state_dir();
+    let models = crate::paths::models_dir();
+    if !state.is_dir() {
+        println!("nothing to clean: {} does not exist", state.display());
+        return 0;
+    }
+    let targets = match crate::clean::plan(&state, llama, pi, &models) {
+        Ok(t) => t,
+        Err(e) => return err(format!("clean: {e}")),
+    };
+    if targets.is_empty() {
+        println!("nothing to clean in {}", state.display());
+        return 0;
+    }
+    let total: u64 = targets.iter().map(|t| t.bytes).sum();
+    println!("{}", if dry_run { "would delete:" } else { "will delete:" });
+    for t in &targets {
+        println!("  {:>9}  {}  ({})", install::human(t.bytes as f64), t.path.display(), t.what);
+    }
+    println!("  {:>9}  total; models, settings and logs are not touched", install::human(total as f64));
+    if dry_run {
+        return 0;
+    }
+    if !yes {
+        match confirm("delete these?") {
+            None => return err("pass --yes to delete them"),
+            Some(false) => {
+                println!("cancelled");
+                return 1;
+            }
+            Some(true) => {}
+        }
+    }
+    let stale = crate::clean::stale_settings(&crate::settings::load(), &targets);
+    match crate::clean::run(&state, &models, &targets) {
+        Ok(freed) => {
+            if !stale.is_empty() {
+                let clear: serde_json::Map<String, Value> = stale.iter().map(|k| (k.clone(), Value::Null)).collect();
+                match crate::settings::save(&clear) {
+                    Ok(()) => println!("cleared setting {} (it pointed into a deleted build)", stale.join(", ")),
+                    Err(e) => eprintln!("flagtune: could not clear setting {}: {e}", stale.join(", ")),
+                }
+            }
+            println!("freed {}; `flagtune llama` installs llama.cpp again when needed", install::human(freed as f64));
+            0
+        }
+        Err(e) => err(format!("clean: {e}")),
+    }
 }
 
 fn remove(id: &str, yes: bool, root: &Path) -> i32 {

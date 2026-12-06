@@ -94,6 +94,17 @@ it, and `--tag` picks another release (`latest` for the newest; the default is
 the release flagtune was tested with, also settable with `FLAGTUNE_LLAMA_TAG`).
 The app runs the same step automatically before the first model download.
 
+A build is about 1 GB (CUDA builds bundle the runtime). `flagtune clean` deletes
+flagtune's own runtimes from the data folder and nothing else: llama.cpp builds,
+unfinished unpacks and the archive cache under `<data>/llama.cpp/`, and Pi builds
+under `<data>/pi/` (Pi's settings in `<data>/pi/agent` stay). `--llama` or `--pi`
+limits it to one kind, `--dry-run` only lists, and it asks before deleting unless
+given `--yes`. It prints every path and its size first, refuses symlinks and
+anything outside the data folder, never touches models, settings or logs, and
+clears the `llama_bin` setting if it pointed into a deleted build. `doctor` shows
+how much the runtimes take. Stop a running `flagtune ui`/`serve` first: the next
+model load reinstalls llama.cpp.
+
 If the weights are already on disk, skip all of that: `flagtune local FILE_OR_DIR`
 tunes them directly. A folder is searched for one model (mmproj and MTP siblings
 ignored, split shards resolved to the first one); two real models in the same
