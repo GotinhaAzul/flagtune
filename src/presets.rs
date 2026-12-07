@@ -18,6 +18,13 @@ pub struct Preset {
 }
 
 impl Preset {
+    /// Catalog target before probing the actual load. An explicit context
+    /// override is handled by the caller.
+    pub fn target_context(&self, native: i64, practical: i64) -> i64 {
+        let native = if native > 0 { native } else { 32768 };
+        self.context.unwrap_or(if practical > 0 { practical } else { native }).min(native)
+    }
+
     /// Weighted, scale-free score inside one measurement stage.
     pub fn score(&self, tg: f64, pp: f64, best_tg: f64, best_pp: f64) -> f64 {
         let tg_part = if best_tg > 0.0 { tg / best_tg } else { 0.0 };

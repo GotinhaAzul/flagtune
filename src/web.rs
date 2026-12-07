@@ -688,17 +688,20 @@ fn post_install(app: &Arc<App>, body: &Value, r: &mut Resp) {
         return r.json(400, &json!({"error": format!("preset desconhecido: {p}")}));
     }
     if let (Some(model), Some(quant)) = (opts.opt("model").filter(|s| !s.is_empty()), opts.opt("quant").filter(|s| !s.is_empty())) {
-        let Some(g) = app.grade_for(&model, &quant, opts.i("context")) else {
+        let preset = opts.opt("preset").filter(|p| !p.is_empty()).unwrap_or_else(|| app.cfg.preset.clone());
+        let Ok(plan) = app.plan(Some(&model), Some(&quant), opts.i("context"), &preset) else {
             return r.json(400, &json!({"error": "unknown catalog model/quant"}));
         };
-        if g["grade"] == "no" && !opts.b("dry_run") {
-            if !body.b("force") {
-                return r.json(
-                    409,
-                    &json!({"error": format!("this model does not fit this machine ({}); send force to download it anyway", g.s("reason")), "grade": "no"}),
-                );
-            }
-            opts["start"] = json!(false); // never auto-start a model that does not fit
+        let (vram, ram, unified) = app.budget();
+        let grade = catalog::fit_grade(&plan.fit, vram, ram, unified);
+        if grade == "no" && !opts.b("dry_run") && !body.b("force") {
+            return r.json(
+                409,
+                &json!({"error": format!("this model does not fit this machine ({}); send force to download it anyway", plan.fit.reason), "grade": "no"}),
+            );
+        }
+        if grade != "ok" {
+            opts["start"] = json!(false); // do not auto-start tight or forced fits
         }
     }
     job_reply(r, app.start_install(opts));

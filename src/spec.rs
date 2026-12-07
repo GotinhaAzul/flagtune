@@ -18,6 +18,7 @@ use crate::context::{free_port, health_ok, server_command};
 use crate::gguf::ModelInfo;
 use crate::planner::Candidate;
 use crate::procs;
+use crate::progress::{Event, Progress};
 
 /// Overall gain a spec type must show to be kept.
 pub const MIN_GAIN: f64 = 1.05;
@@ -126,6 +127,10 @@ pub type MeasureFn<'a> = dyn Fn(&SpecConfig) -> Result<Speed, String> + 'a;
 
 /// Time every config, baseline first, and keep the best one that pays.
 pub fn choose(configs: &[SpecConfig], budget_s: f64, measure: &MeasureFn, say: &mut dyn FnMut(&str)) -> SpecOutcome {
+    choose_with_progress(configs, budget_s, measure, &mut Progress::new(say, false))
+}
+
+pub(crate) fn choose_with_progress(configs: &[SpecConfig], budget_s: f64, measure: &MeasureFn, progress: &mut Progress<'_>) -> SpecOutcome {
     let t0 = Instant::now();
     let mut out = SpecOutcome { stopped: "done".into(), ..Default::default() };
     let mut base: Option<Speed> = None;
@@ -139,7 +144,8 @@ pub fn choose(configs: &[SpecConfig], budget_s: f64, measure: &MeasureFn, say: &
             out.stopped = "budget".into();
             break;
         }
-        say(&format!("spec     {}", cfg.name));
+        progress.emit(Event::Spec { name: cfg.name.clone() });
+        progress.note(&format!("spec     {}", cfg.name));
         let mut row =
             SpecRow { name: cfg.name.clone(), args: cfg.args.clone(), speed: None, error: String::new(), gain: 0.0, prose_ratio: 0.0 };
         match measure(cfg) {
@@ -153,18 +159,29 @@ pub fn choose(configs: &[SpecConfig], budget_s: f64, measure: &MeasureFn, say: &
                     base = Some(s.clone());
                 }
                 let accept = if s.accept > 0.0 { format!("  accept {:.0}%", s.accept * 100.0) } else { String::new() };
-                say(&format!("  -> code {:.1}  prose {:.1} tok/s{}  ({:+.0}%)", s.code, s.prose, accept, (row.gain - 1.0) * 100.0));
+                progress.note(&format!(
+                    "  -> code {:.1}  prose {:.1} tok/s{}  ({:+.0}%)",
+                    s.code,
+                    s.prose,
+                    accept,
+                    (row.gain - 1.0) * 100.0
+                ));
                 row.speed = Some(s);
             }
             Ok(_) => {
                 row.error = "no tokens timed".into();
-                say("  rejected: no tokens timed");
+                progress.note("  rejected: no tokens timed");
             }
             Err(e) => {
-                say(&format!("  rejected: {}", e.lines().next().unwrap_or("")));
+                progress.note(&format!("  rejected: {}", e.lines().next().unwrap_or("")));
                 row.error = e;
             }
         }
+        progress.emit(Event::SpecResult {
+            code: row.speed.as_ref().map(|r| r.code),
+            prose: row.speed.as_ref().map(|r| r.prose),
+            error: row.error.lines().next().unwrap_or_default().into(),
+        });
         out.rows.push(row);
     }
     out.chosen = out

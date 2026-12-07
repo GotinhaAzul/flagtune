@@ -165,6 +165,9 @@ pub fn report(r: &ReportInput) -> String {
             }
         }
     }
+    if r.probe.is_none() {
+        lines.push("context  not load-checked; benchmark only".into());
+    }
     if let Some(s) = r.spec.filter(|s| !s.rows.is_empty()) {
         let base = s.rows.first().and_then(|b| b.speed.clone());
         lines.push(format!(
@@ -194,9 +197,11 @@ pub fn report(r: &ReportInput) -> String {
             None => lines.push("spec     none (no type paid off on both requests)".into()),
         }
     }
-    lines.push(String::new());
-    lines.push("run it:".into());
-    lines.push(format!("  {}", server_command(&r.model.path, cand, ctx, r.extra_args).join(" ")));
+    if r.probe.is_none_or(|p| p.ok) {
+        lines.push(String::new());
+        lines.push(if r.probe.is_some() { "run it:" } else { "try it (load not validated):" }.into());
+        lines.push(format!("  {}", server_command(&r.model.path, cand, ctx, r.extra_args).join(" ")));
+    }
     lines.join("\n")
 }
 
@@ -255,6 +260,7 @@ pub fn as_json(r: &ReportInput) -> Value {
             "stopped": r.outcome.stopped,
             "elapsed_s": round(r.outcome.elapsed_s, 1),
             "validated": r.probe.map(|p| p.ok).unwrap_or(false),
+            "validation_status": match r.probe { Some(p) if p.ok => "passed", Some(_) => "failed", None => "not_checked" },
             "vram_free_after_load_mib": r.probe.filter(|p| p.ok).map(|p| p.vram_free_mib),
             "command": server_command(&r.model.path, &cand, ctx, r.extra_args),
             "extra_args": r.extra_args,

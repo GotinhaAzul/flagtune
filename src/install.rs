@@ -533,21 +533,8 @@ pub fn plan_install(
         Some(p) => Some(presets::get(p).map_err(InstallError::Failed)?),
         None => None,
     };
-    let target_context = |m: &Model, fallback: i64| -> i64 {
-        match &preset_obj {
-            None => fallback,
-            Some(p) => match p.context {
-                Some(c) => c.min(m.native_ctx),
-                None => {
-                    if m.practical_ctx > 0 {
-                        m.practical_ctx
-                    } else {
-                        m.native_ctx
-                    }
-                }
-            },
-        }
-    };
+    let target_context =
+        |m: &Model, fallback: i64| preset_obj.as_ref().map_or(fallback, |p| p.target_context(m.native_ctx, m.practical_ctx));
     let quant_arg = quant;
     let context_arg = context;
     let model: Model;

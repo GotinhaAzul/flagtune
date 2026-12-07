@@ -15,6 +15,7 @@ use std::time::Instant;
 use crate::engine::{Engine, EngineError};
 use crate::planner::Candidate;
 use crate::presets::Preset;
+use crate::progress::{self, Event, Progress};
 
 pub const SCREEN_PROMPT: i64 = 128;
 pub const SCREEN_GEN: i64 = 32;
@@ -143,6 +144,20 @@ pub fn tune_with(
     clock: &Clock,
     refine: &RefineFn,
 ) -> Outcome {
+    tune_with_progress(engine, model_path, candidates, preset, budget_s, &mut Progress::new(say, false), clock, refine)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn tune_with_progress(
+    engine: &dyn Engine,
+    model_path: &str,
+    candidates: &[Candidate],
+    preset: &Preset,
+    budget_s: f64,
+    progress: &mut Progress<'_>,
+    clock: &Clock,
+    refine: &RefineFn,
+) -> Outcome {
     let start = clock.now();
     let all: Vec<&Candidate> = candidates.iter().collect();
     let screen_prompt = prompt_for(&all, SCREEN_PROMPT);
@@ -155,9 +170,10 @@ pub fn tune_with(
 
     // One tiny pass before screening: the first load pays the disk read.
     if candidates.len() > 1 {
-        say(&format!("preload  {}", candidates[0].label()));
+        progress.emit(Event::Phase { phase: "screen".into(), current: candidates[0].label() });
+        progress.note(&format!("preload  {}", candidates[0].label()));
         if let Ok(pre) = engine.run(model_path, &candidates[0], 16, 4, 1, false) {
-            say(&format!("  -> page cache warm ({:.1}s)", pre.wall_s));
+            progress.note(&format!("  -> page cache warm ({:.1}s)", pre.wall_s));
         }
     }
 
@@ -175,7 +191,7 @@ pub fn tune_with(
             if extra.is_empty() || clock.now() - start >= budget_s * 0.75 {
                 break;
             }
-            say(&format!("refine   {} variant(s) of {}", extra.len(), best.cand.label()));
+            progress.note(&format!("refine   {} variant(s) of {}", extra.len(), best.cand.label()));
             stale = 0;
             queue.extend(extra);
             continue;
@@ -198,7 +214,8 @@ pub fn tune_with(
             idx = queue.len();
             continue;
         }
-        say(&format!("screen {}/{}  {}", idx, queue.len(), cand.label()));
+        progress.emit(progress::candidate("screen", cand, idx, queue.len()));
+        progress.note(&format!("screen {}/{}  {}", idx, queue.len(), cand.label()));
         let m = match engine.run(model_path, cand, screen_prompt, SCREEN_GEN, 1, false) {
             Ok(r) => {
                 let mut m = Measurement {
@@ -229,20 +246,21 @@ pub fn tune_with(
                 m
             }
             Err(EngineError::Setup(e)) | Err(EngineError::Bench { message: e, .. }) => {
-                say(&format!("  rejected: {}", first_line(&e)));
+                progress.note(&format!("  rejected: {}", first_line(&e)));
                 Measurement::failed(cand, "screen", e)
             }
         };
         if m.ok {
-            say(&format!("  -> tg {:.1}  pp {:.0}  ({:.1}s)", m.tg, m.pp, m.wall_s));
+            progress.note(&format!("  -> tg {:.1}  pp {:.0}  ({:.1}s)", m.tg, m.pp, m.wall_s));
         } else {
-            say("  -> no result");
+            progress.note("  -> no result");
         }
+        progress.emit(progress::measurement(&m));
         measurements.push(m);
     }
 
     let screened = screen_ok.len();
-    say(&format!("screened {} candidate(s) in {:.0}s", screened, clock.now() - start));
+    progress.note(&format!("screened {} candidate(s) in {:.0}s", screened, clock.now() - start));
     if screen_ok.is_empty() {
         return Outcome {
             best: None,
@@ -260,13 +278,14 @@ pub fn tune_with(
     let mut confirmed: Vec<Measurement> = Vec::new();
     let top: Vec<&Candidate> = ranked.iter().take(2).map(|m| &m.cand).collect();
     let confirm_prompt = prompt_for(&top, CONFIRM_PROMPT);
-    for cm in ranked.iter().take(2) {
+    for (idx, cm) in ranked.iter().take(2).enumerate() {
         let elapsed = clock.now() - start;
         if elapsed + confirm_cost(cm, screen_prompt, confirm_prompt) > budget_s * 0.95 {
             stopped = "budget".into();
             break;
         }
-        say(&format!("confirm  {}", cm.cand.label()));
+        progress.emit(progress::candidate("confirm", &cm.cand, idx + 1, top.len()));
+        progress.note(&format!("confirm  {}", cm.cand.label()));
         match engine.run(model_path, &cm.cand, confirm_prompt, CONFIRM_GEN, CONFIRM_REPS, true) {
             Ok(r) => {
                 let m = Measurement {
@@ -281,13 +300,16 @@ pub fn tune_with(
                     ok: true,
                     error: String::new(),
                 };
-                say(&format!("  -> tg {:.1} ± {:.1}  pp {:.0} ± {:.0}", m.tg, m.tg_std, m.pp, m.pp_std));
+                progress.note(&format!("  -> tg {:.1} ± {:.1}  pp {:.0} ± {:.0}", m.tg, m.tg_std, m.pp, m.pp_std));
+                progress.emit(progress::measurement(&m));
                 confirmed.push(m.clone());
                 measurements.push(m);
             }
             Err(EngineError::Setup(e)) | Err(EngineError::Bench { message: e, .. }) => {
-                say(&format!("  rejected: {}", first_line(&e)));
-                measurements.push(Measurement::failed(&cm.cand, "confirm", e));
+                progress.note(&format!("  rejected: {}", first_line(&e)));
+                let m = Measurement::failed(&cm.cand, "confirm", e);
+                progress.emit(progress::measurement(&m));
+                measurements.push(m);
             }
         }
     }
