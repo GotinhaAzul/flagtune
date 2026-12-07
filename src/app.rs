@@ -5,7 +5,7 @@
 //! /v1 surface (see `web.rs`). Long work (downloads, tuning, model loads) runs
 //! in background threads; HTTP requests never block on it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -362,300 +362,6 @@ fn wait_health(port: u16, timeout: u64, proc: &Arc<Mutex<Child>>, alias: &str) -
 }
 
 // --------------------------------------------------------------------------
-// tune progress
-
-/// Turn `flagtune tune` stdout into structured progress for the UI.
-pub struct TuneTracker {
-    pub data: Map<String, Value>,
-    pub in_report: bool,
-    re: TuneRes,
-}
-
-struct TuneRes {
-    probe: Regex,
-    fits: Regex,
-    arrow: Regex,
-    preload: Regex,
-    screen: Regex,
-    confirm: Regex,
-    measure: Regex,
-    reject: Regex,
-    validate: Regex,
-    report: Regex,
-    best: Regex,
-    decode: Regex,
-    stopped: Regex,
-    ctx_ok: Regex,
-    ctx_bad: Regex,
-    spec: Regex,
-    spec_speed: Regex,
-    spec_kept: Regex,
-}
-
-fn flag_map(label: &str) -> Value {
-    let mut m = Map::new();
-    for part in label.split_whitespace() {
-        if let Some((k, v)) = part.split_once('=') {
-            m.insert(k.into(), json!(v));
-        }
-    }
-    Value::Object(m)
-}
-
-fn f(c: &regex::Captures, i: usize) -> Option<f64> {
-    c.get(i).and_then(|m| m.as_str().parse().ok())
-}
-
-impl Default for TuneTracker {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TuneTracker {
-    pub fn new() -> Self {
-        let r = |p: &str| Regex::new(p).unwrap();
-        TuneTracker {
-            data: json!({
-                "phase": "starting", "seen": [], "step": 0, "total": 0, "current": "",
-                "best": null, "rows": [], "probes": [], "context": null, "validated": null, "stopped": "",
-                "spec_rows": [], "spec": null,
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-            in_report: false,
-            re: TuneRes {
-                probe: r(r"^probe\s+ncmoe=(\d+)\s+ub=(\d+)"),
-                fits: r(r"^\s+-> fits, (\d+) MiB free \(([\d.]+)s\)"),
-                arrow: r(r"^\s+-> (.*)"),
-                preload: r(r"^preload\s+(.+)"),
-                screen: r(r"^screen (\d+)/(\d+)\s+(.+)"),
-                confirm: r(r"^confirm\s+(.+)"),
-                measure: r(r"^\s+-> tg ([\d.]+)(?: ± ([\d.]+))?\s+pp ([\d.]+)"),
-                reject: r(r"^\s+rejected: (.*)"),
-                validate: r(r"^validate context (\d+)"),
-                report: r(r"^flagtune \d+\.\d+"),
-                best: r(r"^best\s+(\S.*)"),
-                decode: r(r"^\s+decode\s+([\d.]+)(?: ± ([\d.]+))? tok/s\s+prefill\s+([\d.]+)"),
-                stopped: r(r"^\s+stopped: (.*)"),
-                ctx_ok: r(r"^context\s+(\d+) validated in ([\d.]+)s, (\d+) MiB"),
-                ctx_bad: r(r"^context\s+NOT validated \((.*)\)"),
-                spec: r(r"^spec\s+(\S+)$"),
-                spec_speed: r(r"^\s+-> code ([\d.]+)\s+prose ([\d.]+) tok/s"),
-                spec_kept: r(r"^spec: (?:(\S+) kept|no speculative)"),
-            },
-        }
-    }
-
-    fn phase(&mut self, p: &str) {
-        self.data.insert("phase".into(), json!(p));
-        let seen = self.data.get_mut("seen").unwrap().as_array_mut().unwrap();
-        if !seen.iter().any(|s| s == p) {
-            seen.push(json!(p));
-        }
-    }
-
-    fn rows(&mut self) -> &mut Vec<Value> {
-        self.data.get_mut("rows").unwrap().as_array_mut().unwrap()
-    }
-
-    fn rebest(&mut self) {
-        let rows: Vec<Value> = self.data["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|r| r["ok"] == true && r.get("tg").map(|t| !t.is_null()).unwrap_or(false))
-            .cloned()
-            .collect();
-        let confirmed: Vec<&Value> = rows.iter().filter(|r| r["stage"] == "confirm").collect();
-        let pool: Vec<&Value> = if confirmed.is_empty() { rows.iter().collect() } else { confirmed };
-        let top = pool.into_iter().fold(None::<&Value>, |acc, r| match acc {
-            Some(a) if a["tg"].as_f64().unwrap_or(0.0) >= r["tg"].as_f64().unwrap_or(0.0) => Some(a),
-            _ => Some(r),
-        });
-        if let Some(top) = top {
-            let label = top.s("label");
-            self.data.insert(
-                "best".into(),
-                json!({"flags": label, "flag_map": flag_map(&label), "tg": top["tg"], "tg_std": top.get("tg_std").cloned().unwrap_or(Value::Null),
-                       "pp": top["pp"], "stage": top["stage"], "final": false}),
-            );
-        }
-    }
-
-    fn last_open(&self, key: &str) -> bool {
-        self.data[key].as_array().and_then(|a| a.last()).map(|r| r["ok"].is_null()).unwrap_or(false)
-    }
-
-    /// Feed one line; true when the snapshot changed.
-    pub fn feed(&mut self, line: &str) -> bool {
-        let line = line.trim_end_matches(['\n', '\r']);
-        if self.in_report {
-            if let Some(c) = self.re.best.captures(line) {
-                let label = c[1].trim().to_string();
-                let mut best = self.data["best"].as_object().cloned().unwrap_or_default();
-                best.insert("flags".into(), json!(label));
-                best.insert("flag_map".into(), flag_map(&label));
-                best.insert("final".into(), json!(true));
-                self.data.insert("best".into(), Value::Object(best));
-                return true;
-            }
-            if let Some(c) = self.re.decode.captures(line) {
-                if let Some(best) = self.data.get_mut("best").and_then(|b| b.as_object_mut()) {
-                    best.insert("tg".into(), json!(f(&c, 1)));
-                    best.insert("tg_std".into(), json!(f(&c, 2)));
-                    best.insert("pp".into(), json!(f(&c, 3)));
-                    return true;
-                }
-            }
-            if let Some(c) = self.re.stopped.captures(line) {
-                self.data.insert("stopped".into(), json!(c[1].trim()));
-                return true;
-            }
-            if let Some(c) = self.re.ctx_ok.captures(line) {
-                self.data.insert("context".into(), json!(c[1].parse::<i64>().unwrap_or(0)));
-                self.data.insert("validated".into(), json!(true));
-                self.data.insert("validated_free_mib".into(), json!(c[3].parse::<i64>().unwrap_or(0)));
-                return true;
-            }
-            if let Some(c) = self.re.ctx_bad.captures(line) {
-                self.data.insert("validated".into(), json!(false));
-                self.data.insert("validation_error".into(), json!(&c[1]));
-                return true;
-            }
-            return false;
-        }
-        if self.re.report.is_match(line) {
-            self.in_report = true;
-            self.phase("report");
-            self.data.insert("current".into(), json!(""));
-            return true;
-        }
-        if let Some(c) = self.re.probe.captures(line) {
-            self.phase("placement");
-            self.data.insert("current".into(), json!(format!("ncmoe={} ub={}", &c[1], &c[2])));
-            let row = json!({"ncmoe": c[1].parse::<i64>().unwrap_or(0), "ubatch": c[2].parse::<i64>().unwrap_or(0), "ok": null});
-            self.data.get_mut("probes").unwrap().as_array_mut().unwrap().push(row);
-            return true;
-        }
-        if self.data["phase"] == "placement" && self.last_open("probes") {
-            let fits = self.re.fits.captures(line).map(|c| (c[1].parse::<i64>().unwrap_or(0), f(&c, 2)));
-            let arrow = self.re.arrow.captures(line).map(|c| c[1].trim().to_string());
-            let last = self.data.get_mut("probes").unwrap().as_array_mut().unwrap().last_mut().unwrap();
-            if let Some((free, load)) = fits {
-                last["ok"] = json!(true);
-                last["free_mib"] = json!(free);
-                last["load_s"] = json!(load);
-                return true;
-            }
-            if let Some(err) = arrow {
-                last["ok"] = json!(false);
-                last["error"] = json!(err);
-                return true;
-            }
-        }
-        if let Some(c) = self.re.preload.captures(line) {
-            self.phase("screen");
-            self.data.insert("current".into(), json!(c[1].trim()));
-            return true;
-        }
-        if let Some(c) = self.re.screen.captures(line) {
-            self.phase("screen");
-            self.data.insert("step".into(), json!(c[1].parse::<i64>().unwrap_or(0)));
-            self.data.insert("total".into(), json!(c[2].parse::<i64>().unwrap_or(0)));
-            let cur = c[3].trim().to_string();
-            self.data.insert("current".into(), json!(cur));
-            self.rows().push(json!({"stage": "screen", "label": cur, "ok": null}));
-            return true;
-        }
-        if let Some(c) = self.re.confirm.captures(line) {
-            if self.data["phase"] != "confirm" {
-                self.data.insert("step".into(), json!(0));
-                self.data.insert("total".into(), json!(2));
-            }
-            self.phase("confirm");
-            let step = self.data["step"].as_i64().unwrap_or(0) + 1;
-            let total = self.data["total"].as_i64().unwrap_or(0).max(step);
-            self.data.insert("step".into(), json!(step));
-            self.data.insert("total".into(), json!(total));
-            let cur = c[1].trim().to_string();
-            self.data.insert("current".into(), json!(cur));
-            self.rows().push(json!({"stage": "confirm", "label": cur, "ok": null}));
-            return true;
-        }
-        if self.last_open("rows") {
-            if let Some(c) = self.re.measure.captures(line) {
-                let last = self.rows().last_mut().unwrap();
-                last["ok"] = json!(true);
-                last["tg"] = json!(f(&c, 1));
-                last["tg_std"] = json!(f(&c, 2));
-                last["pp"] = json!(f(&c, 3));
-                self.rebest();
-                return true;
-            }
-            if let Some(c) = self.re.reject.captures(line) {
-                let err = c[1].trim().to_string();
-                let last = self.rows().last_mut().unwrap();
-                last["ok"] = json!(false);
-                last["error"] = json!(err);
-                return true;
-            }
-        }
-        if let Some(c) = self.re.spec.captures(line) {
-            self.phase("spec");
-            self.data.insert("current".into(), json!(&c[1]));
-            self.data.get_mut("spec_rows").unwrap().as_array_mut().unwrap().push(json!({"name": &c[1], "ok": null}));
-            return true;
-        }
-        if self.data["phase"] == "spec" && self.last_open("spec_rows") {
-            let speed = self.re.spec_speed.captures(line).map(|c| (f(&c, 1), f(&c, 2)));
-            let reject = self.re.reject.captures(line).map(|c| c[1].trim().to_string());
-            let last = self.data.get_mut("spec_rows").unwrap().as_array_mut().unwrap().last_mut().unwrap();
-            if let Some((code, prose)) = speed {
-                last["ok"] = json!(true);
-                last["code"] = json!(code);
-                last["prose"] = json!(prose);
-                return true;
-            }
-            if let Some(err) = reject {
-                last["ok"] = json!(false);
-                last["error"] = json!(err);
-                return true;
-            }
-        }
-        if let Some(c) = self.re.spec_kept.captures(line) {
-            self.phase("spec");
-            self.data.insert("spec".into(), json!(c.get(1).map(|m| m.as_str()).unwrap_or("none")));
-            return true;
-        }
-        if let Some(c) = self.re.validate.captures(line) {
-            self.phase("validate");
-            self.data.insert("context".into(), json!(c[1].parse::<i64>().unwrap_or(0)));
-            self.data.insert("current".into(), json!(format!("context {}", &c[1])));
-            return true;
-        }
-        if line.starts_with("context validated by placement probe") {
-            self.phase("validate");
-            self.data.insert("validated".into(), json!(true));
-            return true;
-        }
-        if line.contains("context not validated") {
-            self.data.insert("validated".into(), json!(false));
-            return true;
-        }
-        false
-    }
-
-    pub fn snapshot(&self) -> Value {
-        let mut snap = self.data.clone();
-        let rows = snap["rows"].as_array().cloned().unwrap_or_default();
-        snap.insert("rows".into(), json!(rows[rows.len().saturating_sub(24)..].to_vec()));
-        Value::Object(snap)
-    }
-}
-
-// --------------------------------------------------------------------------
 // jobs
 
 pub struct JobInner {
@@ -930,9 +636,9 @@ impl App {
         catalog::load(self.cfg.catalog.as_deref())
     }
 
-    pub fn plan(&self, model_id: Option<&str>, quant: Option<&str>, context: i64) -> Result<install::Plan, String> {
+    pub fn plan(&self, model_id: Option<&str>, quant: Option<&str>, context: i64, preset: &str) -> Result<install::Plan, String> {
         let (vram, ram, unified) = self.budget();
-        install::plan_install(&self.models()?, vram, ram, unified, model_id, quant, context, None, None).map_err(|e| e.to_string())
+        install::plan_install(&self.models()?, vram, ram, unified, model_id, quant, context, None, Some(preset)).map_err(|e| e.to_string())
     }
 
     pub fn llama(&self) -> Value {
@@ -952,8 +658,12 @@ impl App {
         })
     }
 
+    fn preset_contexts(model: &Model) -> BTreeMap<&'static str, i64> {
+        presets::all().into_iter().map(|p| (p.name, p.target_context(model.native_ctx, model.practical_ctx))).collect()
+    }
+
     pub fn recommendation(&self) -> Value {
-        let plan = match self.plan(None, None, 0) {
+        let plan = match self.plan(None, None, 0, &self.cfg.preset) {
             Ok(p) => p,
             Err(e) => return json!({"error": e}),
         };
@@ -969,7 +679,7 @@ impl App {
         json!({
             "id": m.id, "name": m.name, "repo": plan.repo, "quant": plan.quant,
             "download_gb": m.quant(&plan.quant), "context": plan.context, "native_ctx": m.native_ctx,
-            "practical_ctx": m.practical_ctx, "max_ctx": fit.max_ctx, "license": m.license,
+            "practical_ctx": m.practical_ctx, "preset_contexts": Self::preset_contexts(m), "max_ctx": fit.max_ctx, "license": m.license,
             "modalities": m.modalities, "moe": m.moe, "looped": m.looped(),
             "params_total_b": m.params_total_b, "params_active_b": m.params_active_b,
             "fit": fit.status, "fit_label": label, "fit_text": text,
@@ -1034,6 +744,7 @@ impl App {
                 "params_active_b": m.params_active_b, "native_ctx": m.native_ctx, "practical_ctx": m.practical_ctx,
                 "license": m.license, "modalities": m.modalities, "tier": catalog::tier_name(m.tier("chat")),
                 "notes": m.notes, "evidence": m.evidence, "default_quant": m.default_quant,
+                "preset_contexts": Self::preset_contexts(m),
                 "manual_rank": manual.and_then(|x| x.get("rank")).cloned().unwrap_or(Value::Null),
                 "manual_noted": manual.map(|x| x.b("noted")).unwrap_or(false),
                 "manual_note": manual.and_then(|x| x.opt("note")).unwrap_or_default(),
@@ -1452,6 +1163,7 @@ impl App {
             o.opt("model").filter(|s| !s.is_empty()).as_deref(),
             o.opt("quant").filter(|s| !s.is_empty()).as_deref(),
             o.i("context"),
+            preset,
         )?;
         let m = plan.model.clone();
         let dest = library::catalog_dest(&self.cfg.models_dir, &m.id, &plan.quant);
@@ -1657,16 +1369,7 @@ impl App {
         let mut tune_args: Vec<String> = Vec::new();
         if let Some(c) = cat {
             let p = presets::get(preset).map_err(JobErr::Failed)?;
-            context = match p.context {
-                Some(pc) => pc.min(c.native_ctx),
-                None => {
-                    if c.practical_ctx > 0 {
-                        c.practical_ctx
-                    } else {
-                        c.native_ctx
-                    }
-                }
-            };
+            context = p.target_context(c.native_ctx, c.practical_ctx);
             tune_args = c.tune_args.clone();
         }
         let dest = PathBuf::from(entry.s("dir"));
@@ -1950,7 +1653,7 @@ impl App {
     fn run_tune(&self, job: &Arc<Job>, cmd: &[String], profile: &Path) -> JobResult {
         job.add_log(&format!("$ {}", cmd.join(" ")));
         let mut c = procs::command(&cmd[0]);
-        c.args(&cmd[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("FLAGTUNE_CHILD", "1");
+        c.args(&cmd[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env(crate::progress::CHILD_ENV, "1");
         procs::new_group(&mut c);
         let mut child = c.spawn().map_err(|e| JobErr::Failed(format!("cannot start the tune: {e}")))?;
         *job.pid.lock().unwrap() = Some(child.id());
@@ -1959,36 +1662,40 @@ impl App {
             procs::terminate(&mut child, Duration::from_secs(8));
         }
         // stderr joins the same stream, line by line.
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let (tx, rx) = std::sync::mpsc::channel::<(bool, String)>();
         let out = child.stdout.take().unwrap();
         let err = child.stderr.take().unwrap();
         let tx2 = tx.clone();
         let t1 = std::thread::spawn(move || {
             for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
-                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                let _ = tx.send((true, String::from_utf8_lossy(&line).into_owned()));
             }
         });
         let t2 = std::thread::spawn(move || {
             for line in BufReader::new(err).split(b'\n').map_while(Result::ok) {
-                let _ = tx2.send(String::from_utf8_lossy(&line).into_owned());
+                let _ = tx2.send((false, String::from_utf8_lossy(&line).into_owned()));
             }
         });
         let mut tail: VecDeque<String> = VecDeque::new();
-        let mut tracker = TuneTracker::new();
+        let mut tracker = crate::progress::Tracker::new();
         job.update(json!({"tune": tracker.snapshot()}));
-        for line in rx {
+        for (stdout, line) in rx {
             let line = line.trim_end_matches('\r').to_string();
+            if stdout {
+                if let Some(event) = crate::progress::parse(&line) {
+                    tracker.apply(event);
+                    job.update(json!({"tune": tracker.snapshot()}));
+                    continue;
+                }
+            }
             tail.push_back(line.clone());
             if tail.len() > 60 {
                 tail.pop_front();
             }
             job.add_log(&line);
-            let changed = tracker.feed(&line);
-            if !line.trim().is_empty() && !tracker.in_report {
+            if !line.trim().is_empty() && !tracker.in_report() {
                 let msg: String = line.trim().chars().take(160).collect();
-                job.update(json!({"message": msg, "tune": tracker.snapshot()}));
-            } else if changed {
-                job.update(json!({"tune": tracker.snapshot()}));
+                job.update(json!({"message": msg}));
             }
         }
         let _ = t1.join();
@@ -1996,6 +1703,9 @@ impl App {
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
         *job.pid.lock().unwrap() = None;
         Self::check_cancel(job)?;
+        if code == crate::cli::LOAD_FAILED {
+            return Err(JobErr::Failed("benchmarks ran, but llama-server could not load the model; no new profile was saved".into()));
+        }
         if code != 0 || !profile.is_file() {
             let text: Vec<String> = tail.into_iter().collect();
             let oom = oom_re().is_match(&text.join("\n"));
@@ -2166,45 +1876,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         let _ = child.wait();
         assert_ne!(unsafe { libc::killpg(pid as libc::pid_t, 0) }, 0, "process group {pid} survived");
-    }
-
-    #[test]
-    fn tracker_follows_a_tune() {
-        let mut t = TuneTracker::new();
-        for l in [
-            "probe    ncmoe=12 ub=512",
-            "  -> fits, 900 MiB free (3.2s)",
-            "preload  ngl=41 ncmoe=12 ub=512 kv=q8_0 fa=on",
-            "screen 1/2  ngl=41 ncmoe=12 ub=512 kv=q8_0 fa=on",
-            "  -> tg 40.5  pp 700  (3.0s)",
-            "screen 2/2  ngl=41 ncmoe=12 ub=256 kv=q8_0 fa=on",
-            "  rejected: llama-bench exited 1 (out of memory)",
-            "confirm  ngl=41 ncmoe=12 ub=512 kv=q8_0 fa=on",
-            "  -> tg 41.2 ± 0.3  pp 710 ± 4",
-        ] {
-            t.feed(l);
-        }
-        let s = t.snapshot();
-        assert_eq!(s["phase"], "confirm");
-        assert_eq!(s["probes"][0]["ok"], true);
-        assert_eq!(s["rows"][1]["ok"], false);
-        assert_eq!(s["best"]["tg"], 41.2);
-        assert_eq!(s["best"]["flag_map"]["ub"], "512");
-        for l in [
-            "flagtune 0.2.0 — m.gguf",
-            "best     ngl=41 ncmoe=12 ub=512 kv=q8_0 fa=on",
-            "         decode   41.2 ± 0.3 tok/s   prefill    710 tok/s",
-            "         stopped: plateau · 96s · 2 screened, 1 confirmed",
-            "context  32768 validated in 6.4s, 1462 MiB VRAM free after load (target 512)",
-        ] {
-            t.feed(l);
-        }
-        let s = t.snapshot();
-        assert_eq!(s["phase"], "report");
-        assert_eq!(s["best"]["final"], true);
-        assert_eq!(s["validated"], true);
-        assert_eq!(s["context"], 32768);
-        assert!(s["stopped"].as_str().unwrap().starts_with("plateau"));
     }
 
     #[test]

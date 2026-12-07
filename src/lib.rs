@@ -22,6 +22,7 @@ pub mod placement;
 pub mod planner;
 pub mod presets;
 pub mod procs;
+mod progress;
 pub mod report;
 pub mod search;
 pub mod serve;

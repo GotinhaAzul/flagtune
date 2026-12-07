@@ -96,7 +96,7 @@ API: `GET /api/agent` (status), `POST /api/agent/install` (a job),
 `done`), `POST /api/agent/sessions/<id>/cancel`, `POST /api/agent/stop`.
 
 During the tune, the job's `tune` field is parsed from the real
-`flagtune tune` output: the phase (`placement` probe, `screen`, `confirm`,
+structured events from the `flagtune tune` child: the phase (`placement` probe, `screen`, `confirm`,
 `validate`, then the report), step i/n, the config being tried, every
 measurement, the placement probes, the best flags and tok/s so far, and whether
 the context was validated.
@@ -108,7 +108,9 @@ the context was validated.
   `downloading`, `verifying`, `tuning`, `starting`, `done`/`error`/`cancelled`)
   with bytes, percent, current file and the tune log tail.
   `{"dry_run": true}` resolves the files and the tune command and downloads
-  nothing. `POST /api/jobs/<id>/cancel` stops the download between chunks (the
+  nothing. Omit `context` to let the server resolve the selected `preset`,
+  just as the CLI does; an explicit context still takes precedence.
+  `POST /api/jobs/<id>/cancel` stops the download between chunks (the
   partial file stays and the next install resumes it with a Range request) or
   kills the tune process group.
 - Files already on disk are checked by size and SHA-256 and reused. Free disk

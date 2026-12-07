@@ -183,6 +183,11 @@ Options for `tune`:
 
 ## Reading the output
 
+A completed benchmark is not proof that the server can load the model. If the
+load check fails at every attempted context, `tune` exits with code 4 and does
+not write or replace `--json`'s profile. If the check did not run (for example
+with `--no-validate`), the report marks the result as not load-checked.
+
 The screen and confirm tables, then:
 
 ```

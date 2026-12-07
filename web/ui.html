@@ -390,13 +390,7 @@ const PRESETS = [
 ];
 const presetDef = (id) => PRESETS.find(p => p.id === id || p.api === id) || PRESETS[1];
 const presetApi = (id) => presetDef(id).api;
-const presetContext = (choice, id) => {
-  const p = presetDef(id || W?.preset);
-  const native = choice?.native_ctx || choice?.practical_ctx || 32768;
-  if (p.id === 'speed') return Math.min(8192, native);
-  if (p.id === 'balanced') return Math.min(65536, native);
-  return Math.min(choice?.practical_ctx || native, native);
-};
+const presetContext = (choice, id) => choice?.preset_contexts?.[presetApi(id || W?.preset)];
 
 const BAR_NAMES = ['speed', 'context', 'precision'];
 /* three cards: the choice between speed, balance and quality, with the context each gives this model */
@@ -582,7 +576,7 @@ async function startJob(path, body, msg) {
   }
 }
 async function startInstall(choice, extra = {}) {
-  const body = { model: choice.id, quant: choice.quant, context: choice.context, start: choice.grade === 'ok', preset: presetApi(W?.preset), ...extra };
+  const body = { model: choice.id, quant: choice.quant, start: choice.grade === 'ok', preset: presetApi(W?.preset), ...extra };
   return startJob('/api/install', body, `Download started: ${shortName(choice.name)}`);
 }
 async function cancelJob() { if (JOB_ID) await act('/api/jobs/' + JOB_ID + '/cancel', {}).catch(() => {}); }
@@ -653,11 +647,13 @@ function finishWizard(to = '#/chat') { W.done = true; W.review = false; saveW();
 function recChoice() {
   const r = S?.recommendation;
   if (!r || r.error) return null;
-  return { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb, practical_ctx: r.practical_ctx, native_ctx: r.native_ctx };
+  return { id: r.id, quant: r.quant, context: r.context, name: r.name, grade: 'ok', download_gb: r.download_gb, preset_contexts: r.preset_contexts };
 }
 function currentChoice() {
   const c = W?.choice || recChoice();
-  return c ? { ...c, context: presetContext(c) } : c;
+  if (!c || c.preset_contexts) return c;
+  const model = MODELS?.models?.find(m => m.id === c.id) || (S?.recommendation?.id === c.id ? S.recommendation : null);
+  return { ...c, preset_contexts: model?.preset_contexts };
 }
 function installedFor(choice) { return choice && (S?.installed || []).find(m => m.catalog_id === choice.id && (!m.quant || m.quant === choice.quant)); }
 function wizardJob() { return JOB && W?.jobId && JOB.id === W.jobId ? JOB : null; }
@@ -885,14 +881,13 @@ $('#v-onboard').addEventListener('click', (e) => {
   const b = e.target.closest('[data-w]');
   if (b && !b.disabled) { wizAction(b.dataset.w, b); return; }
   const pr = e.target.closest('[data-pp]');
-  if (pr) { W.preset = pr.dataset.pp; if (W.choice) W.choice.context = presetContext(W.choice); saveW(); buzz(); render(); return; }
+  if (pr) { W.preset = pr.dataset.pp; saveW(); buzz(); render(); return; }
   const p = e.target.closest('[data-pick]');
   if (p) {
     if (p.getAttribute('aria-disabled') === 'true') { toast('That one does not fit this machine'); return; }
     const m = MODELS.models.find(x => x.id === p.dataset.pick);
     const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
-    W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb, practical_ctx: m.practical_ctx, native_ctx: m.native_ctx };
-    W.choice.context = presetContext(W.choice);
+    W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb, preset_contexts: m.preset_contexts };
     saveW(); render();
   }
 });
@@ -1065,7 +1060,7 @@ async function homeAction(a, b) {
       : { id: r.id, quant: r.quant, context: presetContext(r), name: r.name, grade: 'ok', download_gb: r.download_gb };
     const left = m && m.bytes_total ? gb(m.bytes_total - m.bytes_done) : gbn(choice.download_gb);
     if (!confirm(`Download ${left}? You can cancel; what was downloaded is kept.`)) return;
-    const id = await startInstall(choice);
+    const id = await startInstall(choice, m ? { context: m.context } : {});
     if (id) location.hash = '#/job/' + id;
   }
 }
@@ -1232,7 +1227,7 @@ $('#v-job').addEventListener('click', async (e) => {
     else if (JOB.kind === 'agent') id = await startJob('/api/agent/install', {});
     else if (JOB.kind === 'tune') id = await startJob(`/api/models/${encodeURIComponent(JOB.target)}/tune`, { preset: JOB.options?.preset, start: JOB.start });
     else if (JOB.kind === 'hf') id = await startJob('/api/import/hf', { repo: m.repo, files: (JOB.files || []).map(f => f.path), start: JOB.start });
-    else id = await startInstall({ id: m.id, quant: m.quant, context: m.context, name: m.name, grade: JOB.start ? 'ok' : 'tight' }, { start: JOB.start });
+    else id = await startInstall({ id: m.id, quant: m.quant, context: m.context, name: m.name, grade: JOB.start ? 'ok' : 'tight' }, { start: JOB.start, context: JOB.options?.context });
     if (id) location.hash = '#/job/' + id;
   }
 });
@@ -1308,15 +1303,14 @@ function profileTarget() {
     const inst = (S?.installed || []).find(x => x.id === id);
     if (!inst) return null;
     const cm = (MODELS?.models || []).find(x => x.id === inst.catalog_id);
-    const native = cm?.native_ctx || inst.native_ctx || inst.max_ctx || inst.context;
-    return { mode: 'tune', id, name: inst.name, face: inst.catalog_id, inst, preset: inst.preset, choice: { native_ctx: native, practical_ctx: cm?.practical_ctx || native } };
+    return { mode: 'tune', id, name: inst.name, face: inst.catalog_id, inst, preset: inst.preset, choice: cm };
   }
   const cm = (MODELS?.models || []).find(x => x.id === id);
   if (!cm) return MODELS ? null : { loading: true };
   const asked = params.get('quant');
   const q = (asked && cm.quants.find(x => x.quant === asked)) || cm.quants.find(x => x.quant === cm.quant) || cm.quants[0];
   return { mode: 'install', id, name: cm.name, face: cm.id, model: cm, q,
-    choice: { id: cm.id, quant: q.quant, name: cm.name, grade: q.grade, download_gb: q.download_gb, native_ctx: cm.native_ctx, practical_ctx: cm.practical_ctx } };
+    choice: { id: cm.id, quant: q.quant, name: cm.name, grade: q.grade, download_gb: q.download_gb, preset_contexts: cm.preset_contexts } };
 }
 function renderProfile() {
   const t = profileTarget();
@@ -1346,7 +1340,7 @@ $('#v-profile').addEventListener('click', async (e) => {
   b.disabled = true;
   let id;
   if (t.mode === 'tune') id = await startJob(`/api/models/${encodeURIComponent(t.id)}/tune`, { preset: presetApi(PROF.preset), start: true }, `Tuning ${shortName(t.name)} (${presetDef(PROF.preset).label})`);
-  else id = await startInstall({ ...t.choice, context: presetContext(t.choice, PROF.preset) }, { preset: presetApi(PROF.preset) });
+  else id = await startInstall(t.choice, { preset: presetApi(PROF.preset) });
   b.disabled = false;
   if (id) location.hash = '#/job/' + id;
 });

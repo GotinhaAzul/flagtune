@@ -21,11 +21,13 @@ use crate::paths;
 use crate::placement::{self, FrontierOpts};
 use crate::planner::{build, fit_context, usable_vram_mib, BuildOpts, Candidate};
 use crate::presets;
+use crate::progress::{self, Event, Progress};
 use crate::report::{self, ReportInput, VERSION};
 use crate::search::{self, Clock};
 use crate::serve;
 
 const DEFAULT_BUDGET: i64 = 300;
+pub(crate) const LOAD_FAILED: i32 = 4;
 
 #[derive(Parser)]
 #[command(
@@ -718,6 +720,7 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
         println!("{msg}");
         let _ = std::io::stdout().flush();
     };
+    let mut progress = Progress::new(&mut say, std::env::var_os(progress::CHILD_ENV).as_deref() == Some(std::ffi::OsStr::new("1")));
     let mut server_extra: Vec<String> = Vec::new();
     if a.no_op_offload {
         server_extra.push("--no-op-offload".into());
@@ -737,26 +740,44 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
             timeout: a.max_seconds.min(120) as u64,
         };
         let template = plan.candidates[0].clone();
-        placement_rows =
-            placement::find_frontier(&model.path, plan.context, &template, &ncmoe_values, &ubatch_values, &fo, &mut say, &context::probe);
+        placement_rows = placement::find_frontier_with_progress(
+            &model.path,
+            plan.context,
+            &template,
+            &ncmoe_values,
+            &ubatch_values,
+            &fo,
+            &mut progress,
+            &context::probe,
+        );
         let feasible = placement::feasible(&placement_rows);
         if !feasible.is_empty() {
             plan.candidates = feasible.iter().map(|row| template.with_placement(row.ncmoe, row.ubatch)).collect();
-            say(&format!("placement: {} feasible pair(s), benchmarking those", feasible.len()));
+            progress.note(&format!("placement: {} feasible pair(s), benchmarking those", feasible.len()));
         } else {
-            say("placement: no pair loaded, falling back to the arithmetic plan");
+            progress.note("placement: no pair loaded, falling back to the arithmetic plan");
         }
     }
     let tune_budget = (a.max_seconds as f64 - start.elapsed().as_secs_f64()).max(20.0);
     let refine = |c: &Candidate| if a.threads.is_some() { vec![] } else { crate::planner::thread_variants(&model, &hw, c) };
-    let outcome =
-        search::tune_with(&engine as &dyn Engine, &model.path, &plan.candidates, &preset, tune_budget, &mut say, &Clock::real(), &refine);
+    let outcome = search::tune_with_progress(
+        &engine as &dyn Engine,
+        &model.path,
+        &plan.candidates,
+        &preset,
+        tune_budget,
+        &mut progress,
+        &Clock::real(),
+        &refine,
+    );
 
     let mut probe: Option<ProbeResult> = None;
     let best_cand: Option<Candidate> = outcome.best.as_ref().map(|b| b.cand.clone());
     let mut final_cand = best_cand.clone();
     let mut final_ctx = plan.context;
-    let matched = best_cand.as_ref().and_then(|b| placement_rows.iter().find(|r| r.ok && r.ncmoe == b.ncmoe && r.ubatch == b.ubatch));
+    let matched = best_cand
+        .as_ref()
+        .and_then(|best| placement_rows.iter().find(|row| row.ok && plan.candidates[0].with_placement(row.ncmoe, row.ubatch) == *best));
     if let Some(m) = matched {
         probe = Some(ProbeResult {
             ok: true,
@@ -766,23 +787,32 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
             load_s: m.load_s,
             ..Default::default()
         });
-        say(&format!("context validated by placement probe ({:.1}s)", m.load_s));
+        progress.note(&format!("context validated by placement probe ({:.1}s)", m.load_s));
     } else if let (false, Some(best), true) = (a.no_validate, best_cand.as_ref(), hw.has_gpu()) {
         if start.elapsed().as_secs_f64() + 20.0 <= a.max_seconds as f64 * 1.25 {
             match find_binary(a.llama_bin.as_deref(), "llama-server") {
                 Ok(_) => {
-                    say(&format!("validate context {}  {}", plan.context, best.label()));
+                    progress.emit(Event::Context { context: plan.context, validated: None, free_mib: None, error: None });
+                    progress.note(&format!("validate context {}  {}", plan.context, best.label()));
                     let (p, c, x) =
                         context::validate(&model.path, best, plan.context, 300, a.llama_bin.as_deref(), &server_extra, &context::probe);
                     probe = Some(p);
                     final_cand = Some(c);
                     final_ctx = x;
                 }
-                Err(e) => say(&format!("note: context not validated ({e})")),
+                Err(e) => progress.note(&format!("note: context not validated ({e})")),
             }
         } else {
-            say("note: budget spent, context not validated");
+            progress.note("note: budget spent, context not validated");
         }
+    }
+    if let Some(p) = &probe {
+        progress.emit(Event::Context {
+            context: final_ctx,
+            validated: Some(p.ok),
+            free_mib: p.ok.then_some(p.vram_free_mib),
+            error: (!p.ok).then(|| p.error.clone()),
+        });
     }
     let mut spec_outcome: Option<crate::spec::SpecOutcome> = None;
     let loaded = probe.as_ref().map(|p| p.ok).unwrap_or(!hw.has_gpu());
@@ -794,24 +824,25 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
             Ok(server) => {
                 let cfgs = crate::spec::configs(&model, &crate::spec::supported_types(&crate::spec::server_help(&server)));
                 if cfgs.is_empty() {
-                    say("note: this llama-server has no speculative decoding to try");
+                    progress.note("note: this llama-server has no speculative decoding to try");
                 } else {
                     let measure_ctx = final_ctx.min(crate::spec::MEASURE_CTX);
                     let measure = |cfg: &crate::spec::SpecConfig| {
                         crate::spec::measure_server(&server, &model.path, fc, measure_ctx, &server_extra, cfg, 300)
                     };
-                    let mut o = crate::spec::choose(&cfgs, budget, &measure, &mut say);
+                    let mut o = crate::spec::choose_with_progress(&cfgs, budget, &measure, &mut progress);
                     // A draft head needs memory: it must still load at the full context.
                     if let Some(ch) = o.chosen.clone().filter(|ch| cfgs.iter().any(|c| c.name == ch.name && c.needs_memory)) {
                         let mut args = server_extra.clone();
                         args.extend(ch.args.iter().cloned());
-                        say(&format!("validate context {}  {} + {}", final_ctx, fc.label(), ch.name));
+                        progress.note(&format!("validate context {}  {} + {}", final_ctx, fc.label(), ch.name));
                         let p = context::probe(&model.path, fc, final_ctx, 300, a.llama_bin.as_deref(), &args);
                         let ok = p.ok && (p.vram_free_mib == 0 || p.vram_free_mib >= preset.headroom_mib);
                         if ok {
                             probe = Some(p);
                         } else {
-                            say(&format!("  -> {} does not fit at {}; keeping the best that needs no memory", ch.name, final_ctx));
+                            progress
+                                .note(&format!("  -> {} does not fit at {}; keeping the best that needs no memory", ch.name, final_ctx));
                             o.chosen = o
                                 .rows
                                 .iter()
@@ -826,14 +857,15 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
                                 .cloned();
                         }
                     }
+                    progress.emit(Event::SpecChoice { name: o.chosen.as_ref().map_or("none", |c| c.name.as_str()).into() });
                     match &o.chosen {
-                        Some(c) => say(&format!("spec: {} kept, {:+.0}% overall", c.name, (c.gain - 1.0) * 100.0)),
-                        None => say("spec: no speculative type paid off; serving without it"),
+                        Some(c) => progress.note(&format!("spec: {} kept, {:+.0}% overall", c.name, (c.gain - 1.0) * 100.0)),
+                        None => progress.note("spec: no speculative type paid off; serving without it"),
                     }
                     spec_outcome = Some(o);
                 }
             }
-            Err(e) => say(&format!("note: speculative decoding not measured ({e})")),
+            Err(e) => progress.note(&format!("note: speculative decoding not measured ({e})")),
         }
     }
     let mut final_extra = server_extra.clone();
@@ -853,16 +885,27 @@ fn tune_cmd(model_arg: String, mut a: TuneOpts, local_mode: bool) -> i32 {
         placement: &placement_rows,
         spec: spec_outcome.as_ref(),
     };
+    progress.emit(Event::Report {
+        best: outcome.best.as_ref().map(|m| progress::winner(final_cand.as_ref().unwrap_or(&m.cand), m)),
+        stopped: format!(
+            "{} · {:.0}s · {} screened, {} confirmed",
+            outcome.stopped, outcome.elapsed_s, outcome.screened, outcome.confirmed
+        ),
+    });
     println!();
     println!("{}", report::report(&input));
+    if outcome.best.is_none() {
+        return 3;
+    }
+    if probe.as_ref().is_some_and(|p| !p.ok) {
+        eprintln!("flagtune: benchmark measured; load validation failed, no profile saved");
+        return LOAD_FAILED;
+    }
     if let Some(j) = &a.json {
         if let Err(e) = report::write_json(&paths::expand_user(j), &report::as_json(&input)) {
             return err(format!("cannot write {j}: {e}"));
         }
         println!("\nprofile written to {j}");
-    }
-    if outcome.best.is_none() {
-        return 3;
     }
     0
 }

@@ -10,6 +10,7 @@ use crate::context::{ProbeFn, ProbeResult};
 use crate::gguf::ModelInfo;
 use crate::hardware::Hardware;
 use crate::planner::{Candidate, Plan};
+use crate::progress::{Event, Progress};
 
 #[derive(Debug, Clone, Default)]
 pub struct PlacementRow {
@@ -60,6 +61,20 @@ pub fn find_frontier(
     say: &mut dyn FnMut(&str),
     probe_fn: &ProbeFn,
 ) -> Vec<PlacementRow> {
+    find_frontier_with_progress(model_path, context, template, ncmoe_values, ubatch_values, o, &mut Progress::new(say, false), probe_fn)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn find_frontier_with_progress(
+    model_path: &str,
+    context: i64,
+    template: &Candidate,
+    ncmoe_values: &[i64],
+    ubatch_values: &[i64],
+    o: &FrontierOpts,
+    progress: &mut Progress<'_>,
+    probe_fn: &ProbeFn,
+) -> Vec<PlacementRow> {
     let mut rows: Vec<PlacementRow> = Vec::new();
     let mut probes = 0usize;
     let start = Instant::now();
@@ -67,7 +82,8 @@ pub fn find_frontier(
 
     let mut try_one = |ncmoe: i64, ub: i64, rows: &mut Vec<PlacementRow>, probes: &mut usize| -> bool {
         let cand = template.with_placement(ncmoe, ub);
-        say(&format!("probe    ncmoe={ncmoe} ub={ub}"));
+        progress.emit(Event::Probe { ncmoe, ubatch: ub });
+        progress.note(&format!("probe    ncmoe={ncmoe} ub={ub}"));
         let res: ProbeResult = probe_fn(model_path, &cand, context, o.timeout, o.bin_dir, o.server_args);
         *probes += 1;
         let ok = res.ok && (res.vram_free_mib == 0 || res.vram_free_mib >= o.headroom_mib);
@@ -80,10 +96,11 @@ pub fn find_frontier(
         };
         let row = PlacementRow { ncmoe, ubatch: ub, ok, vram_free_mib: res.vram_free_mib, load_s: res.load_s, error };
         if ok {
-            say(&format!("  -> fits, {} MiB free ({:.1}s)", row.vram_free_mib, row.load_s));
+            progress.note(&format!("  -> fits, {} MiB free ({:.1}s)", row.vram_free_mib, row.load_s));
         } else {
-            say(&format!("  -> {}", if row.error.is_empty() { "failed" } else { &row.error }));
+            progress.note(&format!("  -> {}", if row.error.is_empty() { "failed" } else { &row.error }));
         }
+        progress.emit(Event::ProbeResult { ok, free_mib: row.vram_free_mib, load_s: row.load_s, error: row.error.clone() });
         rows.push(row);
         ok
     };
