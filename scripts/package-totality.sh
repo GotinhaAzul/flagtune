@@ -13,7 +13,14 @@ case "$triple" in
   *) echo "Unsupported Totality release target: $triple" >&2; exit 1 ;;
 esac
 
-source="${TOTALITY_SOURCE:-$repo/target/totality-source}"
+# The Rust cache can restore a partial checkout alongside build artifacts.
+# Keep CI source fresh without changing the local checkout or build cache.
+if [[ -z "${TOTALITY_SOURCE:-}" && "${GITHUB_ACTIONS:-}" == true ]]; then
+  source="$(mktemp -d)"
+  trap 'rm -rf -- "$source"' EXIT
+else
+  source="${TOTALITY_SOURCE:-$repo/target/totality-source}"
+fi
 if [[ ! -e "$source/.git" ]]; then
   if [[ -n "${TOTALITY_SOURCE:-}" ]]; then
     echo "TOTALITY_SOURCE must be a checkout of the pinned Totality revision." >&2
