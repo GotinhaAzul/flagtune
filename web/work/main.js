@@ -5,6 +5,7 @@ import { MAX_XLSX_BYTES, mountSpreadsheet, openSpreadsheet, spreadsheetContext }
 import { mountPdfPageEditor } from '/work/pdf-pages.js';
 
 const $ = id => document.getElementById(id);
+if (typeof spriteSvg === 'function') $('work-mark').innerHTML = spriteSvg({ sprite: 'radio', color: '#9a7cff' });
 const emptyDocument = () => ({ bytes: null, handle: null, hash: null, doc: null, loading: null, entry: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null, book: null, selection: null });
 const openDocuments = [];
 let file = emptyDocument();
@@ -131,6 +132,7 @@ async function model() {
   if (!response.ok) throw new Error('Could not check the local model.');
   const data = await response.json();
   $('model').textContent = data.ok && data.model ? 'Local model ready' : data.state === 'starting' ? 'Local model loading…' : 'No local model running';
+  $('model').classList.toggle('ok', Boolean(data.ok && data.model));
   return data;
 }
 
@@ -189,12 +191,15 @@ function positionInline() {
   const visible = selectionBoxes().find(q =>
     sheet.top + q.bottom >= Math.max(viewer.top, 0) && sheet.top + q.top < Math.min(viewer.bottom, innerHeight));
   if (!visible) { box.hidden = true; return; }
+  box.style.maxWidth = Math.max(0, viewer.width - 16) + 'px';
   box.hidden = false;
   const width = box.offsetWidth, height = box.offsetHeight;
   const middle = sheet.left + (visible.left + visible.right)/2;
+  const edge = Math.max(10, viewer.left + 8);
+  const right = Math.max(edge, Math.min(innerWidth - 10, viewer.right - 8) - width);
   let y = sheet.top + visible.top - height - 8;
-  if (y < 10) y = sheet.top + visible.bottom + 8;
-  box.style.left = Math.max(10, Math.min(innerWidth - width - 10, middle - width/2)) + 'px';
+  if (y < viewer.top) y = sheet.top + visible.bottom + 8;
+  box.style.left = Math.max(edge, Math.min(right, middle - width/2)) + 'px';
   box.style.top = Math.max(10, Math.min(innerHeight - height - 10, y)) + 'px';
 }
 
@@ -505,7 +510,11 @@ function showPanel(next, toggle = true, rerender = true) {
   $('chat-tab').setAttribute('aria-expanded', String(panel === 'chat'));
   $('comments-tab').setAttribute('aria-expanded', String(panel === 'comments'));
   $('work-error').hidden = !$('work-error').textContent || panel === 'comments';
-  if (panel === 'chat') { sideChat.refresh(); $('side-chat').querySelector('textarea, input')?.focus(); }
+  if (panel === 'chat') {
+    sideChat.refresh();
+    // Opening the panel on touch should not immediately cover it with a keyboard.
+    if (matchMedia('(pointer: fine)').matches) $('work-chat-input').focus({ preventScroll: true });
+  }
   if (rerender && file.doc && !busy) void task(() => render({ preserveSelection: true }));
 }
 $('chat-tab').addEventListener('click', () => showPanel('chat'));

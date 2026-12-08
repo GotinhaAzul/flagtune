@@ -135,6 +135,29 @@ def smoke(binary):
                     page.locator("#pdf-pages-undo").click()
                     expect(page.locator("#notice")).to_have_text("The original bytes were restored.")
                     assert read_doc(page, "plans.pdf") == pdf
+
+                    # Narrow touch viewport: entering chat should leave the document
+                    # visible and the composer reachable without summoning the keyboard.
+                    narrow = browser.new_page(
+                        viewport={"width": 390, "height": 780}, is_mobile=True, has_touch=True, color_scheme="light",
+                    )
+                    narrow.add_init_script(f"({OPFS})({inputs})")
+                    narrow.goto(base + "/work")
+                    narrow.get_by_role("button", name="Choose folder").click()
+                    narrow.get_by_role("button", name="Open file").click()
+                    narrow.get_by_role("button", name="summary.pdf", exact=True).click()
+                    expect(narrow.locator("#text-layer")).to_contain_text("Quarterly revenue")
+                    narrow.get_by_role("button", name="Chat", exact=True).click()
+                    chat_input = narrow.get_by_role("textbox", name="Ask about the documents")
+                    expect(chat_input).to_be_in_viewport()
+                    expect(narrow.locator("#viewer")).to_be_in_viewport()
+                    expect(chat_input).not_to_be_focused()
+                    narrow.wait_for_function("document.fonts.check('14px Geist')")
+                    assert narrow.locator("body").evaluate("(e) => getComputedStyle(e).color") == "rgb(27, 23, 48)"
+                    chat_input.fill("Compare @budg")
+                    expect(narrow.get_by_role("option", name="@budget", exact=False)).to_be_in_viewport()
+                    chat_input.press("Enter")
+                    expect(chat_input).to_have_value("Compare @budget ")
                     browser.close()
                 print("Work editors passed: XLSX selection, formula and cached result, sheet tabs, cross-format mentions, original save and exact undo; PDF rotate, reorder, remove, save and exact undo.")
             finally:

@@ -192,9 +192,13 @@ function create(tag, attributes = {}, content = '') {
 
 export function mountDocumentChat(panel, { getDocuments, getModel, complete }) {
   panel.classList.add('work-chat');
-  const heading = create('h2', {}, 'Chat');
+  const head = create('header', { class: 'work-chat-head' });
+  const heading = create('h2', {}, 'Document chat');
+  const mark = create('span', { class: 'work-chat-mark', 'aria-hidden': 'true' });
+  const label = create('span', { class: 'work-chat-local' }, 'Local');
+  head.append(mark, heading, label);
   const log = create('div', { id: 'work-chat-log', class: 'work-chat-log', role: 'log', 'aria-label': 'Document chat messages' });
-  const empty = create('p', { class: 'work-chat-empty muted' }, 'No messages yet.');
+  const empty = create('p', { class: 'work-chat-empty muted' }, 'No messages yet');
   const form = create('form', { class: 'work-chat-form' });
   const composer = create('div', { class: 'work-chat-composer' });
   const textarea = create('textarea', {
@@ -204,12 +208,20 @@ export function mountDocumentChat(panel, { getDocuments, getModel, complete }) {
   const options = create('ul', {
     id: 'work-chat-mentions', class: 'work-chat-mentions', role: 'listbox', 'aria-label': 'Work files', hidden: '',
   });
-  const send = create('button', { id: 'work-chat-send', class: 'primary', type: 'submit' }, 'Send');
+  const send = create('button', { id: 'work-chat-send', class: 'pri work-chat-send', type: 'submit', 'aria-label': 'Send', title: 'Send' });
+  const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  arrow.setAttribute('class', 'icon');
+  arrow.setAttribute('viewBox', '0 0 24 24');
+  arrow.setAttribute('aria-hidden', 'true');
+  const shaft = document.createElementNS(arrow.namespaceURI, 'path');
+  shaft.setAttribute('d', 'M12 19V5m-6 6 6-6 6 6');
+  arrow.append(shaft);
+  send.append(arrow);
   const status = create('p', { class: 'work-chat-status', role: 'status' });
   composer.append(textarea, send, options);
-  form.append(composer, status);
+  form.append(status, composer);
   log.append(empty);
-  panel.replaceChildren(heading, log, form);
+  panel.replaceChildren(head, log, form);
   let busy = false;
   let revision = 0;
   let history = [];
