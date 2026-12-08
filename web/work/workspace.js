@@ -1,0 +1,67 @@
+// The folder picker grants browser file capabilities. The index stores names
+// and handles only; PDF bytes are read after an explicit open or mention.
+import { documentAlias } from '/work/chat.js';
+
+const MAX_ENTRIES = 2000;
+const MAX_PDFS = 250;
+const MAX_DEPTH = 8;
+const isPdf = name => /\.pdf$/i.test(name);
+const hidden = name => name.startsWith('.');
+
+function finish(name, entries, limited) {
+  const paths = [...entries].sort((a, b) =>
+    a.relativePath.localeCompare(b.relativePath, 'en', { sensitivity: 'base' }) ||
+    a.relativePath.localeCompare(b.relativePath, 'en'));
+  const used = new Set();
+  for (const entry of paths) {
+    const base = documentAlias(entry.name);
+    let alias = base, suffix = 2;
+    while (used.has(alias)) alias = `${base.slice(0, 44)}_${suffix++}`;
+    used.add(alias);
+    entry.alias = alias;
+  }
+  return { name, entries: paths, limited };
+}
+
+export async function workspaceFromHandle(handle) {
+  const entries = [];
+  const folders = [{ directory: handle, prefix: '', depth: 0 }];
+  let seen = 0, limited = false;
+  while (folders.length && seen < MAX_ENTRIES && entries.length < MAX_PDFS) {
+    const { directory, prefix, depth } = folders.shift();
+    try {
+      for await (const item of directory.values()) {
+        if (++seen > MAX_ENTRIES || entries.length >= MAX_PDFS) { limited = true; break; }
+        if (hidden(item.name)) continue;
+        const relativePath = prefix + item.name;
+        if (item.kind === 'directory') {
+          if (depth < MAX_DEPTH) folders.push({ directory: item, prefix: relativePath + '/', depth: depth + 1 });
+          else limited = true;
+        } else if (item.kind === 'file' && isPdf(item.name)) {
+          entries.push({ name: item.name, relativePath, handle: item, getFile: () => item.getFile() });
+        }
+      }
+    } catch (error) {
+      // A root denial should not unlock an empty Work session.
+      if (depth === 0) throw error;
+      limited = true;
+    }
+  }
+  return finish(handle.name, entries, limited || folders.length > 0);
+}
+
+export function workspaceFromFiles(files) {
+  if (!files.length) throw new Error('Choose a folder that contains files.');
+  const name = files[0].webkitRelativePath.split('/')[0];
+  if (!name || !files[0].webkitRelativePath.includes('/')) throw new Error('This browser did not grant a folder.');
+  const entries = [];
+  let limited = false;
+  for (let i = 0; i < files.length; i++) {
+    if (i >= MAX_ENTRIES || entries.length >= MAX_PDFS) { limited = true; break; }
+    const file = files[i], [root, ...parts] = file.webkitRelativePath.split('/');
+    if (root !== name || !parts.length || parts.some(hidden) || !isPdf(file.name)) continue;
+    if (parts.length > MAX_DEPTH + 1) { limited = true; continue; }
+    entries.push({ name: file.name, relativePath: parts.join('/'), handle: null, getFile: async () => file });
+  }
+  return finish(name, entries, limited);
+}

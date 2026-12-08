@@ -35,6 +35,7 @@ const EXPORT_FILES: &[(&str, &str)] = &[
 ];
 
 pub struct Request {
+    pub peer_loopback: bool,
     pub method: String,
     pub path: String,
     pub query: Vec<(String, String)>,
@@ -73,7 +74,7 @@ fn pct_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn read_request(stream: &mut BufReader<TcpStream>, local_port: u16) -> Result<Option<Request>, String> {
+fn read_request(stream: &mut BufReader<TcpStream>, local_port: u16, peer_loopback: bool) -> Result<Option<Request>, String> {
     let mut line = String::new();
     if stream.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
         return Ok(None);
@@ -106,7 +107,7 @@ fn read_request(stream: &mut BufReader<TcpStream>, local_port: u16) -> Result<Op
             (pct_decode(k), pct_decode(v))
         })
         .collect();
-    let mut req = Request { method, path: pct_decode(&path), query, headers, body: Vec::new(), local_port };
+    let mut req = Request { method, path: pct_decode(&path), query, headers, body: Vec::new(), local_port, peer_loopback };
     let len: usize = req.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     if len > MAX_GATEWAY_BODY {
         return Err("body too large".into());
@@ -201,10 +202,11 @@ pub fn serve(listener: TcpListener, app: Arc<App>, stop: Arc<AtomicBool>) {
 
 fn handle(stream: TcpStream, app: &Arc<App>) {
     let local_port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
+    let peer_loopback = stream.peer_addr().is_ok_and(|a| a.ip().is_loopback());
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let Ok(mut out) = stream.try_clone() else { return };
     let mut reader = BufReader::new(stream);
-    let req = match read_request(&mut reader, local_port) {
+    let req = match read_request(&mut reader, local_port, peer_loopback) {
         Ok(Some(r)) => r,
         Ok(None) => return,
         Err(e) => {
@@ -232,16 +234,47 @@ fn hidden(app: &App, path: &str) -> bool {
     app.cfg.api_only && !(path.starts_with("/v1/") || path == "/v1" || path == "/health")
 }
 
+include!(concat!(env!("OUT_DIR"), "/work_assets.rs"));
+
+fn work_page(req: &Request, r: &mut Resp) {
+    if !local_browser_request(req) {
+        return r.json(404, &json!({"error": "not found"}));
+    }
+    let security = [
+        ("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".into()),
+        ("Referrer-Policy", "no-referrer".into()),
+    ];
+    match req.path.as_str() {
+        "/work" | "/work/" => r.bytes(200, include_bytes!("../web/work/index.html"), "text/html; charset=utf-8", &security),
+        "/work/main.js" => r.bytes(200, include_bytes!("../web/work/main.js"), "text/javascript; charset=utf-8", &security),
+        "/work/editor.js" => r.bytes(200, include_bytes!("../web/work/editor.js"), "text/javascript; charset=utf-8", &security),
+        "/work/workspace.js" => r.bytes(200, include_bytes!("../web/work/workspace.js"), "text/javascript; charset=utf-8", &security),
+        "/work/chat.js" => r.bytes(200, include_bytes!("../web/work/chat.js"), "text/javascript; charset=utf-8", &security),
+        "/work/chat.css" => r.bytes(200, include_bytes!("../web/work/chat.css"), "text/css; charset=utf-8", &security),
+        "/work/style.css" => r.bytes(200, include_bytes!("../web/work/style.css"), "text/css; charset=utf-8", &security),
+        path => {
+            if let Some((_, mime, bytes)) = WORK_ASSETS.iter().find(|(name, _, _)| *name == path) {
+                return r.bytes(200, bytes, mime, &security);
+            }
+            r.json(404, &json!({"error": "PDF assets not bundled; see docs/work.md"}));
+        }
+    }
+}
+
 /// The agent can edit files, so it must not be reachable via a LAN listener
 /// or through a web page using a non-local DNS name for this machine.
 fn local_agent_request(app: &App, req: &Request) -> bool {
+    app.agent.local() && local_browser_request(req)
+}
+
+fn local_browser_request(req: &Request) -> bool {
     let Some(host) = req.header("Host") else { return false };
     let port = req.local_port;
     let valid = [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")]
         .iter()
         .any(|name| name.eq_ignore_ascii_case(host));
     let origin = req.header("Origin").is_none_or(|origin| origin.eq_ignore_ascii_case(&format!("http://{host}")));
-    app.agent.local() && valid && origin
+    req.peer_loopback && valid && origin
 }
 
 fn base_url(req: &Request) -> String {
@@ -293,6 +326,9 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
     let path = req.path.as_str();
     if hidden(app, path) || (path.starts_with("/api/agent/") || path == "/api/agent") && !local_agent_request(app, req) {
         return r.json(404, &json!({"error": "not found"}));
+    }
+    if path == "/work" || path.starts_with("/work/") {
+        return work_page(req, r);
     }
     match path {
         "/" | "/index.html" => return r.bytes(200, UI_HTML, "text/html; charset=utf-8", &[]),

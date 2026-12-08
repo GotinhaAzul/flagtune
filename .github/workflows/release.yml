@@ -112,6 +112,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Stage offline Work PDF assets
+        run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - name: tauri cli
         run: npm install -g @tauri-apps/cli@2
       - uses: tauri-apps/tauri-action@v0
@@ -140,6 +142,11 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Stage offline Work PDF assets
+        run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - name: build (no window, no WebView dependency)
         run: cargo build --release --locked --no-default-features
       - name: build pinned Totality companion

@@ -202,6 +202,14 @@ off on a LAN bind.
 
 Onboarding, agent mode, API and the model sheet: [docs/web-ui.md](docs/web-ui.md).
 
+## Work with a PDF
+
+Open **Work**, select a passage, and write a comment or ask the running local
+model for a suggestion. Save it as a PDF highlight with a comment. On browsers
+that support writing to a file you open, you can save to the original and
+undo the last save while the PDF is open. Other browsers download an annotated
+copy. [Details and limits](docs/work.md).
+
 ## Let your agent set it up
 
 Paste this into a coding agent with shell access:

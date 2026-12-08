@@ -1,0 +1,44 @@
+name: Work PDF smoke
+
+on:
+  pull_request:
+    paths:
+      - 'web/work/**'
+      - 'web/ui.html'
+      - 'src/web.rs'
+      - 'build.rs'
+      - 'tests/work_pdf_smoke.py'
+      - '.github/workflows/work-pdf.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  work-pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci --prefix web/work --ignore-scripts --omit=optional
+      - run: cargo build --locked --no-default-features
+      - name: Verify PDF selection, local prompt, save and undo in Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+        run: |
+          python -m pip install 'playwright==1.60.0'
+          if command -v google-chrome >/dev/null; then
+            export CHROMIUM_BIN="$(command -v google-chrome)"
+          else
+            python -m playwright install --with-deps chromium --only-shell
+          fi
+          python tests/work_pdf_smoke.py target/debug/flagtune

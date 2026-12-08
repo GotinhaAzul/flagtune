@@ -1,0 +1,10 @@
+{
+  "name": "flagtune-work-pdf-assets",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pinned offline PDF viewer and annotation assets bundled into Flagtune.",
+  "dependencies": {
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
+  }
+}

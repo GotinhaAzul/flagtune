@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work · Flagtune</title>
+<link rel="stylesheet" href="/work/vendor/pdf.css">
+<link rel="stylesheet" href="/work/style.css">
+<link rel="stylesheet" href="/work/chat.css">
+<script src="/work/vendor/pdf-lib.js" defer></script>
+<script type="module" src="/work/main.js"></script>
+</head>
+<body>
+<header class="top">
+  <a href="/" class="home">← Flagtune</a>
+  <div><strong>Work</strong><span class="badge">PDF preview</span></div>
+  <div class="top-actions" id="work-controls" hidden>
+    <span id="model" class="muted">Local model</span>
+    <button id="change-folder" title="Change work folder">Folder</button>
+    <button id="chat-tab" aria-controls="side-chat" aria-expanded="false">Chat</button>
+    <button id="comments-tab" aria-controls="comments" aria-expanded="false">Comments</button>
+  </div>
+</header>
+<section id="workspace-gate" class="workspace-gate" aria-label="Work folder">
+  <div>
+    <h1>Choose a work folder</h1>
+    <p class="muted">Work uses only the files in the folder you choose.</p>
+    <button id="choose-folder" class="primary" disabled>Choose folder</button>
+    <p id="folder-status" role="status" aria-live="polite"></p>
+  </div>
+</section>
+<input id="folder-input" type="file" webkitdirectory multiple hidden>
+<main id="work-layout" data-panel="none" hidden>
+  <section class="document" aria-label="PDF document">
+    <div class="bar">
+      <button id="open" class="primary" disabled>Open PDF</button>
+      <strong id="filename">No PDF open</strong>
+      <div id="pdf-tabs" aria-label="Open PDFs"></div>
+      <div id="pager" class="pager" hidden>
+        <button id="prev" aria-label="Previous page">←</button><span id="page-number"></span><button id="next" aria-label="Next page">→</button>
+      </div>
+    </div>
+    <p id="work-error" role="alert" hidden></p>
+    <div id="browse-files" aria-label="PDF files in this folder" hidden></div>
+    <div id="viewer" class="viewer">
+      <div id="empty" class="empty"><h1 id="workspace-name">Work folder</h1><p id="workspace-summary"></p></div>
+      <div id="sheet" class="sheet" hidden><canvas id="canvas" aria-label="Rendered PDF page"></canvas><div id="marks"></div><div id="text-layer" class="textLayer"></div></div>
+    </div>
+  </section>
+  <section id="side-chat" aria-label="Document chat" hidden></section>
+  <aside id="comments" aria-label="Work comments" hidden>
+    <h2>Comment on a passage</h2>
+    <p class="muted">Select text in the PDF. Only that selection and your request go to the local model.</p>
+    <blockquote id="selection">No text selected.</blockquote>
+    <label for="ask">Request <span class="muted">(optional)</span></label>
+    <textarea id="ask" maxlength="1000" rows="3" placeholder=""></textarea>
+    <button id="generate" disabled>Ask local AI</button>
+    <label for="note">Comment to save</label>
+    <textarea id="note" maxlength="4000" rows="5" placeholder=""></textarea>
+    <div class="buttons"><button id="save" class="primary" disabled>Save highlight</button><button id="undo" disabled>Undo last save</button></div>
+    <p id="save-mode" class="muted">The original stays unchanged until you save.</p>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <ul id="saved-notes" aria-label="Saved comments on this page"></ul>
+    <details><summary>PDF support</summary><p>Text PDFs only for selection; image-only pages are viewable, with no OCR yet. Work adds a highlight and comment, not a rewrite of the page text. Protected PDFs cannot be edited. <a href="/work/vendor/PDFJS-LICENSE.txt">PDF.js license</a> · <a href="/work/vendor/PDFLIB-LICENSE.txt">pdf-lib license</a></p></details>
+  </aside>
+</main>
+<section id="inline-work" aria-label="Rewrite this selection" hidden>
+  <form id="inline-form">
+    <input id="inline-ask" aria-label="Ask about this selection" type="text" maxlength="500" placeholder="Message…">
+    <button id="inline-go" type="submit" aria-label="Send selection request" title="Send selection request">↑</button>
+    <button id="inline-close" type="button" aria-label="Close selection chat" title="Close selection chat">×</button>
+  </form>
+  <div id="inline-preview" hidden>
+    <p id="inline-result" role="status" aria-live="polite"></p>
+    <div id="inline-actions" hidden>
+      <button id="inline-copy" type="button">Copy</button>
+      <button id="inline-note" type="button">Use as comment</button>
+    </div>
+  </div>
+</section>
+</body>
+</html>
