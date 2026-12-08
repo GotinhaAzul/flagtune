@@ -54,46 +54,35 @@ command, `run.sh`, `Modelfile`, the whole model as `.tar`; see
 [library.md](library.md)) and **Delete** (for a linked model, **Remove from the
 list**: the original file is never touched).
 
-## Agent mode (Pi)
+## Agent mode (Totality)
 
-The **Agent** chip in the composer turns the chat into an agent that reads,
-writes and runs commands in one folder. It is [Pi](https://pi.dev)
-(`@earendil-works/pi-coding-agent`), which runs on Linux, macOS and Windows.
-flagtune starts one `pi --mode rpc` process per conversation, points it at its
-own `/v1` gateway and the running model (a `flagtune` provider in a private
-`models.json`, with the model's real context window), and relays its JSONL events
-to the page as SSE under `/api/agent/*`.
+Start a model in Chat and switch on **Agent**. The local
+[Totality](https://github.com/GotinhaAzul/Totality) companion can read and modify
+files in one folder. Change the folder in the chat settings before giving it
+work. By default it uses `<data dir>/workspace`.
 
-Defaults are deliberately strong:
+- The agent reuses the running model through flagtune's loopback gateway. No
+  cloud account, separate model download or editor is required.
+- The agent gets file tools only, with a workspace path restriction. It can
+  change files in that folder, so use a dedicated folder with only the files
+  it should access. It cannot run shell commands, use network tools, or load project
+  hooks or MCP servers. This is not an OS sandbox.
+- Agent mode is off when flagtune is bound to a LAN address. Normal chat is
+  still available there.
+- Supported desktop installers and Linux CLI archives include the native
+  companion. Source builds can use a compatible local executable by setting
+  `FLAGTUNE_TOTALITY` to its absolute path. Flagtune does not search `PATH` or
+  download an agent during model setup.
 
-| | |
-|---|---|
-| tools | `read`, `bash`, `edit`, `write` (on Windows without Git Bash, `powershell` instead of `bash`) |
-| isolation | its own agent dir (`<data dir>/pi/agent`, never `~/.pi`), `--offline`, `--no-session`, no extensions, skills, prompt templates, themes or MCP |
-| sandbox | Linux: bubblewrap, the whole system read-only except the folder and a private `/tmp`. macOS: `sandbox-exec`, writes only to the folder and temp dirs. Windows: none |
-| folder | `<data dir>/workspace`, changeable from the gear (`agent_dir` in `settings.json`) |
-| sessions | at most 3 alive; the oldest is closed |
+The Flagtune backend starts `tot serve` and relays its events to the page. The
+companion's local bearer token is not sent to the browser. The page uses
+`GET /api/agent` for status, `POST /api/agent/sessions` to start a session,
+`POST /api/agent/sessions/<id>/turns` to send a prompt,
+`GET /api/agent/sessions/<id>/events?after=N` to stream events,
+`POST /api/agent/sessions/<id>/cancel` to stop a turn, and
+`POST /api/agent/stop` to stop the companion.
 
-Pi comes with the engine: when a model is installed, flagtune fetches Pi right
-after llama.cpp, so agent mode works on the first chat. It downloads Pi's own
-self-contained build (no Node.js), pinned to a tested release (`PI_VERSION` in
-`src/agent.rs`) and checked against that release's SHA-256, into
-`<data dir>/pi/<version>/`. A failed Pi download never stops the model install;
-the chat then offers **Install Pi**.
-
-When the sandbox is missing or fails to start, Pi runs with the user's own
-permissions, the chat says so ("no sandbox") and `<data dir>/logs/agent.log`
-records why. flagtune finds `pi` in the `pi_bin` setting, `FLAGTUNE_PI`, its own
-copy, or `PATH`, and takes the first one that answers `--version` with a version,
-so a broken candidate is skipped rather than advertised. It runs the path as found:
-shims that pick the program from their name (mise, asdf) keep working. npm's `.cmd`
-shims on Windows are run through `node` directly.
-
-API: `GET /api/agent` (status), `POST /api/agent/install` (a job),
-`POST /api/agent/sessions` (`{"model"?}`), `POST /api/agent/sessions/<id>/turns`
-(`{"prompt"}`), `GET /api/agent/sessions/<id>/events?after=N` (SSE: `text`,
-`reasoning`, `tool_started`, `tool_progress`, `tool_finished`, `notice`, `error`,
-`done`), `POST /api/agent/sessions/<id>/cancel`, `POST /api/agent/stop`.
+## Job progress
 
 During the tune, the job's `tune` field is parsed from the real
 structured events from the `flagtune tune` child: the phase (`placement` probe, `screen`, `confirm`,

@@ -31,6 +31,7 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+tempfile = "3"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
@@ -45,9 +46,6 @@ windows-sys = { version = "0.60", features = ["Win32_System_Console"] }
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true, features = [] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.release]
 lto = "thin"

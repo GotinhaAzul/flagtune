@@ -96,8 +96,9 @@ The app runs the same step automatically before the first model download.
 
 A build is about 1 GB (CUDA builds bundle the runtime). `flagtune clean` deletes
 flagtune's own runtimes from the data folder and nothing else: llama.cpp builds,
-unfinished unpacks and the archive cache under `<data>/llama.cpp/`, and Pi builds
-under `<data>/pi/` (Pi's settings in `<data>/pi/agent` stay). `--llama` or `--pi`
+unfinished unpacks and the archive cache under `<data>/llama.cpp/`, and legacy Pi
+builds from older installs under `<data>/pi/` (Pi's settings stay). The bundled
+Totality companion is not affected. `--llama` or `--pi`
 limits it to one kind, `--dry-run` only lists, and it asks before deleting unless
 given `--yes`. It prints every path and its size first, refuses symlinks and
 anything outside the data folder, never touches models, settings or logs, and
