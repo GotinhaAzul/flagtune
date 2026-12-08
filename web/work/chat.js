@@ -11,7 +11,61 @@ export function documentAlias(name) {
   return plain.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48).replace(/_+$/, '') || 'document';
 }
 
-const MENTION = /(^|[\s(])@([\p{L}\p{N}_-]+)(:page)?(?=$|[\s.,!?;)\]])/giu;
+const MENTION = /(^|[\s([{])@([\p{L}\p{M}\p{N}_-]+)(:page)?(?=$|[\s.,!?;)\]}])/giu;
+const TYPED_MENTION = /(^|[\s([{])@([\p{L}\p{M}\p{N}_.\/\\-]*)$/u;
+const MENTION_TAIL = /^[\p{L}\p{M}\p{N}_-]*/u;
+const MAX_SUGGESTIONS = 7;
+
+// Suggest metadata only, and only within the active mention at the caret.
+// Keep @ inside words (e.g. an email address) ordinary text.
+export function mentionAt(text, start, end = start) {
+  if (start !== end) return null;
+  const match = TYPED_MENTION.exec(text.slice(0, start));
+  if (!match) return null;
+  const tail = MENTION_TAIL.exec(text.slice(start))[0];
+  const from = match.index + match[1].length;
+  return { from, to: start + tail.length, query: match[2] };
+}
+
+function folded(text) {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function fuzzyScore(needle, value) {
+  const plain = folded(value);
+  const compact = plain.replaceAll(' ', '');
+  if (!compact) return Infinity;
+  if (compact === needle) return 0;
+  if (compact.startsWith(needle)) return 1 + compact.length / 1000;
+  const position = compact.indexOf(needle);
+  if (position >= 0) return 10 + position / 10;
+  // Subsequence matches support abbreviated or misspaced names. Prefer fewer
+  // gaps and early starts; exact terms above always beat this fallback.
+  let cursor = 0, first = -1, last = -1;
+  for (const char of needle) {
+    const at = compact.indexOf(char, cursor);
+    if (at < 0) return Infinity;
+    if (first < 0) first = at;
+    last = at;
+    cursor = at + char.length;
+  }
+  return 30 + first / 8 + (last - first - (needle.length - 1)) / 5;
+}
+
+export function suggestDocuments(documents, query) {
+  const needle = folded(query).replaceAll(' ', '');
+  return documents.map(doc => {
+    const filename = doc.name.replace(/\.pdf$/i, '');
+    const path = (doc.relativePath || '').replace(/\.pdf$/i, '');
+    const score = needle ? Math.min(fuzzyScore(needle, filename), fuzzyScore(needle, doc.alias) + 0.25,
+      fuzzyScore(needle, path) + 6) : 0;
+    return { doc, score };
+  })
+    .filter(entry => Number.isFinite(entry.score))
+    .sort((a, b) => a.score - b.score || a.doc.name.localeCompare(b.doc.name) || a.doc.alias.localeCompare(b.doc.alias))
+    .slice(0, MAX_SUGGESTIONS)
+    .map(entry => entry.doc);
+}
 
 export function chatMentions(input, documents) {
   const byAlias = new Map(documents.map(doc => [doc.alias, doc]));
@@ -21,7 +75,7 @@ export function chatMentions(input, documents) {
     const compact = normalized.replaceAll('_', '');
     const alternatives = documents.filter(doc => doc.alias.replaceAll('_', '') === compact);
     const file = byAlias.get(normalized) || (alternatives.length === 1 ? alternatives[0] : null);
-    if (!file) throw new Error(`No open file named @${alias}.`);
+    if (!file) throw new Error(`No PDF named @${alias} in this workspace.`);
     const old = attached.get(file.alias);
     if (!old || !page) attached.set(file.alias, { file, scope: page ? 'page' : 'all' });
     return space;
@@ -38,19 +92,25 @@ function messageCost(content) {
 function budgetError(document, scope) {
   const tag = '@' + document.alias;
   return new Error(scope === 'page'
-    ? `Page ${document.page} of ${tag} is too large for the local model. Select a shorter passage.`
+    ? `Page ${document.page || 1} of ${tag} is too large for the local model. Select a shorter passage.`
     : `The attachments don’t fit in the local model. Try ${tag}:page for one page, or attach fewer files.`);
 }
 
 async function readPages(document, scope, limit) {
+  if (limit <= 0) throw budgetError(document, scope);
+  const extract = pdf => readPdfPages(document, pdf, scope, limit);
+  return document.withPdf ? document.withPdf(extract) : extract(document.pdf);
+}
+
+async function readPdfPages(document, pdf, scope, limit) {
   const currentOnly = scope === 'page';
-  const first = currentOnly ? document.page : 1;
-  const last = currentOnly ? first : document.pdf.numPages;
+  const first = currentOnly ? document.page || 1 : 1;
+  const last = currentOnly ? first : pdf.numPages;
   if (last - first + 1 > MAX_PAGES || limit <= 0) throw budgetError(document, scope);
   const pages = [];
   let remaining = limit;
   for (let n = first; n <= last; n++) {
-    const page = await document.pdf.getPage(n);
+    const page = await pdf.getPage(n);
     const content = await page.getTextContent();
     const parts = [];
     for (const item of content.items) {
@@ -86,7 +146,7 @@ export async function buildDocumentTurn(input, documents, model, history = []) {
   if (attached.length) {
     request.attachments = [];
     for (const { file, scope } of attached) {
-      labels.push(scope === 'page' ? `${file.name} · page ${file.page}` : file.name);
+      labels.push(scope === 'page' ? `${file.name} · page ${file.page || 1}` : file.name);
       const available = budget - messageCost(SYSTEM) - messageCost(JSON.stringify(request)) - 160;
       if (available <= 0) throw budgetError(file, scope);
       request.attachments.push({ name: file.name, alias: '@' + file.alias, pages: await readPages(file, scope, available) });
@@ -130,16 +190,21 @@ export function mountDocumentChat(panel, { getDocuments, getModel, complete }) {
   const composer = create('div', { class: 'work-chat-composer' });
   const textarea = create('textarea', {
     id: 'work-chat-input', 'aria-label': 'Ask about the PDF', placeholder: 'Message…', rows: '2', maxlength: '4000',
+    'aria-autocomplete': 'list', 'aria-controls': 'work-chat-mentions', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+  });
+  const options = create('ul', {
+    id: 'work-chat-mentions', class: 'work-chat-mentions', role: 'listbox', 'aria-label': 'PDF files', hidden: '',
   });
   const send = create('button', { id: 'work-chat-send', class: 'primary', type: 'submit' }, 'Send');
   const status = create('p', { class: 'work-chat-status', role: 'status' });
-  composer.append(textarea, send);
+  composer.append(textarea, send, options);
   form.append(composer, status);
   log.append(empty);
   panel.replaceChildren(heading, log, form);
   let busy = false;
   let revision = 0;
   let history = [];
+  let suggestions = [], activeIndex = 0, token = null, dismissed = null;
 
   function sayStatus(message, bad = false) {
     status.textContent = message;
@@ -150,11 +215,71 @@ export function mountDocumentChat(panel, { getDocuments, getModel, complete }) {
     send.disabled = busy || !textarea.value.trim();
   }
 
-  function refresh() { buttons(); }
+  function closeSuggestions() {
+    suggestions = [];
+    token = null;
+    options.hidden = true;
+    options.replaceChildren();
+    textarea.setAttribute('aria-expanded', 'false');
+    textarea.removeAttribute('aria-activedescendant');
+  }
+
+  function activeSuggestion(index) {
+    activeIndex = (index + suggestions.length) % suggestions.length;
+    const active = options.children[activeIndex];
+    for (const option of options.children) option.setAttribute('aria-selected', String(option === active));
+    textarea.setAttribute('aria-activedescendant', active.id);
+    const top = active.offsetTop;
+    const bottom = top + active.offsetHeight;
+    if (top < options.scrollTop) options.scrollTop = top;
+    else if (bottom > options.scrollTop + options.clientHeight) options.scrollTop = bottom - options.clientHeight;
+  }
+
+  function pickSuggestion(index) {
+    const selected = suggestions[index];
+    if (!token || !selected) return;
+    const { from, to } = token;
+    const after = textarea.value.slice(to);
+    const spacing = !after || !/^[\s.,!?;:)\]}]/u.test(after) ? ' ' : '';
+    textarea.setRangeText('@' + selected.alias + spacing, from, to, 'end');
+    textarea.focus();
+    closeSuggestions();
+    dismissed = textarea.value;
+    buttons();
+  }
+
+  function refresh(typed = false) {
+    buttons();
+    const previous = token;
+    const previousAlias = suggestions[activeIndex]?.alias;
+    closeSuggestions();
+    if (typed) dismissed = null;
+    if (document.activeElement !== textarea || dismissed === textarea.value) return;
+    const current = mentionAt(textarea.value, textarea.selectionStart, textarea.selectionEnd);
+    if (!current) return;
+    suggestions = suggestDocuments(getDocuments(), current.query);
+    if (!suggestions.length) return;
+    token = current;
+    for (const [i, doc] of suggestions.entries()) {
+      const option = create('li', { id: 'work-chat-mention-' + i, role: 'option', 'aria-selected': 'false' });
+      option.append(create('span', { class: 'work-chat-mention-alias' }, '@' + doc.alias),
+        create('span', { class: 'work-chat-mention-path' }, doc.relativePath || doc.name));
+      option.addEventListener('pointermove', () => { if (activeIndex !== i) activeSuggestion(i); });
+      option.addEventListener('pointerdown', event => event.preventDefault());
+      option.addEventListener('click', () => pickSuggestion(i));
+      options.append(option);
+    }
+    options.hidden = false;
+    textarea.setAttribute('aria-expanded', 'true');
+    const retained = previous?.query === current.query ? suggestions.findIndex(doc => doc.alias === previousAlias) : -1;
+    activeSuggestion(Math.max(0, retained));
+  }
 
   function reset() {
     revision++;
     history = [];
+    closeSuggestions();
+    dismissed = null;
     log.replaceChildren(empty);
     textarea.value = '';
     sayStatus('');
@@ -177,6 +302,8 @@ export function mountDocumentChat(panel, { getDocuments, getModel, complete }) {
     const input = textarea.value.trim();
     if (!input || busy) return;
     const files = getDocuments();
+    closeSuggestions();
+    dismissed = textarea.value;
     const turnRevision = revision;
     let sent = false;
     busy = true;
@@ -208,9 +335,33 @@ export function mountDocumentChat(panel, { getDocuments, getModel, complete }) {
     }
   }
 
-  textarea.addEventListener('input', buttons);
+  textarea.addEventListener('input', () => refresh(true));
+  textarea.addEventListener('click', () => refresh());
+  textarea.addEventListener('blur', closeSuggestions);
+  textarea.addEventListener('keyup', event => {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) refresh();
+  });
   textarea.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (suggestions.length) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        activeSuggestion(activeIndex + (event.key === 'ArrowDown' ? 1 : -1));
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dismissed = textarea.value;
+        closeSuggestions();
+        return;
+      }
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        pickSuggestion(activeIndex);
+        return; // Completing a filename never submits the chat.
+      }
+    }
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (!send.disabled) form.requestSubmit(send);
     }

@@ -31,3 +31,30 @@
 .work-chat .work-chat-composer textarea { min-width: 0; margin: 0; }
 .work-chat .work-chat-status { margin: 0; min-height: 21px; font-size: 13px; color: #b4bdb2; }
 .work-chat .work-chat-status.bad { color: #ffc2ad; }
+
+.work-chat-form { position: relative; }
+.work-chat-mentions {
+  position: absolute;
+  inset: auto 0 calc(100% + 4px);
+  z-index: 4;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 215px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #26302a;
+  box-shadow: 0 8px 22px #0008;
+}
+.work-chat-mentions[hidden] { display: none; }
+.work-chat-mentions [role="option"] { cursor: pointer; border-radius: 6px; padding: 4px 7px; }
+.work-chat-mentions [aria-selected="true"] { background: #3a4a41; }
+.work-chat-mention-alias, .work-chat-mention-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-chat-mention-alias { color: var(--accent); }
+.work-chat-mention-path { color: #b4bdb2; font-size: 12px; }

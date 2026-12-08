@@ -14,25 +14,36 @@
 <header class="top">
   <a href="/" class="home">← Flagtune</a>
   <div><strong>Work</strong><span class="badge">PDF preview</span></div>
-  <div class="top-actions">
+  <div class="top-actions" id="work-controls" hidden>
     <span id="model" class="muted">Local model</span>
+    <button id="change-folder" title="Change work folder">Folder</button>
     <button id="chat-tab" aria-controls="side-chat" aria-expanded="false">Chat</button>
     <button id="comments-tab" aria-controls="comments" aria-expanded="false">Comments</button>
   </div>
 </header>
-<main id="work-layout" data-panel="none">
+<section id="workspace-gate" class="workspace-gate" aria-label="Work folder">
+  <div>
+    <h1>Choose a work folder</h1>
+    <p class="muted">Work uses only the files in the folder you choose.</p>
+    <button id="choose-folder" class="primary" disabled>Choose folder</button>
+    <p id="folder-status" role="status" aria-live="polite"></p>
+  </div>
+</section>
+<input id="folder-input" type="file" webkitdirectory multiple hidden>
+<main id="work-layout" data-panel="none" hidden>
   <section class="document" aria-label="PDF document">
     <div class="bar">
       <button id="open" class="primary" disabled>Open PDF</button>
-      <input id="file" type="file" accept=".pdf,application/pdf" hidden>
       <strong id="filename">No PDF open</strong>
       <div id="pdf-tabs" aria-label="Open PDFs"></div>
       <div id="pager" class="pager" hidden>
         <button id="prev" aria-label="Previous page">←</button><span id="page-number"></span><button id="next" aria-label="Next page">→</button>
       </div>
     </div>
+    <p id="work-error" role="alert" hidden></p>
+    <div id="browse-files" aria-label="PDF files in this folder" hidden></div>
     <div id="viewer" class="viewer">
-      <div id="empty" class="empty"><h1>Start with a PDF</h1><p>Open a PDF to get started.</p></div>
+      <div id="empty" class="empty"><h1 id="workspace-name">Work folder</h1><p id="workspace-summary"></p></div>
       <div id="sheet" class="sheet" hidden><canvas id="canvas" aria-label="Rendered PDF page"></canvas><div id="marks"></div><div id="text-layer" class="textLayer"></div></div>
     </div>
   </section>

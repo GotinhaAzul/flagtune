@@ -27,7 +27,7 @@ fn work_assets() {
     println!("cargo:rerun-if-changed={}", root.join("package-lock.json").display());
     println!("cargo:rerun-if-changed={}", pdf.join("package.json").display());
     println!("cargo:rerun-if-changed={}", lib.join("package.json").display());
-    for name in ["index.html", "main.js", "editor.js", "style.css", "chat.js", "chat.css"] {
+    for name in ["index.html", "main.js", "editor.js", "style.css", "chat.js", "chat.css", "workspace.js"] {
         println!("cargo:rerun-if-changed={}", root.join(name).display());
     }
     let out = Path::new(&env::var_os("OUT_DIR").expect("OUT_DIR")).join("work_assets.rs");

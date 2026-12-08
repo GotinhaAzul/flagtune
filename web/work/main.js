@@ -1,15 +1,28 @@
 import { annotatedPdf, digest, fileBytes, replaceIfUnchanged } from '/work/editor.js';
-import { documentAlias, mountDocumentChat } from '/work/chat.js';
+import { mountDocumentChat } from '/work/chat.js';
+import { workspaceFromFiles, workspaceFromHandle } from '/work/workspace.js';
 
 const $ = id => document.getElementById(id);
-const emptyDocument = () => ({ bytes: null, handle: null, hash: null, doc: null, loading: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null });
+const emptyDocument = () => ({ bytes: null, handle: null, hash: null, doc: null, loading: null, entry: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null });
 const openDocuments = [];
 let file = emptyDocument();
-const nativePicker = typeof window.showOpenFilePicker === 'function';
+let workspace = null;
+let folderFallback = typeof window.showDirectoryPicker !== 'function';
 let pdfjs, busy = false, rendered = false, inferenceInFlight = false;
 let inline = null;
 const sideChat = mountDocumentChat($('side-chat'), {
-  getDocuments: () => openDocuments.map(d => ({ pdf: d.doc, name: d.name, alias: d.alias, page: d.page })),
+  getDocuments: () => (workspace?.entries || []).map(entry => {
+    const loaded = openDocuments.find(d => d.entry === entry);
+    return {
+      name: entry.name, alias: entry.alias, relativePath: entry.relativePath, page: loaded?.page || 1,
+      withPdf: async fn => {
+        if (loaded) return fn(loaded.doc);
+        const { doc, loading } = await load(await fileBytes(await entry.getFile()));
+        try { return await fn(doc); }
+        finally { await loading.destroy(); }
+      },
+    };
+  }),
   getModel: model,
   complete,
 });
@@ -17,10 +30,14 @@ const sideChat = mountDocumentChat($('side-chat'), {
 function notice(message, bad = false) {
   $('notice').textContent = message;
   $('notice').classList.toggle('bad', bad);
+  $('work-error').textContent = bad ? message : '';
+  $('work-error').hidden = !bad || $('work-layout').dataset.panel === 'comments';
 }
 
 function state() {
-  $('open').disabled = !pdfjs || busy;
+  $('choose-folder').disabled = !pdfjs || busy;
+  $('change-folder').disabled = !pdfjs || busy;
+  $('open').disabled = !pdfjs || busy || !workspace?.entries.length;
   $('prev').disabled = busy || file.page <= 1;
   $('next').disabled = busy || !file.doc || file.page >= file.doc.numPages;
   $('generate').disabled = busy || !file.selected || !$('ask').value.trim();
@@ -42,7 +59,10 @@ async function task(fun) {
   try {
     await fun();
   } catch (error) {
-    if (error.name !== 'AbortError') notice(error.message || String(error), true);
+    if (error.name !== 'AbortError') {
+      if (!workspace) $('folder-status').textContent = error.message || String(error);
+      else notice(error.message || String(error), true);
+    }
   } finally {
     busy = false;
     state();
@@ -229,39 +249,80 @@ function renderTabs() {
   }));
 }
 
-async function show(fileObject, handle) {
-  let existing;
-  if (handle?.isSameEntry) {
-    for (const opened of openDocuments) {
-      if (opened.handle && await handle.isSameEntry(opened.handle)) { existing = opened; break; }
-    }
+async function show(entry) {
+  const existing = openDocuments.find(d => d.entry === entry);
+  const bytes = await fileBytes(await entry.getFile());
+  const hash = await digest(bytes);
+  if (existing?.hash === hash) {
+    file = existing;
+    renderTabs();
+    await render();
+    notice('PDF opened locally.');
+    return;
   }
-  const bytes = await fileBytes(fileObject);
   const total = openDocuments.reduce((sum, d) => sum + (d === existing ? 0 : d.bytes.length), 0);
   if ((!existing && openDocuments.length >= 4) || total + bytes.length > 48 * 1024 * 1024) {
     throw new Error('Close a PDF before opening another.');
   }
   const loaded = await load(bytes);
-  const name = fileObject.name;
-  const wanted = documentAlias(name);
-  let alias = wanted;
-  let n = 2;
-  while (openDocuments.some(d => d.alias === alias)) alias = `${wanted.slice(0, 44)}_${n++}`;
-  if (!existing) {
-    file = emptyDocument();
-    openDocuments.push(file);
-  } else {
-    file = existing;
-    await file.loading.destroy();
-    alias = file.alias;
-  }
-  Object.assign(file, { ...loaded, bytes, hash: await digest(bytes), handle, name, alias, page: 1, undo: null });
+  file = existing || emptyDocument();
+  if (existing) await existing.loading.destroy();
+  else openDocuments.push(file);
+  Object.assign(file, { ...loaded, bytes, hash, entry, handle: entry.handle, name: entry.name, alias: entry.alias, undo: null });
   renderTabs();
   $('ask').value = '';
   $('note').value = '';
   await render();
   notice('PDF opened locally.');
 }
+
+async function setFolder(next) {
+  for (const doc of openDocuments.splice(0)) await doc.loading.destroy();
+  workspace = next;
+  file = emptyDocument();
+  clearSelection();
+  sideChat.reset();
+  renderTabs();
+  $('sheet').hidden = true;
+  $('pager').hidden = true;
+  $('empty').hidden = false;
+  $('browse-files').hidden = true;
+  $('saved-notes').replaceChildren();
+  $('ask').value = '';
+  $('note').value = '';
+  $('workspace-name').textContent = next.name;
+  $('workspace-summary').textContent = next.entries.length
+    ? (next.limited ? 'Some files were skipped because the folder is large or access was limited.' : '')
+    : 'No PDFs found in this folder.';
+  $('change-folder').title = 'Change work folder: ' + next.name;
+  $('workspace-gate').hidden = true;
+  $('work-layout').hidden = false;
+  $('work-controls').hidden = false;
+  showPanel('none', false);
+  notice('');
+  await model().catch(() => {});
+}
+
+function chooseFolder() {
+  if (folderFallback) { $('folder-input').click(); return; }
+  void task(async () => {
+    let handle;
+    try { handle = await window.showDirectoryPicker({ mode: 'read' }); }
+    catch (error) {
+      if (!['SecurityError', 'NotSupportedError'].includes(error.name)) throw error;
+      folderFallback = true;
+      throw new Error('Choose the folder again to open it in read-only mode.');
+    }
+    await setFolder(await workspaceFromHandle(handle));
+  });
+}
+$('choose-folder').addEventListener('click', chooseFolder);
+$('change-folder').addEventListener('click', chooseFolder);
+$('folder-input').addEventListener('change', () => {
+  const files = Array.from($('folder-input').files);
+  $('folder-input').value = '';
+  if (files.length) void task(() => setFolder(workspaceFromFiles(files)));
+});
 
 async function replaceView(bytes) {
   const loaded = await load(bytes);
@@ -271,33 +332,20 @@ async function replaceView(bytes) {
 }
 
 $('open').addEventListener('click', () => {
-  if (!nativePicker || $('open').dataset.copy) { $('file').click(); return; }
-  void task(async () => {
-    let selected;
-    try {
-      selected = await window.showOpenFilePicker({
-        multiple: false,
-        types: [{ description: 'PDF documents', accept: { 'application/pdf': ['.pdf'] } }],
-      });
-    } catch (e) {
-      if (e.name === 'SecurityError' || e.name === 'NotSupportedError' || e.name === 'NotAllowedError') {
-        // Ask the user again through a real click, not an automatic permission bypass.
-        notice('Direct editing is unavailable. Use “Open for a copy” to continue.');
-        $('open').textContent = 'Open for a copy';
-        $('open').dataset.copy = '1';
-        return;
-      }
-      throw e;
-    }
-    const handle = selected[0];
-    if (handle) await show(await handle.getFile(), handle);
-  });
-});
-
-$('file').addEventListener('change', () => {
-  const chosen = $('file').files[0];
-  $('file').value = '';
-  if (chosen) void task(() => show(chosen, null));
+  const list = $('browse-files');
+  if (!list.hidden) { list.hidden = true; return; }
+  if (!workspace) return;
+  list.replaceChildren(...workspace.entries.map(entry => {
+    const button = document.createElement('button');
+    button.textContent = entry.relativePath;
+    button.title = '@' + entry.alias;
+    button.onclick = () => {
+      list.hidden = true;
+      void task(() => show(entry));
+    };
+    return button;
+  }));
+  list.hidden = false;
 });
 $('prev').addEventListener('click', () => void task(async () => { file.page--; await render(); }));
 $('next').addEventListener('click', () => void task(async () => { file.page++; await render(); }));
@@ -363,6 +411,7 @@ function showPanel(next, toggle = true) {
   $('comments').hidden = panel !== 'comments';
   $('chat-tab').setAttribute('aria-expanded', String(panel === 'chat'));
   $('comments-tab').setAttribute('aria-expanded', String(panel === 'comments'));
+  $('work-error').hidden = !$('work-error').textContent || panel === 'comments';
   if (panel === 'chat') { sideChat.refresh(); $('side-chat').querySelector('textarea, input')?.focus(); }
   if (file.doc && !busy) void task(() => render({ preserveSelection: true }));
 }
@@ -467,10 +516,9 @@ $('undo').addEventListener('click', () => void task(async () => {
     pdfjs = await import('/work/vendor/pdf.mjs');
     if (!globalThis.PDFLib) throw new Error('The annotation module is missing.');
     pdfjs.GlobalWorkerOptions.workerSrc = '/work/vendor/pdf.worker.mjs';
-    await model().catch(() => {});
-    setInterval(() => { if (!document.hidden && !busy) void model().catch(() => {}); }, 5000);
+    setInterval(() => { if (workspace && !document.hidden && !busy) void model().catch(() => {}); }, 5000);
   } catch {
-    notice('PDF support was not bundled. In a source build, run npm ci --prefix web/work and rebuild Flagtune.', true);
+    $('folder-status').textContent = 'PDF support was not bundled. In a source build, run npm ci --prefix web/work and rebuild Flagtune.';
   } finally {
     if (!globalThis.PDFLib) pdfjs = undefined;
     state();

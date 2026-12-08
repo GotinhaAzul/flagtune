@@ -59,3 +59,9 @@ summary { cursor: pointer; } details { margin-top: 22px; color: #b4bdb2; font-si
 .pdf-tab button { border: 0; background: transparent; min-width: 0; padding: 4px 7px; }
 .pdf-tab button:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
 .pdf-tab button:last-child { min-width: 28px; }
+.workspace-gate { display: grid; place-items: center; min-height: calc(100vh - 65px); padding: 20px; text-align: center; }
+.workspace-gate h1 { margin: 0; font-size: 24px; }
+#folder-status { min-height: 1.5em; color: #ffc2ad; }
+#browse-files { display: flex; flex-direction: column; gap: 4px; max-height: min(42vh, 280px); overflow: auto; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+#browse-files button { text-align: left; overflow-wrap: anywhere; }
+#work-error { margin: 0; padding: 6px 16px; color: #ffc2ad; }

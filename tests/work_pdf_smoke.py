@@ -63,21 +63,25 @@ NOTES = """async encoded => {
 }"""
 OPFS = """files => {
   if (files === null) {
-    window.showOpenFilePicker = undefined;
+    window.showDirectoryPicker = undefined;
     return;
   }
-  let next = 0;
   window.testHandles = {};
-  window.showOpenFilePicker = async () => {
-    const [name, encoded] = files[next++];
+  window.showDirectoryPicker = async () => {
     const root = await navigator.storage.getDirectory();
-    const handle = await root.getFileHandle(name, { create: true });
-    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
-    const w = await handle.createWritable();
-    await w.write(bytes);
-    await w.close();
-    window.testHandles[name] = handle;
-    return [handle];
+    const workspace = await root.getDirectoryHandle('Documents', { create: true });
+    for (const [path, encoded] of files) {
+      const parts = path.split('/'), name = parts.pop();
+      let folder = workspace;
+      for (const part of parts) folder = await folder.getDirectoryHandle(part, { create: true });
+      const handle = await folder.getFileHandle(name, { create: true });
+      const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+      const w = await handle.createWritable();
+      await w.write(bytes);
+      await w.close();
+      window.testHandles[name] = handle;
+    }
+    return workspace;
   };
 }"""
 READ = """async () => Array.from(new Uint8Array(await (await window.testHandles['original.pdf'].getFile()).arrayBuffer()))"""
@@ -112,11 +116,13 @@ def work_smoke(binary):
     with tempfile.TemporaryDirectory(prefix="flagtune-work-") as d:
         root = Path(d)
         original = fixture()
-        file = root / "quarterly-results.pdf"
+        fallback = root / "local-pdfs"
+        fallback.mkdir()
+        file = fallback / "quarterly-results.pdf"
         file.write_bytes(original)
         encoded = base64.b64encode(original).decode()
         planning = base64.b64encode(fixture("Plan calls for 50 million.", "SECOND PDF DETAIL")).decode()
-        open_files = json.dumps([["original.pdf", encoded], ["planning2027.pdf", planning]])
+        open_files = json.dumps([["original.pdf", encoded], ["Plans/planning2027.pdf", planning]])
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -133,7 +139,11 @@ def work_smoke(binary):
                     page = browser.new_page(accept_downloads=True)
                     page.on("pageerror", lambda err: print("Browser error:", err, flush=True))
                     page.add_init_script(f"({OPFS})({open_files})")
-                    page.route("**/api/status", lambda route: route.fulfill(json={"ok": True, "model": "fixture", "context": context}))
+                    model_calls = []
+                    def model_status(route):
+                        model_calls.append(route.request.url)
+                        route.fulfill(json={"ok": True, "model": "fixture", "context": context})
+                    page.route("**/api/status", model_status)
                     context = 8192
                     requests = []
                     def local_response(route):
@@ -165,23 +175,30 @@ def work_smoke(binary):
                     page.route("**/api/chat/completions", local_response)
                     page.goto(base + "/")
                     page.get_by_role("link", name="Open a PDF", exact=True).click()
-                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled(timeout=15000)
+                    expect(page.get_by_role("button", name="Choose folder")).to_be_enabled(timeout=15000)
+                    expect(page.get_by_role("button", name="Chat", exact=True)).to_have_count(0)
+                    expect(page.get_by_role("button", name="Open PDF", exact=True)).to_have_count(0)
+                    assert model_calls == [], model_calls
+                    page.get_by_role("button", name="Choose folder").click()
+                    expect(page.locator("#workspace-name")).to_have_text("Documents")
+                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled()
                     page.get_by_role("button", name="Open PDF").click()
+                    page.get_by_role("button", name="original.pdf", exact=True).click()
                     expect(page.locator("#notice")).to_have_text("PDF opened locally.")
                     expect(page.locator("#text-layer")).to_contain_text("Quarterly revenue")
-
-                    page.get_by_role("button", name="Open PDF").click()
-                    expect(page.locator("#text-layer")).to_contain_text("Plan calls for 50 million")
-                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled()
-                    page.get_by_role("button", name="original.pdf", exact=True).click()
-                    expect(page.locator("#text-layer")).to_contain_text("Quarterly revenue")
-                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled()
                     page.get_by_role("button", name="Chat", exact=True).click()
                     expect(page.locator("#side-chat")).to_be_visible()
                     chat = page.locator("#work-chat-input")
                     send = page.locator("#work-chat-send")
                     expect(page.locator("#side-chat").get_by_role("button")).to_have_count(1)
-                    chat.fill("Analise @original e compare com @planning2027")
+                    chat.fill("Analise @original e compare com @pln27")
+                    expect(page.get_by_role("option", name="@planning2027", exact=False)).to_be_visible()
+                    chat.press("ArrowDown")
+                    chat.press("Enter")
+                    assert chat.input_value().strip() == "Analise @original e compare com @planning2027"
+                    assert not requests
+                    # The spreadsheet-like PDF was indexed, but never opened in the viewer.
+                    expect(page.locator("#pdf-tabs").get_by_role("button", name="planning2027.pdf", exact=True)).to_have_count(0)
                     send.click()
                     expect(page.locator("#work-chat-log")).to_contain_text("Resposta com os dois documentos.")
                     expect(page.locator("#work-chat-log")).to_contain_text("Attached: original.pdf + planning2027.pdf")
@@ -238,8 +255,11 @@ def work_smoke(binary):
                     viewer = browser.new_page(accept_downloads=True)
                     viewer.add_init_script(f"({OPFS})(null)")
                     viewer.goto(base + "/work")
+                    expect(viewer.get_by_role("button", name="Choose folder")).to_be_enabled(timeout=15000)
+                    viewer.locator("#folder-input").set_input_files(str(fallback))
                     expect(viewer.get_by_role("button", name="Open PDF")).to_be_enabled(timeout=15000)
-                    viewer.locator("#file").set_input_files(str(file))
+                    viewer.get_by_role("button", name="Open PDF").click()
+                    viewer.get_by_role("button", name="quarterly-results.pdf", exact=True).click()
                     expect(viewer.locator("#notice")).to_have_text("PDF opened locally.")
                     expect(viewer.locator("#text-layer")).to_contain_text("Quarterly revenue")
                     viewer.get_by_role("button", name="Comments", exact=True).click()
@@ -253,7 +273,7 @@ def work_smoke(binary):
                     assert parsed["found"] == [["Copied annotation", 8]], parsed
                     assert file.read_bytes() == original
                     browser.close()
-                print("Work PDF smoke passed: two explicit PDF mentions, context gate, inline rewrite, annotated original, byte-exact undo, stale-file guard and copy fallback.")
+                print("Work PDF smoke passed: required folder, fuzzy selection of an unopened PDF, two explicit mentions, context gate, inline rewrite, annotated original, byte-exact undo, stale-file guard and copy fallback.")
             finally:
                 proc.terminate()
                 proc.wait(timeout=15)

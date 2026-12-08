@@ -2,11 +2,13 @@
 
 Work is a local document workspace. The first document type is PDF; up to four PDFs can stay open at once.
 
-1. Open **Work** from Flagtune and pick a PDF.
+1. Open **Work** and choose a work folder. Then select a PDF with **Open PDF**. Work does not load a model or read PDF contents from the folder just to list filenames.
 2. Open the **Chat** tab to ask a question. Mention one or more open PDFs
-   by name, for example `Compare @results with @planning2027`. Hover over
-   a PDF tab to see its tag. For a large PDF, use `@results:page` to attach
-   just the page shown in its tab. Nothing is silently truncated.
+   by name, for example `Compare @results with @planning2027`. Type `@`
+   to search the folder by approximate filename, even for a PDF that isn't
+   open yet. Enter picks a match without sending the message. For a large
+   PDF, use `@results:page` to attach the current page (page one for an
+   unopened PDF). Nothing is silently truncated.
 3. Or select text on the page and use the little prompt beside it:
    “Rewrite more naturally.” The suggestion appears beside the selection.
    Copy it, or move it to **Comments** and review it before saving.
@@ -27,7 +29,7 @@ the change. Browser permissions vary by WebView and system. When the API
 isn't available, save downloads an annotated copy and leaves the original
 alone. There is no automatic file write in either mode.
 
-This preview handles PDFs up to 25 MB. Scanned pages are viewable, but need a
+Work indexes up to 250 PDFs, skipping hidden files. This preview handles PDFs up to 25 MB. Scanned pages are viewable, but need a
 text layer to select passages. OCR, editing page text, signed/encrypted PDFs,
 and XFA forms are outside this preview. It does not run scripts or open links
 from PDFs.
