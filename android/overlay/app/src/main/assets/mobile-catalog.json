@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "lfm3-1.7b-qad",
+      "name": "LFM3 1.7B",
+      "quant": "QAD Q4_0",
+      "repo": "LiquidAI/LFM3-1.7B-GGUF",
+      "revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+      "file": "LFM3-1.7B-QAD-Q4_0.gguf",
+      "bytes": 1049615680,
+      "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452",
+      "contextTokens": 2048,
+      "minimumTotalRamMiB": 5632,
+      "minimumAvailableRamMiB": 2048,
+      "automatic": true,
+      "license": "Liquid AI LFM Open License",
+      "licenseUrl": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LICENSE",
+      "evidence": "s25_fe_offline_prototype",
+      "notes": "Our default for everyday offline chat. This exact checkpoint worked in airplane mode on a Galaxy S25 FE in the prototype."
+    },
+    {
+      "id": "lfm3-1.7b-compact",
+      "name": "LFM3 1.7B Compact",
+      "quant": "Q3_K_M",
+      "repo": "bartowski/LFM3-1.7B-GGUF",
+      "revision": "9693095706f068e826377eaf576263ebeda926df",
+      "file": "LFM3-1.7B-Q3_K_M.gguf",
+      "bytes": 847300160,
+      "sha256": "25c1759fdccb8d9f06f645e8620899cdebc2bdc3ea7c93662613602c38da31a2",
+      "contextTokens": 1024,
+      "minimumTotalRamMiB": 3584,
+      "minimumAvailableRamMiB": 1536,
+      "automatic": true,
+      "license": "Liquid AI LFM Open License (original model)",
+      "licenseUrl": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LICENSE",
+      "evidence": "file_verified_only",
+      "notes": "Smaller download and shorter chat context for devices with less memory or space; this conversion has not been verified on a phone."
+    },
+    {
+      "id": "gemma-4-e2b-qat",
+      "name": "Gemma 4 E2B",
+      "quant": "QAT Q4_0",
+      "repo": "google/gemma-4-E2B-it-qat-q4_0-gguf",
+      "revision": "675cff42a74c774d6cb76f76d8eacb49b48c9b93",
+      "file": "gemma-4-E2B_q4_0-it.gguf",
+      "bytes": 3349516256,
+      "sha256": "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+      "contextTokens": 2048,
+      "minimumTotalRamMiB": 7168,
+      "minimumAvailableRamMiB": 4352,
+      "automatic": false,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93",
+      "evidence": "file_verified_only",
+      "notes": "Optional larger text model. More storage and memory are needed. The vision/audio projector is not downloaded; this checkpoint has not been verified on a phone in Flagtune."
+    }
+  ]
+}

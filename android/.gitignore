@@ -1,0 +1,6 @@
+/.work/
+/flagtune-android.apk
+/flagtune-android-unsigned.apk
+*.jks
+*.keystore
+*.p12

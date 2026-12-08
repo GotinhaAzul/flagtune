@@ -1,0 +1,165 @@
+--- flagtune.html
++++ flagtune.html
+@@ -3,0 +4,2 @@
++<!-- Flagtune web UI from 3bbe1c7888a05ef48d43461045ebe7861f4bc02e, with Android adapters. -->
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+@@ -296 +298 @@
+-            <label>agent folder <span class="inline"><input type="text" id="agentDir" autocomplete="off" spellcheck="false"><button id="agentDirSave">Use</button></span></label>
++            <label hidden>agent folder <span class="inline"><input type="text" id="agentDir" autocomplete="off" spellcheck="false"><button id="agentDirSave">Use</button></span></label>
+@@ -301 +303 @@
+-            <div class="bar"><button class="agent-chip" id="agentToggle" title="The agent reads, writes and runs commands in a folder, with Pi"><i></i>Agent</button><button class="ghost" id="clear">New chat</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Send"></button></div>
++            <div class="bar"><button class="agent-chip" id="agentToggle" hidden title="The agent reads, writes and runs commands in a folder, with Pi"><i></i>Agent</button><button class="ghost" id="clear">New chat</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Send"></button></div>
+@@ -328 +330 @@
+-          <p class="mut" style="margin:6px 0 0">A file on this machine (it stays where it is; nothing is copied) or a Hugging Face repository.</p></div>
++          <p class="mut" style="margin:6px 0 0">Add a GGUF from your phone or find one by pasting a Hugging Face repository.</p></div>
+@@ -330 +332 @@
+-          <div class="inline"><input type="text" id="addInput" placeholder="~/Downloads/model.gguf  or  unsloth/Qwen3-8B-GGUF" autocomplete="off" spellcheck="false"><button class="pri" id="addGo">Continue</button></div>
++          <div class="inline"><input type="text" id="addInput" placeholder="owner/model-GGUF" autocomplete="off" spellcheck="false"><button class="pri" id="addGo">Continue</button></div>
+@@ -333 +335 @@
+-        <div class="card found"><div class="card-h"><h2>Found on this machine</h2><button class="ghost" id="scanRefresh">Search again</button></div><div id="scanList"></div></div>
++        <div class="card found"><div class="card-h"><h2>From your phone</h2><button class="pri" id="pickGguf">Choose a GGUF file</button></div><p class="sub" style="white-space:normal">Android lets you select a file from Downloads or another storage provider. Flagtune copies it into its library; check that you have enough space for a second copy.</p><div id="scanList" hidden></div></div>
+@@ -346 +348 @@
+-          <p class="mut" style="margin:6px 0 0">Any OpenAI-compatible app talks to flagtune at this address. The <span class="mono">model</span> field picks the model; another installed one is loaded on demand.</p></div>
++          <p class="mut" style="margin:6px 0 0">On Android, inference stays inside Flagtune. Other apps cannot connect to this build.</p></div>
+@@ -350 +352 @@
+-            <p class="why">To keep only the API running (a server, tmux, a service): it loads the model, waits until it is ready and serves <span class="mono">/v1</span>.</p>
++            <p class="why">The external API, shell commands and Pi agent are available on desktop, not in the Android app.</p>
+@@ -363,0 +366 @@
++<script src="android-bridge.js"></script>
+@@ -384 +387 @@
+-  { id: 'speed', api: 'fastest', label: 'Speed', lead: 'Fastest answers, short memory.', desc: '8K context; the context cache may drop to 4 bits.',
++  { id: 'speed', api: 'fastest', label: 'Speed', lead: 'Fastest answers, short memory.', desc: 'Shortest context and a measured thread count.',
+@@ -386 +389 @@
+-  { id: 'balanced', api: 'balanced', label: 'Balanced', lead: 'Fast, with a long memory. The default.', desc: 'Up to 64K of context, 8-bit cache; steps down until it fits.',
++  { id: 'balanced', api: 'balanced', label: 'Balanced', lead: 'Fast, with a long memory. The default.', desc: 'A larger context with room left for Android.',
+@@ -388,2 +391,2 @@
+-  { id: 'quality', api: 'quality', label: 'Quality', lead: 'As much context as the machine can hold.', desc: 'The largest context that fits, 8-bit cache and 1 GB of GPU headroom.',
+-    good: 'Long documents and the agent on large projects.', bars: [1, 3, 3] },
++  { id: 'quality', api: 'quality', label: 'Quality', lead: 'As much context as the machine can hold.', desc: 'The largest context recommended for this model and phone.',
++    good: 'Longer documents or chats.', bars: [1, 3, 3] },
+@@ -604 +607 @@
+-async function stopModel() { await act('/api/stop', {}, 'Model stopped; the GPU is free').catch(() => {}); refresh(); }
++async function stopModel() { await act('/api/stop', {}, 'Model stopped').catch(() => {}); refresh(); }
+@@ -664 +667 @@
+-  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', 'none', 'Runs on the processor, more slowly.']);
++  rows.push(['ok', 'Runtime', h.backend || 'On-device CPU', 'Models run locally on the phone processor.']);
+@@ -667,4 +670,6 @@
+-  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? 'Little RAM limits the model size.' : '']);
+-  const needGiB = (r.download_gb || 0) * 0.932 + 1;
+-  rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', 'Disk', `${nf0.format(h.disk_free_gib)} GB free`,
+-    r.download_gb && h.disk_free_gib < needGiB ? `The recommended model needs ${gbn(r.download_gb)}.` : '']);
++  rows.push([h.ram_total_mib >= 5500 ? 'ok' : h.ram_total_mib >= 3500 ? 'warn' : 'bad', 'Memory', mib(h.ram_total_mib),
++    h.ram_total_mib < 5500 ? 'A smaller model is recommended for phones with less memory.' : '']);
++  const remaining = r.installed?.complete ? 0 : Math.max(0, (r.download_gb || 0) - (r.installed?.bytes_done || 0) / 1e9);
++  const needGiB = remaining ? remaining * 0.932 + 0.25 : 0;
++  rows.push([h.disk_free_gib >= needGiB ? 'ok' : 'bad', 'Storage', `${nf0.format(h.disk_free_gib)} GB free`,
++    r.installed?.complete ? 'Model already downloaded.' : remaining && h.disk_free_gib < needGiB ? `The model still needs ${gbn(remaining)}.` : '']);
+@@ -760,5 +765,3 @@
+-  ['placement', 'GPU/RAM split', 'Tries splits between GPU and RAM. Only when the model does not fit entirely on the GPU.'],
+-  ['screen', 'Screening', 'Runs each configuration briefly to rank them.'],
+-  ['confirm', 'Confirmation', 'Repeats the best two under a normal load, three times.'],
+-  ['validate', 'Context', 'Opens the winner at the full context to make sure it loads.'],
+-  ['spec', 'Speculation', 'Times n-gram lookup (and the model\'s own draft head, if it has one) on a code edit and on prose; kept only when it pays.'],
++  ['screen', 'Screening', 'Tries CPU thread counts and measures generation speed.'],
++  ['confirm', 'Confirmation', 'Retests the leading configuration when needed.'],
++  ['validate', 'Response check', 'The chosen profile must answer a prompt at the selected context.'],
+@@ -780 +782,0 @@
+-    if (k === 'confirm' && seen) right = `${t.rows.filter(r => r.stage === 'confirm' && r.ok).length}/2`;
+@@ -795,2 +797,2 @@
+-  const t = j.tune || { phase: 'starting', seen: [], rows: [], probes: [], best: null };
+-  const b = t.best;
++  const t = { phase: 'starting', seen: [], rows: [], probes: [], best: null, ...j.tune };
++  const b = t.best || (t.winner ? { ...t.winner, final: t.validated } : null);
+@@ -800,2 +802,2 @@
+-      <div class="stats" style="margin-top:4px"><span>${nf0.format(b.pp)} tok/s reading the prompt</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
+-      <div class="flagchips">${flagChips(b.flag_map)}</div>`
++      <div class="stats" style="margin-top:4px"><span>${b.first_token_ms ? nf0.format(b.first_token_ms) + ' ms to first token' : 'measured on this phone'}</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
++      <div class="flagchips">${flagChips(b.flag_map || b.flags)}</div>`
+@@ -806 +808 @@
+-        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>stage</th><th>flags</th><th>generate</th><th>prompt</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? 'screen' : 'confirm'}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : 'failed'}</td><td>${r.ok ? nf0.format(r.pp) : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
++        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>stage</th><th>flags</th><th>generate</th><th>first token</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? 'screen' : 'confirm'}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : 'failed'}</td><td>${r.ok ? (r.first_token_ms ? nf0.format(r.first_token_ms) + ' ms' : '–') : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
+@@ -834,2 +836,2 @@
+-  const lead = tuning ? 'Tries real llama.cpp configurations on your GPU and keeps the fastest one that fits. It takes a few minutes.'
+-    : 'You can close this page: the download continues. Tuning comes next, then the chat opens by itself.';
++  const lead = tuning ? 'Measures real llama.cpp configurations on this phone and keeps the best measured settings for the chosen profile. It takes a few minutes.'
++    : 'Keep Flagtune open while the download finishes. Tuning comes next, then you can start chatting.';
+@@ -847 +849 @@
+-      <div class="facts"><div><small>Generating</small><b>${tok(inst.decode_tok_s)} tok/s</b></div><div><small>Reading</small><b>${inst.prefill_tok_s ? nf0.format(inst.prefill_tok_s) : '–'} tok/s</b></div></div></div>` : '';
++      <div class="facts"><div><small>Generating</small><b>${tok(inst.decode_tok_s)} tok/s</b></div><div><small>First token</small><b>${inst.first_token_ms ? nf0.format(inst.first_token_ms) + ' ms' : '–'}</b></div></div></div>` : '';
+@@ -1011 +1013 @@
+-  const live = active?.stage === 'tuning' && active.tune?.best ? active.tune.best.tg : null;
++  const live = active?.stage === 'tuning' ? (active.tune?.best || active.tune?.winner)?.tg : null;
+@@ -1121,0 +1124,2 @@
++  return;
++
+@@ -1168 +1172 @@
+-    const fits = OWN.hf.groups.filter(g => !g.mtp && (g.fit === 'full' || g.fit === 'partial'));
++    const fits = OWN.hf.groups.filter(g => !g.mtp && (['full', 'partial', 'cpu'].includes(g.fit)));
+@@ -1175,2 +1179,2 @@
+-  if (!t) { toast('Paste the path of a .gguf file or a repository owner/name'); $('#addInput').focus(); return; }
+-  if (isRepo(t)) loadHf(t); else { OWN.hf = null; renderAdd(); addLocal(t); }
++  if (!t) { toast('Paste a Hugging Face repository, or choose a GGUF file below'); $('#addInput').focus(); return; }
++  if (isRepo(t)) loadHf(t); else { toast('Use Choose a GGUF file to select files on Android'); }
+@@ -1180 +1184,9 @@
+-$('#scanRefresh').onclick = () => loadScan(true);
++$('#pickGguf').onclick = () => window.FlagtuneAndroid.pickFile();
++addEventListener('flagtune:imported', async ({ detail }) => {
++  if (detail?.error) { toast(detail.error, 6000); return; }
++  if (detail?.job_id) { attachJob(detail.job_id); location.hash = '#/job/' + detail.job_id; return; }
++  if (detail?.cancelled) return;
++  await refresh(true);
++  location.hash = '#/models';
++  if (detail?.model?.id) openSheet(detail.model.id);
++});
+@@ -1188 +1200 @@
+-    const id = await startJob('/api/import/hf', { repo: OWN.hf.repo, files: g.files, vision: OWN.hfVision, start: g.fit === 'full' || g.fit === 'partial' }, `Downloading ${g.label}`);
++    const id = await startJob('/api/import/hf', { repo: OWN.hf.repo, files: g.files, vision: OWN.hfVision, start: ['full', 'partial', 'cpu'].includes(g.fit) }, `Downloading ${g.label}`);
+@@ -1200 +1212 @@
+-  if (j.stage === 'tuning' || (j.tune && TERMINAL.includes(j.stage) && !j.dry_run && j.tune.seen.length)) main = jobTuneHtml(j);
++  if (j.stage === 'tuning' || (j.tune && TERMINAL.includes(j.stage) && !j.dry_run && j.tune.seen?.length)) main = jobTuneHtml(j);
+@@ -1263 +1275 @@
+-  patch('#shBody', `${err}<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${leds(m.decode_tok_s)}<span class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s generating · ${nf0.format(m.prefill_tok_s || 0)} reading` : 'no numbers from this machine yet'}</span></div>
++  patch('#shBody', `${err}<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${leds(m.decode_tok_s)}<span class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s generating${m.first_token_ms ? ' · ' + nf0.format(m.first_token_ms) + ' ms to first token' : ''}` : 'no numbers from this machine yet'}</span></div>
+@@ -1273 +1285 @@
+-    patch('#shCmd', codeBlock(info.command, 'Copy the command'));
++    patch('#shCmd', info.command ? codeBlock(info.command, 'Copy the desktop command') : '<div class="sub">Desktop launch commands do not run inside the Android app.</div>');
+@@ -1275 +1287 @@
+-    patch('#shDl', `<a class="btn" href='${base}/export/run.sh' download>${ICON.dl}run.sh</a><a class="btn" href='${base}/export/Modelfile' download>${ICON.dl}Modelfile</a>
++    patch('#shDl', `<a class="btn" href='${base}/export/run.sh' download>${ICON.dl}run.sh</a><a class="btn" href='${base}/export/Modelfile' download>${ICON.dl}Modelfile</a>${info.profile ? `<a class="btn" href='${base}/export/profile.json' download>${ICON.dl}Profile JSON</a>` : ''}
+@@ -1306 +1318 @@
+-    return { mode: 'tune', id, name: inst.name, face: inst.catalog_id, inst, preset: inst.preset, choice: cm };
++    return { mode: 'tune', id, name: inst.name, face: inst.catalog_id, inst, preset: inst.preset, choice: cm || inst };
+@@ -1351 +1363 @@
+-async function loadConnect() { try { CONN = await api('/api/connect'); render(); } catch (e) { CONN = { error: e.message }; render(); } }
++async function loadConnect() { render(); }
+@@ -1353,13 +1365,3 @@
+-  if (!CONN) { patch('#connHero', LOADING); return; }
+-  if (CONN.error) { patch('#connHero', `<div class="note bad">${esc(CONN.error)}</div>`); return; }
+-  const tab = store.get(KEY_SNIP, 'env');
+-  patch('#connHero', `<div class="urlbox"><code>${esc(CONN.base_url)}</code><button data-copy="${esc(CONN.base_url)}">${ICON.copy}Copy</button></div>
+-    <div class="sub" style="white-space:normal">${CONN.key_required ? 'Needs the key set in FLAGTUNE_API_KEY.' : 'No key: any text works.'}${CONN.autoload ? ' Loads the requested model on demand.' : ''}</div>
+-    <div class="idlist">${CONN.models.length ? CONN.models.map(m => `<button data-copy="${esc(m.id)}" title="${esc(m.name)}">${esc(m.id)}</button>`).join('') : '<span class="sub">No model ready yet.</span>'}</div>`);
+-  patch('#snipSeg', CONN.snippets.map(s => `<button data-snip="${s.id}" class="${s.id === tab ? 'on' : ''}">${SNIP_LABEL[s.id] || s.id}</button>`).join(''));
+-  const s = CONN.snippets.find(x => x.id === tab) || CONN.snippets[0];
+-  patch('#snipBody', `<p class="sub" style="margin:12px 0 0;white-space:normal">${esc(s.title)}</p>${codeBlock(s.text)}`);
+-  const host = location.hostname, port = location.port || '80';
+-  const hostArg = host === '127.0.0.1' || host === 'localhost' ? '' : ` --host ${/^100\./.test(host) || /tail|desktop/.test(host) ? 'tailscale' : '0.0.0.0'}`;
+-  const first = CONN.models[0]?.id || '';
+-  patch('#serveCmds', codeBlock(`flagtune serve ${first}${hostArg} --port ${port}`.replace(/\s+/g, ' ')));
++  patch('#connHero', '<div class="note">No external API is enabled on Android. Use Chat to talk to a model on this phone.</div>');
++  patch('#snipSeg', '<a class="btn pri" href="#/chat">Open chat</a><a class="btn" href="#/models">See models</a>');
++  patch('#snipBody', '');
+@@ -1372 +1374 @@
+-const AG = { on: !!store.get(KEY_AGENT, false), session: null, model: null, sandboxed: true, cancel: null };
++const AG = { on: false, session: null, model: null, sandboxed: true, cancel: null };
+@@ -1437,0 +1440,2 @@
++  return;
++
+@@ -1647,0 +1652,7 @@
++addEventListener('flagtune:state', ({ detail }) => {
++  if (detail.path === '/api/state' && !streaming) refresh(true);
++});
++addEventListener('flagtune:saved', ({ detail }) => {
++  if (detail?.error) toast(detail.error, 6000);
++  else if (!detail?.cancelled) toast('Export saved');
++});
