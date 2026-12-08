@@ -132,8 +132,19 @@ cargo run --release -- doctor                    # the CLI
 cargo build --release --no-default-features      # CLI + browser UI only, no WebView needed
 ```
 
-Installers come from the [Tauri CLI](https://v2.tauri.app/reference/cli/):
-`npm install -g @tauri-apps/cli@2 && tauri build`.
+To build an installer with the native Totality companion, use the
+[Tauri CLI](https://v2.tauri.app/reference/cli/) and stage the sidecar first
+(from Git Bash on Windows):
+
+```bash
+npm install -g @tauri-apps/cli@2
+bash scripts/package-totality.sh
+tauri build --config tauri.release.conf.json
+```
+
+The standard Cargo commands above do not build Totality. For a source build
+of Flagtune, set `FLAGTUNE_TOTALITY` to the absolute path of the staged binary
+in `binaries/` to try Agent mode.
 
 ## The one-click path
 
@@ -178,11 +189,12 @@ phone-friendly, no build step, no CDN) with two tabs, **Chat** and
 **Models**, after a four-step first run. Before any install or tune, one screen
 asks how the model should run: **Speed**, **Balanced** or **Quality**,
 with the context each one gives. The chat has an **Agent** switch: a
-[Pi](https://pi.dev) agent that reads, writes and runs commands in one folder
-(Linux, macOS and Windows; sandboxed on Linux and macOS). The
-OpenAI-compatible endpoint and harness snippets sit behind the plug icon. The
-window talks to a server bound to `127.0.0.1` only; `flagtune ui --host` serves
-the same page to a browser on another device.
+[Totality](https://github.com/GotinhaAzul/Totality) agent that uses the running
+model to read and edit files in one folder, without shell commands or network
+tools. The OpenAI-compatible endpoint and harness snippets sit behind the plug
+icon. The desktop window talks to a server bound to `127.0.0.1`. With
+`flagtune ui --host` you can open chat on another device, but Agent mode stays
+off on a LAN bind.
 
 <p align="center">
   <img src="docs/hero.jpg" alt="the onboarding wizard with hardware checks" width="720">
@@ -232,12 +244,16 @@ when it fits, threads when the CPU computes) and times n-gram / MTP speculative
 decoding on real requests; the recommender treats RAM offload as a real option
 for MoE and dense models. Failure paths are hardened: resumable downloads that
 verify every file, a folder per quant, cancel and shutdown that leave nothing
-running, and `flagtune clean` for the downloaded llama.cpp/Pi builds.
+running, and `flagtune clean` for downloaded runtimes.
+
+On the current branch, Totality replaces Pi in Agent mode. Desktop release
+installers and Linux CLI archives bundle it next to the app, separately from
+llama.cpp and the model.
 
 Early software: the API and the catalog format may change between releases. CI
 runs lint, an MSRV check and the tests on Linux and Windows; the release workflow
 also builds macOS, but macOS runners have not been available to this repository,
-so the macOS builds (and the macOS agent sandbox) are not verified yet.
+so those installer builds are not verified yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no
 separate draft-model tuning (n-gram and built-in MTP are tuned); the tier ladder and speed claims were measured on one
@@ -275,8 +291,8 @@ flagtune stands on other people's work:
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** — Georgi Gerganov and the ggml-org
   contributors. Every token flagtune measures and serves comes from this engine; the tuner only
   chooses its flags.
-- **[Pi](https://github.com/earendil-works/pi)** — the earendil-works agent toolkit. The chat's
-  Agent mode runs Pi, and its JSON-RPC loop is what flagtune drives.
+- **[Totality](https://github.com/GotinhaAzul/Totality)** — the local agent harness
+  behind Agent mode. Flagtune bundles a pinned build and drives its local HTTP API.
 - **[inference-optimisation](https://github.com/sybil-solutions/inference-optimisation-skill)** —
   0xSero ([sybil-solutions](https://github.com/sybil-solutions)). The hill-climb method behind the
   tuner: compute the ceiling first, change one thing at a time, measure against interleaved

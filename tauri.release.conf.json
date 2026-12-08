@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/flagtune-totality"],
+    "resources": {
+      "binaries/Totality-LICENSE-MIT": "licenses/Totality-LICENSE-MIT",
+      "binaries/Totality-LICENSE-APACHE": "licenses/Totality-LICENSE-APACHE",
+      "binaries/Totality-SOURCE.txt": "licenses/Totality-SOURCE.txt"
+    }
+  }
+}

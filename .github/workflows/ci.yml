@@ -69,3 +69,67 @@ jobs:
           $B doctor
           $B pick --vram-mib 16384 --ram-mib 32768
           $B install --dry-run --vram-mib 8192 --ram-mib 16384 || true
+
+  agent-smoke:
+    name: local agent · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            llama: llama-b13046-bin-ubuntu-x64.tar.gz
+            sha256: a54bf0b79e28349f5a4e4bbe35b5ac8eb172823583cb96fce0eb9d04e3bbedef
+          - os: windows-latest
+            llama: llama-b13046-bin-win-cpu-x64.zip
+            sha256: ed75d80972259820bd87374c14636e2efd0097310e67b917c8706dd1309f4fa1
+            suffix: .exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: totality-agent
+          workspaces: |
+            . -> target
+            . -> target/totality-build
+      - name: Stage the bundled Totality and Flagtune binaries
+        shell: bash
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          bash scripts/package-totality.sh
+          cargo build --locked --no-default-features
+          cp "binaries/flagtune-totality-$(rustc --print host-tuple)$SUFFIX" "target/debug/flagtune-totality$SUFFIX"
+      - name: Verify native agent with a real local model and refuse LAN agent actions
+        shell: bash
+        env:
+          LLAMA_ASSET: ${{ matrix.llama }}
+          LLAMA_SHA256: ${{ matrix.sha256 }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/agent-smoke/llama
+          cd target/agent-smoke
+          curl --fail --silent --show-error --location --retry 2 --max-time 180 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13046/$LLAMA_ASSET" -o "$LLAMA_ASSET"
+          printf '%s  %s\n' "$LLAMA_SHA256" "$LLAMA_ASSET" | sha256sum --check
+          if [[ "$LLAMA_ASSET" == *.zip ]]; then unzip -q "$LLAMA_ASSET" -d llama; else tar xzf "$LLAMA_ASSET" -C llama; fi
+          curl --fail --silent --show-error --location --retry 2 --max-time 180 \
+            'https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf' -o smoke.gguf
+          printf '%s  smoke.gguf\n' '2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d' | sha256sum --check
+          LLAMA_BIN="$(find llama -name "llama-server$SUFFIX" -print -quit)"
+          test -n "$LLAMA_BIN"
+          python ../../tests/totality_agent_smoke.py "../debug/flagtune$SUFFIX" "$LLAMA_BIN" smoke.gguf
+      - name: Verify file-only permissions, edit, undo and conflict handling
+        if: runner.os == 'Linux'
+        run: python tests/totality_agent_files_smoke.py target/debug/flagtune

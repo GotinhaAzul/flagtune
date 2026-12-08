@@ -232,6 +232,18 @@ fn hidden(app: &App, path: &str) -> bool {
     app.cfg.api_only && !(path.starts_with("/v1/") || path == "/v1" || path == "/health")
 }
 
+/// The agent can edit files, so it must not be reachable via a LAN listener
+/// or through a web page using a non-local DNS name for this machine.
+fn local_agent_request(app: &App, req: &Request) -> bool {
+    let Some(host) = req.header("Host") else { return false };
+    let port = req.local_port;
+    let valid = [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")]
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(host));
+    let origin = req.header("Origin").is_none_or(|origin| origin.eq_ignore_ascii_case(&format!("http://{host}")));
+    app.agent.local() && valid && origin
+}
+
 fn base_url(req: &Request) -> String {
     format!("http://{}", req.header("Host").map(String::from).unwrap_or_else(|| format!("127.0.0.1:{}", req.local_port)))
 }
@@ -279,7 +291,7 @@ fn json_body(req: &Request) -> Result<Map<String, Value>, String> {
 
 fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
     let path = req.path.as_str();
-    if hidden(app, path) {
+    if hidden(app, path) || (path.starts_with("/api/agent/") || path == "/api/agent") && !local_agent_request(app, req) {
         return r.json(404, &json!({"error": "not found"}));
     }
     match path {
@@ -518,7 +530,7 @@ fn events(job: &Job, r: &mut Resp) {
 
 fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
     let path = req.path.as_str();
-    if hidden(app, path) {
+    if hidden(app, path) || (path.starts_with("/api/agent/") || path == "/api/agent") && !local_agent_request(app, req) {
         return r.json(404, &json!({"error": "not found"}));
     }
     if path.starts_with("/v1/") {
@@ -553,31 +565,34 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         }
         "/api/import/local" => return post_import_local(app, &bodyv, r),
         "/api/stop" => {
+            app.agent.stop();
             app.runner.stop();
             return r.json(200, &json!({"ok": true, "running": app.runner.status()}));
         }
-        "/api/settings" => return post_settings(app, &body, r),
-        "/api/agent/install" => {
-            if crate::agent::asset().is_none() {
-                return r.json(
-                    400,
-                    &json!({"error": "Pi has no ready-made build for this system; install it from pi.dev and restart flagtune"}),
-                );
+        "/api/settings" => {
+            if body.contains_key("agent_dir") && !local_agent_request(app, req) {
+                return r.json(403, &json!({"error": "The agent folder can only be set from local Flagtune."}));
             }
-            return job_reply(r, app.start_agent_install());
+            return post_settings(app, &body, r);
+        }
+        "/api/agent/install" => {
+            return r.json(400, &json!({"error": "Totality comes with the Flagtune package; it is not downloaded separately."}));
         }
         "/api/agent/sessions" => {
-            let model = bodyv.opt("model").filter(|m| !m.is_empty()).or_else(|| {
-                let st = app.runner.status();
-                st["model_id"].as_str().map(String::from)
-            });
-            let Some(model) = model else {
-                return r.json(409, &json!({"error": "start a model before using the agent"}));
+            let running = app.runner.status();
+            if running["state"] != "running" {
+                return r.json(409, &json!({"error": "Start a model before using the agent."}));
+            }
+            let Some(model) = running["served_name"].as_str() else {
+                return r.json(409, &json!({"error": "The running model did not provide a name."}));
             };
-            let context = app.find_installed(&model).map(|e| e.i("context")).unwrap_or(0);
-            return match app.agent.create_session(&model, context) {
+            if bodyv.opt("model").is_some_and(|requested| !requested.is_empty() && requested != model) {
+                return r.json(409, &json!({"error": "The active model changed. Refresh and try again."}));
+            }
+            let context = running["context"].as_i64().unwrap_or(0);
+            return match app.agent.create_session(model, context) {
                 Ok(v) => r.json(201, &v),
-                Err((code, msg)) => r.json(code, &json!({"error": msg, "hint": explain(&msg)})),
+                Err((code, msg)) => r.json(code, &json!({"error": msg})),
             };
         }
         "/api/agent/stop" => {
@@ -742,6 +757,9 @@ fn post_start(app: &Arc<App>, entry: &Value, body: &Value, r: &mut Resp) {
             return r.json(409, &json!({"error": "a tune is using the GPU; wait for it to finish", "job_id": busy.id}));
         }
     }
+    if app.runner.status()["model_id"].as_str() != Some(&entry.s("id")) {
+        app.agent.stop();
+    }
     let (a, e) = (app.clone(), entry.clone());
     std::thread::spawn(move || a.ensure_running(&e));
     for _ in 0..40 {
@@ -778,6 +796,10 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
             if !p.is_absolute() {
                 return r.json(400, &json!({"error": "use an absolute path, for example ~/projects/site"}));
             }
+            let p = match crate::agent::check_workspace(&p) {
+                Ok(p) => p,
+                Err(e) => return r.json(400, &json!({"error": e})),
+            };
             if let Err(e) = std::fs::create_dir_all(&p) {
                 return r.json(400, &json!({"error": format!("cannot use that folder: {e}")}));
             }
@@ -787,33 +809,25 @@ fn post_settings(app: &App, body: &Map<String, Value>, r: &mut Resp) {
     if let Err(e) = crate::settings::save(&update) {
         return r.json(500, &json!({"error": format!("cannot save: {e}")}));
     }
+    if update.contains_key("agent_dir") {
+        app.agent.stop();
+    }
     r.json(200, &json!({"ok": true, "settings": crate::settings::load(), "llama": app.llama(), "agent": app.agent.status()}));
 }
 
-/// Stream one agent session's events as SSE, replaying those after `after`.
+/// Relay the already-framed SSE stream without exposing the sidecar token.
 fn agent_events(app: &App, id: &str, req: &Request, r: &mut Resp) {
-    let Some(s) = app.agent.get(id) else {
+    let Some(session) = app.agent.get(id) else {
         return r.json(404, &json!({"error": "the agent session ended; start a new one"}));
     };
-    let mut after: u64 = req.q("after").or_else(|| req.header("Last-Event-ID")).and_then(|a| a.parse().ok()).unwrap_or(0);
-    let headers =
-        [("Content-Type", "text/event-stream".to_string()), ("Cache-Control", "no-cache".into()), ("X-Accel-Buffering", "no".into())];
-    if r.head(200, &headers).is_err() {
-        return;
-    }
-    loop {
-        let (events, alive) = s.next(after, Duration::from_secs(15));
-        let mut out = String::new();
-        if events.is_empty() {
-            out.push_str(": keepalive\n\n");
-        }
-        for ev in &events {
-            after = ev["id"].as_u64().unwrap_or(after);
-            out.push_str(&format!("id: {after}\nevent: {}\ndata: {ev}\n\n", ev["type"].as_str().unwrap_or("message")));
-        }
-        if r.out.write_all(out.as_bytes()).is_err() || r.out.flush().is_err() || (!alive && events.is_empty()) {
-            break;
-        }
+    let after = req.q("after").or_else(|| req.header("Last-Event-ID")).and_then(|a| a.parse().ok()).unwrap_or(0);
+    let mut stream = match session.events(after) {
+        Ok(stream) => stream,
+        Err((status, msg)) => return r.json(status, &json!({"error": msg})),
+    };
+    let headers = [("Content-Type", "text/event-stream".into()), ("Cache-Control", "no-store".into()), ("X-Accel-Buffering", "no".into())];
+    if r.head(200, &headers).is_ok() && req.method != "HEAD" {
+        let _ = std::io::copy(&mut stream, &mut r.out);
     }
 }
 
@@ -914,6 +928,10 @@ mod tests {
     }
 
     fn server(f: impl FnOnce(&mut Config)) -> Srv {
+        server_bound("127.0.0.1", f)
+    }
+
+    fn server_bound(host: &str, f: impl FnOnce(&mut Config)) -> Srv {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = Config {
             models_dir: dir.path().join("models"),
@@ -921,8 +939,8 @@ mod tests {
             ..Config::default()
         };
         f(&mut cfg);
-        let (app, addr, _) = start_server(cfg, "127.0.0.1", 0, false).unwrap();
-        Srv { base: format!("http://{addr}"), app, _dir: dir }
+        let (app, addr, _) = start_server(cfg, host, 0, false).unwrap();
+        Srv { base: format!("http://127.0.0.1:{}", addr.port()), app, _dir: dir }
     }
 
     fn get(url: &str, headers: &[(&str, &str)]) -> (u16, Value) {
@@ -1007,6 +1025,21 @@ mod tests {
         assert_eq!(get(&format!("{}/v1/models", s.base), &[("X-Api-Key", "sekrit")]).0, 200);
         // the page itself needs no key
         assert_eq!(get(&format!("{}/api/state", s.base), &[]).0, 200);
+    }
+
+    #[test]
+    fn agent_routes_require_a_local_listener_host_and_origin() {
+        let local = server(|_| {});
+        let lan = server_bound("0.0.0.0", |_| {});
+        let restricted =
+            [(&lan, vec![]), (&local, vec![("Host", "outside.example")]), (&local, vec![("Origin", "http://outside.example")])];
+        for (server, headers) in restricted {
+            assert_eq!(get(&format!("{}/api/agent", server.base), &headers).0, 404);
+            assert_eq!(post(&format!("{}/api/agent/sessions", server.base), json!({}), &headers).0, 404);
+            assert_eq!(post(&format!("{}/api/settings", server.base), json!({"agent_dir": "/somewhere"}), &headers).0, 403);
+        }
+        assert_eq!(get(&format!("{}/api/agent", local.base), &[]).0, 200);
+        assert_eq!(post(&format!("{}/api/agent/sessions", local.base), json!({}), &[]).0, 409);
     }
 
     #[test]
