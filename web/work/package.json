@@ -4,6 +4,8 @@
   "private": true,
   "description": "Pinned offline PDF viewer and annotation assets bundled into Flagtune.",
   "dependencies": {
+    "exceljs": "4.4.0",
+    "pako": "2.1.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438"
   }

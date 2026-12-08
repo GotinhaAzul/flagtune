@@ -65,10 +65,10 @@ export async function annotatedPdf(bytes, annotation, lib = globalThis.PDFLib) {
   return changed;
 }
 
-export async function replaceIfUnchanged(handle, expectedHash, bytes) {
+export async function replaceIfUnchanged(handle, expectedHash, bytes, readBytes = fileBytes) {
   async function check() {
     const file = await handle.getFile();
-    if (await digest(await fileBytes(file)) !== expectedHash) {
+    if (await digest(await readBytes(file)) !== expectedHash) {
       throw new Error('This file changed outside Work. Reopen it before saving or undoing.');
     }
   }

@@ -5,7 +5,7 @@ import { documentAlias } from '/work/chat.js';
 const MAX_ENTRIES = 2000;
 const MAX_PDFS = 250;
 const MAX_DEPTH = 8;
-const isPdf = name => /\.pdf$/i.test(name);
+const documentKind = name => /\.pdf$/i.test(name) ? "pdf" : /\.xlsx$/i.test(name) ? "sheet" : null;
 const hidden = name => name.startsWith('.');
 
 function finish(name, entries, limited) {
@@ -14,7 +14,7 @@ function finish(name, entries, limited) {
     a.relativePath.localeCompare(b.relativePath, 'en'));
   const used = new Set();
   for (const entry of paths) {
-    const base = documentAlias(entry.name);
+    const base = documentAlias(entry.name.replace(/\.xlsx$/i, ""));
     let alias = base, suffix = 2;
     while (used.has(alias)) alias = `${base.slice(0, 44)}_${suffix++}`;
     used.add(alias);
@@ -37,8 +37,8 @@ export async function workspaceFromHandle(handle) {
         if (item.kind === 'directory') {
           if (depth < MAX_DEPTH) folders.push({ directory: item, prefix: relativePath + '/', depth: depth + 1 });
           else limited = true;
-        } else if (item.kind === 'file' && isPdf(item.name)) {
-          entries.push({ name: item.name, relativePath, handle: item, getFile: () => item.getFile() });
+        } else if (item.kind === 'file' && documentKind(item.name)) {
+          entries.push({ name: item.name, kind: documentKind(item.name), relativePath, handle: item, getFile: () => item.getFile() });
         }
       }
     } catch (error) {
@@ -59,9 +59,9 @@ export function workspaceFromFiles(files) {
   for (let i = 0; i < files.length; i++) {
     if (i >= MAX_ENTRIES || entries.length >= MAX_PDFS) { limited = true; break; }
     const file = files[i], [root, ...parts] = file.webkitRelativePath.split('/');
-    if (root !== name || !parts.length || parts.some(hidden) || !isPdf(file.name)) continue;
+    if (root !== name || !parts.length || parts.some(hidden) || !documentKind(file.name)) continue;
     if (parts.length > MAX_DEPTH + 1) { limited = true; continue; }
-    entries.push({ name: file.name, relativePath: parts.join('/'), handle: null, getFile: async () => file });
+    entries.push({ name: file.name, kind: documentKind(file.name), relativePath: parts.join('/'), handle: null, getFile: async () => file });
   }
   return finish(name, entries, limited);
 }

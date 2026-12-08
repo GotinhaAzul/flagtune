@@ -1,0 +1,5 @@
+.pdf-pages-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.pdf-pages-controls p { flex-basis: 100%; margin: 0; }
+.pdf-pages-select, .pdf-pages-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pdf-pages-select select { max-width: min(220px, 65vw); font: inherit; color: inherit; background: var(--sunk); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
+.pdf-pages-error { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
