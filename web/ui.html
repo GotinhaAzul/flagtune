@@ -300,7 +300,7 @@
           <div class="agentbar" id="agentBar" hidden></div>
           <div class="composer">
             <textarea id="input" rows="1" placeholder="Message"></textarea>
-            <div class="bar"><button class="agent-chip" id="agentToggle" title="The agent reads, writes and runs commands in a folder, with Pi"><i></i>Agent</button><button class="ghost" id="clear">New chat</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Send"></button></div>
+            <div class="bar"><button class="agent-chip" id="agentToggle" title="The agent works with files in one folder"><i></i>Agent</button><button class="ghost" id="clear">New chat</button><span class="grow"></span><span class="sub" id="chatHint"></span><button class="go-key" id="send" title="Send"></button></div>
           </div>
         </div>
       </div>
@@ -987,7 +987,7 @@ addEventListener('keydown', (e) => {
 });
 
 /* ---------- models ---------- */
-const jobVerb = (j) => j.stage === 'tuning' ? 'Tuning' : j.kind === 'agent' ? 'Installing Pi' : j.kind === 'llama' ? 'Installing llama.cpp' : j.kind === 'export' || j.kind === 'import' ? 'Copying' : 'Downloading';
+const jobVerb = (j) => j.stage === 'tuning' ? 'Tuning' : j.kind === 'agent' ? 'Preparing the agent' : j.kind === 'llama' ? 'Installing llama.cpp' : j.kind === 'export' || j.kind === 'import' ? 'Copying' : 'Downloading';
 function libraryRow(m, run) {
   const mine = run.model_id === m.id ? run.state : null;
   let dot = '', chip = '', btn;
@@ -1213,7 +1213,7 @@ function renderJobPage() {
   else if (j.stage === 'done' && (j.start || j.kind === 'agent') && !j.dry_run) btns = `<button class="pri lg" data-j="chat">Chat</button>`;
   else if (j.stage === 'done') btns = `<button class="pri lg" data-j="models">See the models</button>`;
   else btns = `${canRetry ? `<button class="pri lg" data-j="retry">${j.stage === 'cancelled' ? 'Continue' : 'Try again'}</button>` : ''}<button class="ghost" data-j="models">Back</button>`;
-  const title = j.stage === 'tuning' ? 'Measuring the flags' : { llama: 'Installing llama.cpp', agent: 'Installing Pi', tune: 'Tune', import: 'Copying', export: 'Copying out', hf: 'Downloading from Hugging Face' }[j.kind] || 'Install';
+  const title = j.stage === 'tuning' ? 'Measuring the flags' : { llama: 'Installing llama.cpp', agent: 'Preparing the agent', tune: 'Tune', import: 'Copying', export: 'Copying out', hf: 'Downloading from Hugging Face' }[j.kind] || 'Install';
   patch('#jobPage', `<div><span class="eyebrow">job</span><h1 style="font-size:24px;margin-top:8px">${title}</h1>${name ? `<div class="sub">${esc(name)}</div>` : ''}</div>${note}${main}<div class="actions" style="margin-top:0">${btns}</div>`);
   paintTune();
 }
@@ -1369,10 +1369,10 @@ function renderConnect() {
 }
 $('#snipSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-snip]'); if (b) { store.set(KEY_SNIP, b.dataset.snip); renderConnect(); } });
 
-/* ---------- chat (plain) and agent (Pi) ---------- */
+/* ---------- chat (plain) and agent (Totality) ---------- */
 const input = $('#input'), sendBtn = $('#send');
 let chatLog = [], controller = null, streaming = false;
-const AG = { on: !!store.get(KEY_AGENT, false), session: null, model: null, sandboxed: true, cancel: null };
+const AG = { on: !!store.get(KEY_AGENT, false), session: null, model: null, cancel: null };
 function md(text) {
   let h = esc(text);
   h = h.replace(/```([\w+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => `<pre><code>${code.replace(/\n$/, '')}</code></pre>`);
@@ -1391,7 +1391,7 @@ function renderChat() {
     : `<span class="dot"></span><div class="main"><div class="t">No model running</div></div><button class="ghost icon-btn" id="prefsBtn" title="Settings">${ICON.gear}</button>`);
   if (!$('#msgWrap').dataset.used) {
     let empty;
-    if (on) empty = `<div class="empty-art">${spriteSvg({ sprite: faceOf(inst?.catalog_id || '')[0], color: faceOf(inst?.catalog_id || '')[1] }, 'ps-live')}<span>${AG.on ? 'Agent mode: ask for a task. It reads, writes and runs commands in the folder below.' : `${esc(shortName(r.name))} is ready. Nothing leaves this machine.`}</span></div>`;
+    if (on) empty = `<div class="empty-art">${spriteSvg({ sprite: faceOf(inst?.catalog_id || '')[0], color: faceOf(inst?.catalog_id || '')[1] }, 'ps-live')}<span>${AG.on ? 'Agent mode: ask for a task in the folder below.' : `${esc(shortName(r.name))} is ready. Nothing leaves this machine.`}</span></div>`;
     else if (r.state === 'starting') empty = phaseHtml(`Loading ${shortName(r.name)} (the first load can take a minute)…`);
     else {
       const ready = (S.installed || []).filter(m => m.complete);
@@ -1405,18 +1405,13 @@ function renderChat() {
   $('#agentToggle').classList.toggle('on', AG.on);
   const ag = S.agent || {};
   let line = '';
-  if (AG.on && !ag.available) line = ag.can_install
-    ? `Agent mode uses <b>Pi</b>, a coding agent that runs here. <button data-ag="install">Install Pi (60 MB)</button>`
-    : `Agent mode uses Pi, which has no ready-made build for this system. Install it from pi.dev and restart flagtune.`;
-  else if (AG.on) {
-    const boxed = AG.session ? AG.sandboxed : ag.sandboxed;
-    line = `Agent · <span class="path">${esc(tilde(ag.workspace))}</span> · ${boxed ? 'writes only in this folder' : 'no sandbox: runs with your permissions'} · <button data-ag="dir">change folder</button>`;
-  }
+  if (AG.on && !ag.available) line = esc(ag.error || 'The local Totality agent is not available.');
+  else if (AG.on) line = `Agent · <span class="path">${esc(tilde(ag.workspace))}</span> · file tools only · <button data-ag="dir">change folder</button>`;
   $('#agentBar').hidden = !line;
   patch('#agentBar', line);
   const can = on && agentReady();
   input.disabled = !can;
-  input.placeholder = !on ? 'Start a model to chat' : !agentReady() ? 'Install the agent or turn agent mode off' : AG.on ? 'Ask the agent for a task' : `Message ${shortName(r.name)}`;
+  input.placeholder = !on ? 'Start a model to chat' : !agentReady() ? 'Agent unavailable here. Turn it off to chat.' : AG.on ? 'Ask the agent for a task' : `Message ${shortName(r.name)}`;
   syncSend();
 }
 function syncSend() {
@@ -1432,7 +1427,6 @@ $('#v-chat').addEventListener('click', async (e) => {
   if (e.target.closest('#stopModel')) { if (confirm('Stop the model? The chat stays here, but the model leaves memory.')) { controller?.abort(); AG.cancel?.(); stopModel(); } return; }
   if (e.target.closest('#prefsBtn')) { $('#prefs').hidden = !$('#prefs').hidden; if (!$('#prefs').hidden) $('#agentDir').value = S?.agent?.workspace || ''; return; }
   const ag = e.target.closest('[data-ag]');
-  if (ag?.dataset.ag === 'install') { const id = await startJob('/api/agent/install', {}, 'Installing Pi'); if (id) location.hash = '#/job/' + id; return; }
   if (ag?.dataset.ag === 'dir') { $('#prefs').hidden = false; $('#agentDir').value = S?.agent?.workspace || ''; $('#agentDir').focus(); return; }
   const b = e.target.closest('[data-cstart]');
   if (b) { const m = S.installed.find(x => x.id === b.dataset.cstart); if (m) guardedStart(m); }
@@ -1440,7 +1434,7 @@ $('#v-chat').addEventListener('click', async (e) => {
 $('#agentToggle').onclick = () => {
   AG.on = !AG.on; store.set(KEY_AGENT, AG.on); buzz();
   if (chatLog.length || $('#msgWrap').dataset.used) newConversation();
-  toast(AG.on ? 'Agent mode: reads, writes and runs commands in a folder' : 'Plain chat');
+  toast(AG.on ? 'Agent mode: works with files in one folder' : 'Plain chat');
   renderChat();
 };
 $('#agentDirSave').onclick = async () => {
@@ -1506,13 +1500,13 @@ async function sendPlain(text) {
     else bubble.innerHTML = md(answer) + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>`;
   } finally { streaming = false; controller = null; syncSend(); }
 }
-/* Agent mode: Pi keeps the conversation; the page renders its events in order. */
+/* Agent mode: Totality keeps the conversation; the page renders its events in order. */
 const DONE_TEXT = { Cancelled: 'stopped', Budget: 'step limit reached', Stalled: 'stopped: going in circles', ContextTruncated: 'context full', Blocked: 'blocked by a check', Error: 'error' };
 async function agentSession() {
   const model = S.running.served_name;
   if (AG.session && AG.model === model) return AG.session;
   const d = await api('/api/agent/sessions', { model });
-  AG.session = d.id; AG.model = model; AG.sandboxed = d.sandboxed;
+  AG.session = d.id; AG.model = model;
   refresh();
   return d.id;
 }

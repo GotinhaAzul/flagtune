@@ -60,7 +60,8 @@ jobs:
           The app installs the right [llama.cpp](https://github.com/ggml-org/llama.cpp) build for your GPU during onboarding (or run `flagtune llama`).
           The builds are not code-signed yet: Windows SmartScreen asks for "More info → Run anyway", and on macOS right-click the app and choose Open the first time.
 
-          The same binary is the command line: `flagtune --help`.
+          Desktop installers and Linux CLI archives include the Totality companion for local Agent mode.
+          The same app binary is the command line: `flagtune --help`.
           NOTES
           fi
           echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
@@ -77,9 +78,11 @@ jobs:
           - name: linux x64
             os: ubuntu-22.04
             args: ""
+            rust_target: x86_64-unknown-linux-gnu
           - name: windows x64
             os: windows-latest
             args: ""
+            rust_target: x86_64-pc-windows-msvc
           - name: macos arm64
             os: macos-latest
             args: --target aarch64-apple-darwin
@@ -103,6 +106,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.rust_target }}
+      - name: build pinned Totality companion
+        shell: bash
+        run: bash scripts/package-totality.sh "${{ matrix.rust_target }}"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -116,7 +122,7 @@ jobs:
         with:
           tauriScript: tauri
           releaseId: ${{ needs.create-release.outputs.id }}
-          args: ${{ matrix.args }}
+          args: --config tauri.release.conf.json ${{ matrix.args }}
 
   cli:
     name: cli · ${{ matrix.arch }}
@@ -143,6 +149,9 @@ jobs:
         run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - name: build (no window, no WebView dependency)
         run: cargo build --release --locked --no-default-features
+      - name: build pinned Totality companion
+        shell: bash
+        run: bash scripts/package-totality.sh "${{ matrix.arch }}-unknown-linux-gnu"
       - name: package and upload
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,6 +159,9 @@ jobs:
           name="flagtune-cli-${TAG#v}-linux-${{ matrix.arch }}"
           mkdir "$name"
           cp target/release/flagtune README.md LICENSE "$name/"
+          cp "binaries/flagtune-totality-${{ matrix.arch }}-unknown-linux-gnu" "$name/flagtune-totality"
+          mkdir "$name/licenses"
+          cp binaries/Totality-LICENSE-* binaries/Totality-SOURCE.txt "$name/licenses/"
           tar czf "$name.tar.gz" "$name"
           gh release upload "$TAG" "$name.tar.gz" --clobber
 
