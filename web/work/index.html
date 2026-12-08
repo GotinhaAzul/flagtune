@@ -7,17 +7,20 @@
 <link rel="stylesheet" href="/work/vendor/pdf.css">
 <link rel="stylesheet" href="/work/style.css">
 <link rel="stylesheet" href="/work/chat.css">
+<link rel="stylesheet" href="/work/sheet.css">
+<link rel="stylesheet" href="/work/pdf-pages.css">
 <script src="/work/vendor/pdf-lib.js" defer></script>
 <script type="module" src="/work/main.js"></script>
 </head>
 <body>
 <header class="top">
   <a href="/" class="home">← Flagtune</a>
-  <div><strong>Work</strong><span class="badge">PDF preview</span></div>
+  <div><strong>Work</strong><span class="badge">Preview</span></div>
   <div class="top-actions" id="work-controls" hidden>
     <span id="model" class="muted">Local model</span>
     <button id="change-folder" title="Change work folder">Folder</button>
     <button id="chat-tab" aria-controls="side-chat" aria-expanded="false">Chat</button>
+    <button id="pages-tab" aria-controls="pdf-pages" aria-expanded="false" hidden>Pages</button>
     <button id="comments-tab" aria-controls="comments" aria-expanded="false">Comments</button>
   </div>
 </header>
@@ -31,22 +34,24 @@
 </section>
 <input id="folder-input" type="file" webkitdirectory multiple hidden>
 <main id="work-layout" data-panel="none" hidden>
-  <section class="document" aria-label="PDF document">
+  <section class="document" aria-label="Work document">
     <div class="bar">
       <button id="open" class="primary" disabled>Open PDF</button>
       <strong id="filename">No PDF open</strong>
-      <div id="pdf-tabs" aria-label="Open PDFs"></div>
+      <div id="pdf-tabs" aria-label="Open documents"></div>
       <div id="pager" class="pager" hidden>
         <button id="prev" aria-label="Previous page">←</button><span id="page-number"></span><button id="next" aria-label="Next page">→</button>
       </div>
     </div>
     <p id="work-error" role="alert" hidden></p>
-    <div id="browse-files" aria-label="PDF files in this folder" hidden></div>
+    <div id="browse-files" aria-label="Files in this folder" hidden></div>
     <div id="viewer" class="viewer">
       <div id="empty" class="empty"><h1 id="workspace-name">Work folder</h1><p id="workspace-summary"></p></div>
       <div id="sheet" class="sheet" hidden><canvas id="canvas" aria-label="Rendered PDF page"></canvas><div id="marks"></div><div id="text-layer" class="textLayer"></div></div>
     </div>
+    <div id="spreadsheet" aria-label="Spreadsheet editor" hidden></div>
   </section>
+  <aside id="pdf-pages" aria-label="PDF pages" hidden><div id="pdf-page-controls"></div><button id="pdf-pages-undo" disabled>Undo last save</button></aside>
   <section id="side-chat" aria-label="Document chat" hidden></section>
   <aside id="comments" aria-label="Work comments" hidden>
     <h2>Comment on a passage</h2>

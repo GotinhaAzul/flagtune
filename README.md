@@ -202,13 +202,13 @@ off on a LAN bind.
 
 Onboarding, agent mode, API and the model sheet: [docs/web-ui.md](docs/web-ui.md).
 
-## Work with a PDF
+## Work with documents
 
-Open **Work**, select a passage, and write a comment or ask the running local
-model for a suggestion. Save it as a PDF highlight with a comment. On browsers
-that support writing to a file you open, you can save to the original and
-undo the last save while the PDF is open. Other browsers download an annotated
-copy. [Details and limits](docs/work.md).
+Open **Work** and choose a folder. Ask about PDFs or XLSX workbooks with
+`@file` mentions. Annotate, rotate, move, or remove PDF pages, or select cells
+and edit values and basic formulas in a workbook. On browsers with writing
+permissions, save to the original and undo the last save. Other browsers
+download a copy. [Details and limits](docs/work.md).
 
 ## Let your agent set it up
 

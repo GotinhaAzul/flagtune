@@ -8,6 +8,7 @@ on:
       - 'src/web.rs'
       - 'build.rs'
       - 'tests/work_pdf_smoke.py'
+      - 'tests/work_editors_smoke.py'
       - '.github/workflows/work-pdf.yml'
 
 permissions:
@@ -35,10 +36,11 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |
-          python -m pip install 'playwright==1.60.0'
+          python -m pip install 'playwright==1.60.0' 'openpyxl==3.1.5' 'pypdf==6.21.4'
           if command -v google-chrome >/dev/null; then
             export CHROMIUM_BIN="$(command -v google-chrome)"
           else
             python -m playwright install --with-deps chromium --only-shell
           fi
           python tests/work_pdf_smoke.py target/debug/flagtune
+          python tests/work_editors_smoke.py target/debug/flagtune

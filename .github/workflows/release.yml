@@ -112,7 +112,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Stage offline Work PDF assets
+      - name: Stage offline Work assets
         run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - name: tauri cli
         run: npm install -g @tauri-apps/cli@2
@@ -145,7 +145,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Stage offline Work PDF assets
+      - name: Stage offline Work assets
         run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - name: build (no window, no WebView dependency)
         run: cargo build --release --locked --no-default-features

@@ -24,10 +24,26 @@ fn work_assets() {
     let modules = root.join("node_modules");
     let pdf = modules.join("pdfjs-dist");
     let lib = modules.join("pdf-lib");
+    let excel = modules.join("exceljs");
+    let pako = modules.join("pako");
+    println!("cargo:rerun-if-changed={}", pako.join("package.json").display());
+    println!("cargo:rerun-if-changed={}", excel.join("package.json").display());
     println!("cargo:rerun-if-changed={}", root.join("package-lock.json").display());
     println!("cargo:rerun-if-changed={}", pdf.join("package.json").display());
     println!("cargo:rerun-if-changed={}", lib.join("package.json").display());
-    for name in ["index.html", "main.js", "editor.js", "style.css", "chat.js", "chat.css", "workspace.js"] {
+    for name in [
+        "index.html",
+        "main.js",
+        "editor.js",
+        "style.css",
+        "chat.js",
+        "chat.css",
+        "workspace.js",
+        "sheet.js",
+        "sheet.css",
+        "pdf-pages.js",
+        "pdf-pages.css",
+    ] {
         println!("cargo:rerun-if-changed={}", root.join(name).display());
     }
     let out = Path::new(&env::var_os("OUT_DIR").expect("OUT_DIR")).join("work_assets.rs");
@@ -57,6 +73,14 @@ fn work_assets() {
                     files.push((format!("/work/vendor/{dir}/{name}"), mime, entry.path()));
                 }
             }
+        }
+        if excel.join("dist/exceljs.min.js").is_file() {
+            files.push(("/work/vendor/exceljs.js".into(), "text/javascript; charset=utf-8", excel.join("dist/exceljs.min.js")));
+            files.push(("/work/vendor/EXCELJS-LICENSE.txt".into(), "text/plain; charset=utf-8", excel.join("LICENSE")));
+        }
+        if pako.join("dist/pako_inflate.min.js").is_file() {
+            files.push(("/work/vendor/pako.js".into(), "text/javascript; charset=utf-8", pako.join("dist/pako_inflate.min.js")));
+            files.push(("/work/vendor/PAKO-LICENSE.txt".into(), "text/plain; charset=utf-8", pako.join("LICENSE")));
         }
         files.sort_by(|a, b| a.0.cmp(&b.0));
         for (url, mime, file) in files {
