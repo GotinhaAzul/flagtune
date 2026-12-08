@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work · Flagtune</title>
+<link rel="stylesheet" href="/work/vendor/pdf.css">
+<link rel="stylesheet" href="/work/style.css">
+<script src="/work/vendor/pdf-lib.js" defer></script>
+<script type="module" src="/work/main.js"></script>
+</head>
+<body>
+<header class="top">
+  <a href="/" class="home">← Flagtune</a>
+  <div><strong>Work</strong><span class="badge">PDF preview</span></div>
+  <span id="model" class="muted">Local model</span>
+</header>
+<main>
+  <section class="document" aria-label="PDF document">
+    <div class="bar">
+      <button id="open" class="primary" disabled>Open PDF</button>
+      <input id="file" type="file" accept=".pdf,application/pdf" hidden>
+      <strong id="filename">No PDF open</strong>
+      <div id="pager" class="pager" hidden>
+        <button id="prev" aria-label="Previous page">←</button><span id="page-number"></span><button id="next" aria-label="Next page">→</button>
+      </div>
+    </div>
+    <div id="viewer" class="viewer">
+      <div id="empty" class="empty"><h1>Start with a PDF</h1><p>Open a document, select text, and add a comment or ask your local model for help.</p></div>
+      <div id="sheet" class="sheet" hidden><canvas id="canvas" aria-label="Rendered PDF page"></canvas><div id="marks"></div><div id="text-layer" class="textLayer"></div></div>
+    </div>
+  </section>
+  <aside aria-label="Work comments">
+    <h2>Comment on a passage</h2>
+    <p class="muted">Select text in the PDF. Only that selection and your request go to the local model.</p>
+    <blockquote id="selection">No text selected.</blockquote>
+    <label for="ask">Request <span class="muted">(optional)</span></label>
+    <textarea id="ask" maxlength="1000" rows="3" placeholder="Check this claim, or suggest a clearer wording."></textarea>
+    <button id="generate" disabled>Ask local AI</button>
+    <label for="note">Comment to save</label>
+    <textarea id="note" maxlength="4000" rows="5" placeholder="Write a comment or review the model’s suggestion."></textarea>
+    <div class="buttons"><button id="save" class="primary" disabled>Save highlight</button><button id="undo" disabled>Undo last save</button></div>
+    <p id="save-mode" class="muted">The original stays unchanged until you save.</p>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <ul id="saved-notes" aria-label="Saved comments on this page"></ul>
+    <details><summary>PDF support</summary><p>Text PDFs only for selection; image-only pages are viewable, with no OCR yet. Work adds a highlight and comment, not a rewrite of the page text. Protected PDFs cannot be edited. <a href="/work/vendor/PDFJS-LICENSE.txt">PDF.js license</a> · <a href="/work/vendor/PDFLIB-LICENSE.txt">pdf-lib license</a></p></details>
+  </aside>
+</main>
+</body>
+</html>

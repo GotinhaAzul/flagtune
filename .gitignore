@@ -1,3 +1,7 @@
 # Rust / Tauri
 target/
 gen/
+
+# Local PDF bundle inputs
+/web/work/node_modules/
+/.pdf-vendor/
