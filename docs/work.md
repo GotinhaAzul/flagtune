@@ -1,14 +1,20 @@
 # Work: PDFs
 
-Work is a local document workspace. The first document type is PDF.
+Work is a local document workspace. The first document type is PDF; up to four PDFs can stay open at once.
 
 1. Open **Work** from Flagtune and pick a PDF.
-2. Highlight text on one page by selecting it with the mouse or keyboard.
-3. Write a comment, or start a model in Chat and click **Ask local AI**.
-4. Review the comment, then **Save to original** or **Download annotated copy**.
+2. Open the **Chat** tab to ask a question. Mention one or more open PDFs
+   by name, for example `Compare @results with @planning2027`. Hover over
+   a PDF tab to see its tag. For a large PDF, use `@results:page` to attach
+   just the page shown in its tab. Nothing is silently truncated.
+3. Or select text on the page and use the little prompt beside it:
+   “Rewrite more naturally.” The suggestion appears beside the selection.
+   Copy it, or move it to **Comments** and review it before saving.
+4. Choose **Save to original** or **Download annotated copy**.
 
-PDFs never upload. Flagtune sends only your selected passage, its page number,
-and your request to the model that is already running locally. The model does
+PDFs never upload. The selection prompt shares only the selected text and
+your request with the running local model. The sidebar shares PDF text only
+on turns where you explicitly mention the files or pages. The model does
 not get the file path, shell access, or permission to save anything. Work
 writes a real PDF highlight annotation with a comment; it does not rewrite
 the visible text. It also shows comments on highlights already in a PDF.
@@ -37,6 +43,6 @@ as usual. Use a local loopback URL, not a LAN address.
 
 With Python, Playwright and Chromium installed, run
 `python tests/work_pdf_smoke.py target/debug/flagtune`. The smoke opens a
-local PDF in a browser, selects text, verifies the local-model request with a
-stub, checks the exported PDF annotation, and exercises exact undo and
+local PDF in a browser, selects text, verifies sidebar mentions and inline rewrite requests with a
+local-model stub, checks the exported PDF annotation, and exercises exact undo and
 external-change protection using a controlled file handle.

@@ -2,6 +2,7 @@
 """End-to-end Work smoke through the compiled Flagtune server and Chromium."""
 import argparse
 import base64
+import json
 import os
 from pathlib import Path
 import socket
@@ -14,11 +15,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 from playwright.sync_api import expect, sync_playwright
 
 
-def fixture():
-    stream = (
-        b"BT /F1 15 Tf 50 680 Td (Quarterly revenue is 42 million.) Tj "
-        b"0 -28 Td (PRIVATE TEXT OUTSIDE SELECTION) Tj ET"
-    )
+def fixture(first="Quarterly revenue is 42 million.", second="PRIVATE TEXT OUTSIDE SELECTION"):
+    stream = f"BT /F1 15 Tf 50 680 Td ({first}) Tj 0 -28 Td ({second}) Tj ET".encode()
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -63,25 +61,28 @@ NOTES = """async encoded => {
   await loading.destroy();
   return { found: found.map(a => [a.contentsObj.str, a.quadPoints.length]), text };
 }"""
-OPFS = """encoded => {
-  if (encoded === null) {
+OPFS = """files => {
+  if (files === null) {
     window.showOpenFilePicker = undefined;
     return;
   }
+  let next = 0;
+  window.testHandles = {};
   window.showOpenFilePicker = async () => {
+    const [name, encoded] = files[next++];
     const root = await navigator.storage.getDirectory();
-    const handle = await root.getFileHandle('original.pdf', { create: true });
+    const handle = await root.getFileHandle(name, { create: true });
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     const w = await handle.createWritable();
     await w.write(bytes);
     await w.close();
-    window.testHandle = handle;
+    window.testHandles[name] = handle;
     return [handle];
   };
 }"""
-READ = """async () => Array.from(new Uint8Array(await (await window.testHandle.getFile()).arrayBuffer()))"""
+READ = """async () => Array.from(new Uint8Array(await (await window.testHandles['original.pdf'].getFile()).arrayBuffer()))"""
 EDIT_EXTERNALLY = """async bytes => {
-  const writer = await window.testHandle.createWritable();
+  const writer = await window.testHandles['original.pdf'].createWritable();
   await writer.write(new Uint8Array(bytes));
   await writer.close();
 }"""
@@ -114,6 +115,8 @@ def work_smoke(binary):
         file = root / "quarterly-results.pdf"
         file.write_bytes(original)
         encoded = base64.b64encode(original).decode()
+        planning = base64.b64encode(fixture("Plan calls for 50 million.", "SECOND PDF DETAIL")).decode()
+        open_files = json.dumps([["original.pdf", encoded], ["planning2027.pdf", planning]])
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -129,15 +132,36 @@ def work_smoke(binary):
                     # using Chromium's real origin-private FileSystemFileHandle and writer.
                     page = browser.new_page(accept_downloads=True)
                     page.on("pageerror", lambda err: print("Browser error:", err, flush=True))
-                    page.add_init_script(f"({OPFS})({encoded!r})")
-                    page.route("**/api/status", lambda route: route.fulfill(json={"ok": True, "model": "fixture"}))
+                    page.add_init_script(f"({OPFS})({open_files})")
+                    page.route("**/api/status", lambda route: route.fulfill(json={"ok": True, "model": "fixture", "context": context}))
+                    context = 8192
                     requests = []
                     def local_response(route):
                         payload = route.request.post_data_json
                         requests.append(payload)
-                        assert "Quarterly revenue is 42 million." in payload["messages"][-1]["content"]
-                        assert "PRIVATE TEXT" not in str(payload)
-                        route.fulfill(json={"choices": [{"message": {"content": "Confira a fonte deste número."}}]})
+                        user = json.loads(payload["messages"][-1]["content"])
+                        if "excerpt" in user:
+                            assert user == {
+                                "request": "Reescrever de forma natural",
+                                "excerpt": "Quarterly revenue is 42 million.",
+                            }, user
+                            assert "PRIVATE TEXT" not in str(payload)
+                            answer = "A receita do trimestre foi de 42 milhões."
+                        elif user.get("attachments"):
+                            assert "@original e compare com @planning2027" in user["question"], user
+                            attachments = user["attachments"]
+                            assert [a["alias"] for a in attachments] == ["@original", "@planning2027"], user
+                            for a in attachments:
+                                assert len(a["pages"]) == 1 and a["pages"][0]["page"] == 1, user
+                            assert "Quarterly revenue is 42 million." in attachments[0]["pages"][0]["text"]
+                            assert "PRIVATE TEXT OUTSIDE SELECTION" in attachments[0]["pages"][0]["text"]
+                            assert "Plan calls for 50 million." in attachments[1]["pages"][0]["text"]
+                            answer = "Resposta com os dois documentos."
+                        else:
+                            assert "PRIVATE TEXT" not in str(payload)
+                            assert all("attachment" not in m["content"] for m in payload["messages"][1:])
+                            answer = "Resposta sem o documento."
+                        route.fulfill(json={"choices": [{"message": {"content": answer}}]})
                     page.route("**/api/chat/completions", local_response)
                     page.goto(base + "/")
                     page.get_by_role("link", name="Open a PDF", exact=True).click()
@@ -145,21 +169,54 @@ def work_smoke(binary):
                     page.get_by_role("button", name="Open PDF").click()
                     expect(page.locator("#notice")).to_have_text("PDF opened locally.")
                     expect(page.locator("#text-layer")).to_contain_text("Quarterly revenue")
+
+                    page.get_by_role("button", name="Open PDF").click()
+                    expect(page.locator("#text-layer")).to_contain_text("Plan calls for 50 million")
+                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled()
+                    page.get_by_role("button", name="original.pdf", exact=True).click()
+                    expect(page.locator("#text-layer")).to_contain_text("Quarterly revenue")
+                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled()
+                    page.get_by_role("button", name="Chat", exact=True).click()
+                    expect(page.locator("#side-chat")).to_be_visible()
+                    chat = page.locator("#work-chat-input")
+                    send = page.locator("#work-chat-send")
+                    expect(page.locator("#side-chat").get_by_role("button")).to_have_count(1)
+                    chat.fill("Analise @original e compare com @planning2027")
+                    send.click()
+                    expect(page.locator("#work-chat-log")).to_contain_text("Resposta com os dois documentos.")
+                    expect(page.locator("#work-chat-log")).to_contain_text("Attached: original.pdf + planning2027.pdf")
+                    chat.fill("E o que mais você pode fazer?")
+                    send.click()
+                    expect(page.locator("#work-chat-log")).to_contain_text("Resposta sem o documento.")
+                    context = 400
+                    chat.fill("Resuma @original")
+                    send.click()
+                    expect(page.locator(".work-chat-status")).to_contain_text("don’t fit in the local model")
+                    assert len(requests) == 2, requests
+                    context = 8192
+
+                    # The selection pill sends only the excerpt, shows the result
+                    # next to it, and never writes the PDF until Save is clicked.
+                    expect(page.get_by_role("button", name="Open PDF")).to_be_enabled()
                     page.evaluate(SELECT)
-                    expect(page.locator("#selection")).to_have_text("Quarterly revenue is 42 million.")
-                    page.locator("#ask").fill("What can I improve here?")
-                    page.get_by_role("button", name="Ask local AI").click()
-                    expect(page.locator("#note")).to_have_value("Confira a fonte deste número.")
-                    assert len(requests) == 1
+                    expect(page.get_by_role("region", name="Rewrite this selection")).to_be_visible()
+                    page.get_by_role("textbox", name="Ask about this selection").fill("Reescrever de forma natural")
+                    page.get_by_role("button", name="Send selection request").click()
+                    expect(page.locator("#inline-result")).to_have_text("A receita do trimestre foi de 42 milhões.")
+                    assert len(requests) == 3
+                    assert bytes(page.evaluate(READ)) == original
+                    page.get_by_role("button", name="Use as comment").click()
+                    expect(page.locator("#comments")).to_be_visible()
+                    expect(page.locator("#note")).to_have_value("A receita do trimestre foi de 42 milhões.")
                     page.get_by_role("button", name="Save to original").click()
                     expect(page.locator("#notice")).to_have_text("Highlight and comment saved to the original.")
-                    expect(page.locator("#saved-notes")).to_contain_text("Confira a fonte deste número.")
+                    expect(page.locator("#saved-notes")).to_contain_text("A receita do trimestre foi de 42 milhões.")
                     if preview := os.environ.get("WORK_PDF_SCREENSHOT"):
                         page.screenshot(path=preview, full_page=True)
                     modified = bytes(page.evaluate(READ))
                     assert original != modified
                     parsed = page.evaluate(NOTES, base64.b64encode(modified).decode())
-                    assert parsed["found"] == [["Confira a fonte deste número.", 8]], parsed
+                    assert parsed["found"] == [["A receita do trimestre foi de 42 milhões.", 8]], parsed
                     assert "PRIVATE TEXT OUTSIDE SELECTION" in parsed["text"]
                     page.get_by_role("button", name="Undo last save").click()
                     expect(page.locator("#notice")).to_have_text("The original bytes were restored.")
@@ -185,6 +242,8 @@ def work_smoke(binary):
                     viewer.locator("#file").set_input_files(str(file))
                     expect(viewer.locator("#notice")).to_have_text("PDF opened locally.")
                     expect(viewer.locator("#text-layer")).to_contain_text("Quarterly revenue")
+                    viewer.get_by_role("button", name="Comments", exact=True).click()
+                    expect(viewer.get_by_role("button", name="Open PDF")).to_be_enabled()
                     viewer.evaluate(SELECT)
                     viewer.locator("#note").fill("Copied annotation")
                     with viewer.expect_download() as dl:
@@ -194,7 +253,7 @@ def work_smoke(binary):
                     assert parsed["found"] == [["Copied annotation", 8]], parsed
                     assert file.read_bytes() == original
                     browser.close()
-                print("Work PDF smoke passed: render, selection-only prompt, annotated original, byte-exact undo, stale-file guard and copy fallback.")
+                print("Work PDF smoke passed: two explicit PDF mentions, context gate, inline rewrite, annotated original, byte-exact undo, stale-file guard and copy fallback.")
             finally:
                 proc.terminate()
                 proc.wait(timeout=15)

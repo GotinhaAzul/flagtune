@@ -256,6 +256,8 @@ fn work_page(req: &Request, r: &mut Resp) {
         "/work" | "/work/" => r.bytes(200, include_bytes!("../web/work/index.html"), "text/html; charset=utf-8", &security),
         "/work/main.js" => r.bytes(200, include_bytes!("../web/work/main.js"), "text/javascript; charset=utf-8", &security),
         "/work/editor.js" => r.bytes(200, include_bytes!("../web/work/editor.js"), "text/javascript; charset=utf-8", &security),
+        "/work/chat.js" => r.bytes(200, include_bytes!("../web/work/chat.js"), "text/javascript; charset=utf-8", &security),
+        "/work/chat.css" => r.bytes(200, include_bytes!("../web/work/chat.css"), "text/css; charset=utf-8", &security),
         "/work/style.css" => r.bytes(200, include_bytes!("../web/work/style.css"), "text/css; charset=utf-8", &security),
         path => {
             if let Some((_, mime, bytes)) = WORK_ASSETS.iter().find(|(name, _, _)| *name == path) {
