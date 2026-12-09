@@ -182,4 +182,6 @@ jobs:
             echo "::error::no build uploaded anything; the release stays a draft"
             exit 1
           fi
-          gh release edit "$TAG" --draft=false --latest
+          # Two calls: GitHub rejects --latest together with --draft=false (HTTP 422).
+          gh release edit "$TAG" --draft=false
+          gh release edit "$TAG" --latest
