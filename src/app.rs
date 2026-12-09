@@ -49,6 +49,8 @@ pub struct Config {
     pub scan_dirs: Vec<String>,
     /// Running inside the desktop window (enables desktop-only affordances).
     pub desktop: bool,
+    #[cfg(test)]
+    pub(crate) web_search_endpoint: Option<String>,
 }
 
 impl Default for Config {
@@ -68,6 +70,8 @@ impl Default for Config {
             autoload: true,
             scan_dirs: Vec::new(),
             desktop: false,
+            #[cfg(test)]
+            web_search_endpoint: None,
         }
     }
 }

@@ -338,7 +338,9 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
             if req.q("refresh") == Some("1") {
                 app.hardware(true);
             }
-            return r.json(200, &app.state());
+            let mut state = app.state();
+            state["chat_web_search"] = json!(local_agent_request(app, req));
+            return r.json(200, &state);
         }
         "/api/models" => {
             return match app.browse() {
@@ -581,6 +583,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
     };
     let bodyv = Value::Object(body.clone());
     match path {
+        "/api/chat/web-search" => return chat_web_search(app, req, &bodyv, r),
         "/api/install" => return post_install(app, &bodyv, r),
         "/api/import/hf" => {
             let mut opts = pick(&bodyv, &["repo", "files", "quant", "name", "vision", "no_tune", "start", "preset", "dry_run"]);
@@ -718,6 +721,29 @@ fn pick(body: &Value, keys: &[&str]) -> Value {
 
 fn bad_preset(opts: &Value) -> Option<String> {
     opts.opt("preset").filter(|p| !p.is_empty() && !presets::exists(p))
+}
+
+// Separate from the shared completion gateway: Work, Agent and /v1 never
+// perform a lookup, even if their request body contains a similarly named field.
+fn chat_web_search(app: &App, req: &Request, body: &Value, r: &mut Resp) {
+    if !local_agent_request(app, req) {
+        return r.json(404, &json!({"error": "not found"}));
+    }
+    if req.header("Origin").is_none() || req.header("Sec-Fetch-Site").is_some_and(|site| site != "same-origin") {
+        return r.json(403, &json!({"error": "Web search must be requested from the local Chat page."}));
+    }
+    let query = body["query"].as_str().unwrap_or("").trim();
+    if query.is_empty() || query.chars().count() > 600 {
+        return r.json(400, &json!({"error": "Keep the web search query to 600 characters or send without Web search."}));
+    }
+    let endpoint = crate::web_search::DUCKDUCKGO;
+    #[cfg(test)]
+    let endpoint = app.cfg.web_search_endpoint.as_deref().unwrap_or(endpoint);
+
+    match crate::web_search::search(endpoint, query) {
+        Ok(results) => r.json(200, &results),
+        Err(message) => r.json(502, &json!({"error": message})),
+    }
 }
 
 fn job_reply(r: &mut Resp, started: Result<Arc<Job>, Busy>) {
@@ -1015,6 +1041,90 @@ mod tests {
         assert!(err["error"]["message"].as_str().unwrap().contains("no model installed"));
         assert_eq!(get(&format!("{}/lively/kit.js", s.base), &[]).0, 200);
         assert_eq!(get(&format!("{}/lively/../Cargo.toml", s.base), &[]).0, 404);
+    }
+
+    #[test]
+    fn web_search_is_a_separate_local_chat_request() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::atomic::Ordering;
+
+        let fake = crate::testserver::Fake::start();
+        fake.route(
+            "/search",
+            "text/html",
+            br#"
+            <div class="result result--ad"><a class="result__a" href="https://example.org/ad">Ad</a></div>
+            <div class="result results_links_deep">
+              <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fsource%3Fx%3D1%26y%3D2&amp;rut=ignored">Source &amp; facts</a>
+              <a class="result__snippet">An <b>excerpt</b> &amp; evidence</a>
+            </div>
+            <div class="result"><a class="result__a" href="https://example.org/source?x=1&amp;y=2">Duplicate</a></div>
+            <div class="result"><a class="result__a" href="/l/?uddg=javascript%3Aalert(1)">Bad scheme</a></div>
+            "#,
+        );
+        let endpoint = format!("{}/search", fake.base);
+        let s = server(|c| c.web_search_endpoint = Some(endpoint.clone()));
+        let lan = server_bound("0.0.0.0", |c| c.web_search_endpoint = Some(endpoint.clone()));
+        let headless = server(|c| {
+            c.web_search_endpoint = Some(endpoint);
+            c.api_only = true;
+        });
+        let path = "/api/chat/web-search";
+        let route = format!("{}{path}", s.base);
+        let body = json!({"query":"local & private?"});
+        let here = [("Origin", s.base.as_str()), ("Sec-Fetch-Site", "same-origin")];
+        let (_, state) = get(&format!("{}/api/state", s.base), &[]);
+        assert_eq!(state["chat_web_search"], true);
+        let (_, state) = get(&format!("{}/api/state", lan.base), &[]);
+        assert_eq!(state["chat_web_search"], false);
+        assert_eq!(post(&route, body.clone(), &[]).0, 403);
+        assert_eq!(post(&route, body.clone(), &[("Origin", "http://other.example")]).0, 403);
+        assert_eq!(post(&route, body.clone(), &[("Origin", &s.base), ("Sec-Fetch-Site", "cross-site")]).0, 403);
+        assert_eq!(post(&format!("{}{path}", lan.base), body.clone(), &[("Origin", &lan.base)]).0, 404);
+        assert_eq!(post(&format!("{}{path}", headless.base), body.clone(), &[("Origin", &headless.base)]).0, 404);
+        assert_eq!(post(&route, json!({"query":" "}), &here).0, 400);
+        assert_eq!(post(&route, json!({"query":"x".repeat(601)}), &here).0, 400);
+        for path in ["/api/chat/completions", "/v1/chat/completions"] {
+            let completion = json!({"messages":[{"role":"user","content":"hi"}], "web_search": body});
+            assert_eq!(post(&format!("{}{path}", s.base), completion, &here).0, 503);
+        }
+        assert_eq!(fake.hits.load(Ordering::SeqCst), 0);
+        let (code, result) = post(&route, body, &here);
+        assert_eq!(code, 200);
+        assert_eq!(
+            result,
+            json!({"results":[{"url":"https://example.org/source?x=1&y=2","title":"Source & facts","snippet":"An excerpt & evidence"}]})
+        );
+        assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
+
+        fake.route("/search", "text/html", br#"<form id="challenge-form"></form>"#);
+        assert!(post(&route, json!({"query":"challenge"}), &here).1["error"].as_str().unwrap().contains("limited"));
+        fake.route("/search", "text/html", br#"<div class="no-results__message">No results.</div>"#);
+        assert_eq!(post(&route, json!({"query":"no matches"}), &here), (200, json!({"results": []})));
+        fake.route("/search", "text/html", br#"<h1>Unexpected HTML</h1>"#);
+        assert_eq!(post(&route, json!({"query":"changed markup"}), &here).0, 502);
+
+        // Only the current query reaches the provider. Redirects are not followed.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/search", listener.local_addr().unwrap());
+        let provider = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            while reader.read_line(&mut request).unwrap() > 2 {}
+            let query = request.split_whitespace().nth(1).unwrap().strip_prefix("/search?q=").unwrap();
+            assert_eq!(super::pct_decode(query), "local & private?");
+            assert!(!request.contains("never sent"));
+            write!(stream, "HTTP/1.1 302 Found\r\nLocation: {}/search\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", fake.base)
+                .unwrap();
+            fake
+        });
+        let s = server(|c| c.web_search_endpoint = Some(endpoint));
+        let (status, err) =
+            post(&format!("{}{path}", s.base), json!({"query":"local & private?", "history":["never sent"]}), &[("Origin", &s.base)]);
+        assert_eq!(status, 502);
+        assert!(err["error"].as_str().unwrap().contains("unavailable"));
+        assert_eq!(provider.join().unwrap().hits.load(Ordering::SeqCst), 4);
     }
 
     /// The interface is English; a few pt-BR words that used to be on it must not come back.

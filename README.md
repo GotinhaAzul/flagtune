@@ -202,6 +202,8 @@ off on a LAN bind.
 
 Onboarding, agent mode, API and the model sheet: [docs/web-ui.md](docs/web-ui.md).
 
+**Optional web search (beta):** In local plain Chat, turn on **Web search** for the next message. It uses [DuckDuckGo HTML](https://duckduckgo.com/duckduckgo-help-pages/features/non-javascript), free and without an account or API key. Only that message is sent to DuckDuckGo; chat history and local files stay local. The local model answers from short excerpts, and the toggle resets after sending. If search is blocked, you'll get a link to continue in your browser; there is no automatic fallback to another provider. Web search is not available in Agent, Work, the OpenAI-compatible API or on a LAN bind.
+
 ## Work with documents
 
 Open **Work** and choose a folder. Ask about PDFs or XLSX workbooks with
