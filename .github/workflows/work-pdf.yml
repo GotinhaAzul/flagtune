@@ -7,8 +7,7 @@ on:
       - 'web/ui.html'
       - 'src/web.rs'
       - 'build.rs'
-      - 'tests/work_pdf_smoke.py'
-      - 'tests/work_editors_smoke.py'
+      - 'tests/work_*'
       - '.github/workflows/work-pdf.yml'
 
 permissions:
@@ -32,6 +31,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - run: cargo build --locked --no-default-features
+      - run: node tests/work_model_queue.mjs
       - name: Verify PDF selection, local prompt, save and undo in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
@@ -44,3 +44,4 @@ jobs:
           fi
           python tests/work_pdf_smoke.py target/debug/flagtune
           python tests/work_editors_smoke.py target/debug/flagtune
+          python tests/work_home_smoke.py target/debug/flagtune

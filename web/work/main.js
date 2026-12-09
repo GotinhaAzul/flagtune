@@ -1,26 +1,30 @@
 import { annotatedPdf, digest, fileBytes, replaceIfUnchanged } from '/work/editor.js';
 import { mountDocumentChat } from '/work/chat.js';
-import { workspaceFromFiles, workspaceFromHandle } from '/work/workspace.js';
+import { addEntry, workspaceFromFiles, workspaceFromHandle } from '/work/workspace.js';
+import { KINDS, kindInfo } from '/work/kinds.js';
+import { createModelQueue } from '/work/model.js';
 import { MAX_XLSX_BYTES, mountSpreadsheet, openSpreadsheet, spreadsheetContext } from '/work/sheet.js';
 import { mountPdfPageEditor } from '/work/pdf-pages.js';
 
 const $ = id => document.getElementById(id);
 if (typeof spriteSvg === 'function') $('work-mark').innerHTML = spriteSvg({ sprite: 'radio', color: '#9a7cff' });
-const emptyDocument = () => ({ bytes: null, handle: null, hash: null, doc: null, loading: null, entry: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null, book: null, selection: null });
+const emptyDocument = () => ({ bytes: null, handle: null, hash: null, doc: null, loading: null, entry: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null, model: null, selection: null });
 const openDocuments = [];
 let file = emptyDocument();
 let workspace = null;
 let folderFallback = typeof window.showDirectoryPicker !== 'function';
-let pdfjs, busy = false, rendered = false, inferenceInFlight = false, excelLoader, sheetEditor;
+let pdfjs, busy = false, rendered = false, excelLoader, activeEditor;
 let inline = null;
 const sideChat = mountDocumentChat($('side-chat'), {
   getDocuments: () => (workspace?.entries || []).map(entry => {
     const loaded = openDocuments.find(d => d.entry === entry);
     return {
       name: entry.name, alias: entry.alias, relativePath: entry.relativePath, kind: entry.kind, page: loaded?.page || 1,
-      readSheet: async scope => {
-        const book = loaded?.book || (await parseDocument(entry, await readDocument(entry, await entry.getFile()))).book;
-        return spreadsheetContext(book, scope === 'page' ? { sheet: loaded?.selection?.sheet || book.workbook.worksheets[0]?.name } : {});
+      textKey: EDITORS[entry.kind]?.textKey,
+      readText: async scope => {
+        const editor = EDITORS[entry.kind];
+        const model = loaded?.model || (await parseDocument(entry, await readDocument(entry, await entry.getFile()))).model;
+        return editor.context(model, { scope, selection: loaded?.selection });
       },
       withPdf: async fn => {
         if (loaded) return fn(loaded.doc);
@@ -31,7 +35,7 @@ const sideChat = mountDocumentChat($('side-chat'), {
     };
   }),
   getModel: model,
-  complete,
+  complete: (messages, options) => queue.complete(messages, options),
 });
 
 const pdfPages = mountPdfPageEditor($('pdf-page-controls'), {
@@ -70,17 +74,42 @@ async function ensureExcel() {
   await excelLoader;
 }
 
+// Editors for every kind except PDF, which keeps its own viewer below.
+// open() validates bytes into a model; mount() edits it; context() is the
+// text an explicit chat mention attaches; blank() makes a new file.
+const EDITORS = {
+  sheet: {
+    maxBytes: MAX_XLSX_BYTES,
+    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    textKey: 'worksheetText',
+    async open(bytes) { await ensureExcel(); return openSpreadsheet(bytes); },
+    mount: (root, options) => mountSpreadsheet(root, { ...options, book: options.model }),
+    context: (book, { scope, selection }) => spreadsheetContext(book,
+      scope === 'page' ? { sheet: selection?.sheet || book.workbook.worksheets[0]?.name } : {}),
+    async blank() {
+      await ensureExcel();
+      const book = new globalThis.ExcelJS.Workbook();
+      book.addWorksheet('Sheet1');
+      return new Uint8Array(await book.xlsx.writeBuffer());
+    },
+  },
+};
+
 async function readDocument(entry, chosen) {
-  if (entry.kind !== 'sheet') return fileBytes(chosen);
-  if (chosen.size > MAX_XLSX_BYTES) throw new Error('This workbook exceeds Work’s XLSX size limit.');
+  const editor = EDITORS[entry.kind];
+  if (!editor) return fileBytes(chosen);
+  if (chosen.size > editor.maxBytes) throw new Error(`This ${kindInfo(entry.kind).noun} exceeds Work’s size limit.`);
   return new Uint8Array(await chosen.arrayBuffer());
 }
 
 async function parseDocument(entry, bytes) {
-  if (entry.kind !== 'sheet') return load(bytes);
-  await ensureExcel();
-  return { doc: null, loading: null, book: await openSpreadsheet(bytes) };
+  const editor = EDITORS[entry.kind];
+  if (!editor) return load(bytes);
+  return { doc: null, loading: null, model: await editor.open(bytes, entry) };
 }
+
+const opened = active => `${active.model ? kindInfo(active.entry.kind).label : 'PDF'} opened locally.`
+  .replace('Spreadsheet opened', 'Workbook opened');
 
 function notice(message, bad = false) {
   $('notice').textContent = message;
@@ -136,27 +165,14 @@ async function model() {
   return data;
 }
 
-async function complete(messages, { maxTokens = 640, active } = {}) {
-  if (inferenceInFlight) throw new Error('The local model is replying to another Work request.');
-  inferenceInFlight = true;
-  try {
-    const chosen = active || await model();
-    if (!chosen.ok || !chosen.model) throw new Error('Start a model in Flagtune, then return to Work.');
-    const res = await fetch('/api/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({ model: chosen.model, stream: false, max_tokens: maxTokens, messages }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || data.error || 'The local model failed.');
-    const answer = data.choices?.[0]?.message?.content;
-    if (typeof answer !== 'string' || !answer.trim()) throw new Error('The local model returned no text. Try again.');
-    return answer.trim();
-  } finally {
-    inferenceInFlight = false;
-  }
-}
+const queue = createModelQueue({
+  status: model,
+  onChange: ({ busy: working, background }) => {
+    $('model').classList.toggle('thinking', working);
+    $('model').title = working ? (background ? 'The local model is helping in the background' : 'The local model is replying') : '';
+  },
+});
+const complete = (messages, options) => queue.complete(messages, options);
 
 function clearSelection() {
   file.selected = null;
@@ -213,19 +229,29 @@ function openInline() {
   positionInline();
 }
 
-async function render({ preserveSelection = false } = {}) {
-  sheetEditor?.destroy();
-  sheetEditor = null;
+function unmountEditor() {
+  activeEditor?.destroy();
+  activeEditor = null;
   $('spreadsheet').replaceChildren();
-  $('spreadsheet').hidden = !file.book;
-  $('viewer').hidden = !!file.book;
-  if (file.book) {
+  $('spreadsheet').hidden = true;
+  $('viewer').hidden = false;
+}
+
+async function render({ preserveSelection = false } = {}) {
+  unmountEditor();
+  document.body.dataset.kind = file.entry?.kind || 'home';
+  if (!file.doc && !file.model) return showHome();
+  $('home').hidden = true;
+  $('spreadsheet').hidden = !file.model;
+  $('viewer').hidden = !!file.model;
+  if (file.model) {
     clearSelection();
     $('pager').hidden = true;
     if (['pages', 'comments'].includes($('work-layout').dataset.panel)) showPanel('none', false, false);
     const active = file;
-    sheetEditor = mountSpreadsheet($('spreadsheet'), {
-      book: active.book, fileName: active.name, editableOriginal: !!active.handle, canUndo: !!active.undo,
+    activeEditor = EDITORS[active.entry.kind].mount($('spreadsheet'), {
+      model: active.model, fileName: active.name, editableOriginal: !!active.handle, canUndo: !!active.undo,
+      complete, idle: () => queue.idle(), notice,
       onSelection: selected => { active.selection = selected; },
       beforeSave: () => ensureWrite(active),
       onSave: (bytes, options) => saveDocument(active, bytes, { ...options, suffix: ' - edited' }),
@@ -252,7 +278,6 @@ async function render({ preserveSelection = false } = {}) {
   $('sheet').style.height = viewport.height + 'px';
   $('sheet').style.setProperty('--total-scale-factor', viewport.scale * (page.userUnit || 1));
   $('sheet').hidden = false;
-  $('empty').hidden = true;
   $('pager').hidden = false;
   $('page-number').textContent = file.page + ' / ' + file.doc.numPages;
   const layer = $('text-layer');
@@ -291,7 +316,8 @@ async function load(bytes) {
 }
 
 function renderTabs() {
-  $('filename').hidden = openDocuments.length > 0;
+  $('home-tab').hidden = !openDocuments.length;
+  $('home-tab').setAttribute('aria-pressed', String(!file.entry));
   $('pdf-tabs').replaceChildren(...openDocuments.map(doc => {
     const tab = document.createElement('div');
     tab.className = 'pdf-tab' + (doc === file ? ' selected' : '');
@@ -315,20 +341,7 @@ function renderTabs() {
       if (file === doc) {
         file = openDocuments.at(-1) || emptyDocument();
         $('ask').value = ''; $('note').value = '';
-        if (file.doc || file.book) await render();
-        else {
-          clearSelection();
-          sheetEditor?.destroy();
-          sheetEditor = null;
-          $('spreadsheet').replaceChildren();
-          $('spreadsheet').hidden = true;
-          $('viewer').hidden = false;
-          if (['pages', 'comments'].includes($('work-layout').dataset.panel)) showPanel('none', false, false);
-          $('sheet').hidden = true;
-          $('empty').hidden = false;
-          $('pager').hidden = true;
-          $('saved-notes').replaceChildren();
-        }
+        await render();
       }
       renderTabs();
       sideChat.refresh();
@@ -338,7 +351,111 @@ function renderTabs() {
   }));
 }
 
+// Home lists the folder by kind and makes new files. It never reads a file
+// until you open it.
+const ICON = d => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const recent = [];
+
+function updateOpenLabel() {
+  if (!workspace) return;
+  $('open').textContent = workspace.entries.some(entry => entry.kind !== 'pdf') ? 'Open file' : 'Open PDF';
+}
+
+function showHome() {
+  file = emptyDocument();
+  unmountEditor();
+  document.body.dataset.kind = 'home';
+  clearSelection();
+  $('viewer').hidden = true;
+  $('home').hidden = false;
+  $('pager').hidden = true;
+  $('sheet').hidden = true;
+  $('saved-notes').replaceChildren();
+  if (['pages', 'comments'].includes($('work-layout').dataset.panel)) showPanel('none', false, false);
+  renderTabs();
+  renderHome();
+  sideChat.refresh();
+}
+
+function renderHome() {
+  if (!workspace) return;
+  const query = $('home-filter').value.trim().toLowerCase();
+  const creatable = KINDS.filter(k => EDITORS[k.kind]?.blank);
+  $('home-new').replaceChildren(...creatable.map(k => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'home-new-' + k.kind;
+    b.innerHTML = ICON(k.icon) + '<span></span>';
+    b.lastChild.textContent = 'New ' + k.label.toLowerCase();
+    b.addEventListener('click', () => void task(() => createFile(k.kind)));
+    return b;
+  }));
+  const rank = entry => { const at = recent.indexOf(entry); return at < 0 ? Infinity : at; };
+  const matches = workspace.entries
+    .filter(entry => !query || entry.relativePath.toLowerCase().includes(query) || ('@' + entry.alias).includes(query))
+    .sort((a, b) => rank(a) - rank(b));
+  const counts = KINDS.map(k => [k, workspace.entries.filter(e => e.kind === k.kind).length]).filter(([, n]) => n);
+  $('workspace-summary').textContent = workspace.entries.length
+    ? counts.map(([k, n]) => `${n} ${k.noun}${n === 1 ? '' : 's'}`).join(' · ') +
+      (workspace.limited ? ' · some files were skipped because the folder is large or access was limited' : '')
+    : 'No supported files yet. Make a new one, or add PDFs and XLSX workbooks to this folder.';
+  $('home-filter').hidden = workspace.entries.length < 6;
+  $('home-files').replaceChildren(...matches.map(entry => {
+    const info = kindInfo(entry.kind);
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'home-file kind-' + entry.kind;
+    item.title = '@' + entry.alias;
+    const slash = entry.relativePath.lastIndexOf('/');
+    item.innerHTML = `<span class="home-file-icon">${ICON(info.icon)}</span><span class="home-file-name"></span><span class="home-file-meta"></span>`;
+    item.querySelector('.home-file-name').textContent = entry.name;
+    item.querySelector('.home-file-meta').textContent = [info.label, slash > 0 ? entry.relativePath.slice(0, slash) : '',
+      openDocuments.some(d => d.entry === entry) ? 'open' : ''].filter(Boolean).join(' · ');
+    item.addEventListener('click', () => void task(() => show(entry)));
+    return item;
+  }));
+  if (query && !matches.length) {
+    const none = document.createElement('p');
+    none.className = 'muted';
+    none.textContent = 'No file matches “' + $('home-filter').value.trim() + '”.';
+    $('home-files').append(none);
+  }
+}
+$('home-filter').addEventListener('input', renderHome);
+
+async function createFile(kind) {
+  const info = kindInfo(kind), editor = EDITORS[kind];
+  const taken = new Set(workspace.entries.map(e => e.relativePath.toLowerCase()));
+  let name = `Untitled ${info.label.toLowerCase()}${info.ext}`;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Untitled ${info.label.toLowerCase()} ${n}${info.ext}`;
+  const bytes = await editor.blank();
+  let entry;
+  if (workspace.root) {
+    const root = workspace.root;
+    if (root.requestPermission && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      throw new Error('Work needs write access to this folder to make a new file.');
+    }
+    // Never replace a file that appeared since the folder was listed.
+    for (let n = 2; await root.getFileHandle(name).then(() => true, () => false); n++) {
+      name = `Untitled ${info.label.toLowerCase()} ${n}${info.ext}`;
+    }
+    const handle = await root.getFileHandle(name, { create: true });
+    const writer = await handle.createWritable();
+    await writer.write(bytes);
+    await writer.close();
+    entry = { name, kind, relativePath: name, handle, getFile: () => handle.getFile() };
+  } else {
+    entry = { name, kind, relativePath: name, handle: null, getFile: async () => new File([bytes], name) };
+  }
+  addEntry(workspace, entry);
+  updateOpenLabel();
+  await show(entry);
+  notice(entry.handle ? `Made ${name} in ${workspace.name}.` : `Made ${name}. This browser can only download it.`);
+}
+
 async function show(entry) {
+  recent.splice(recent.indexOf(entry) >>> 0, recent.includes(entry) ? 1 : 0);
+  recent.unshift(entry);
   const existing = openDocuments.find(d => d.entry === entry);
   const bytes = await readDocument(entry, await entry.getFile());
   const hash = await digest(bytes);
@@ -346,12 +463,12 @@ async function show(entry) {
     file = existing;
     renderTabs();
     await render();
-    notice(file.book ? 'Workbook opened locally.' : 'PDF opened locally.');
+    notice(opened(file));
     return;
   }
   const total = openDocuments.reduce((sum, d) => sum + (d === existing ? 0 : d.bytes.length), 0);
   if ((!existing && openDocuments.length >= 4) || total + bytes.length > 48 * 1024 * 1024) {
-    throw new Error('Close a PDF before opening another.');
+    throw new Error('Close a file before opening another.');
   }
   const loaded = await parseDocument(entry, bytes);
   file = existing || emptyDocument();
@@ -362,38 +479,29 @@ async function show(entry) {
   $('ask').value = '';
   $('note').value = '';
   await render();
-  notice(file.book ? 'Workbook opened locally.' : 'PDF opened locally.');
+  notice(opened(file));
 }
 
 async function setFolder(next) {
   for (const doc of openDocuments.splice(0)) if (doc.loading) await doc.loading.destroy();
-  sheetEditor?.destroy();
-  sheetEditor = null;
-  $('spreadsheet').replaceChildren();
-  $('spreadsheet').hidden = true;
-  $('viewer').hidden = false;
+  unmountEditor();
   workspace = next;
   file = emptyDocument();
   clearSelection();
   sideChat.reset();
   renderTabs();
-  $('sheet').hidden = true;
-  $('pager').hidden = true;
-  $('empty').hidden = false;
   $('browse-files').hidden = true;
-  $('saved-notes').replaceChildren();
   $('ask').value = '';
   $('note').value = '';
+  $('home-filter').value = '';
   $('workspace-name').textContent = next.name;
-  $('workspace-summary').textContent = next.entries.length
-    ? (next.limited ? 'Some files were skipped because the folder is large or access was limited.' : '')
-    : 'No PDFs or XLSX workbooks found in this folder.';
-  $('open').textContent = next.entries.some(entry => entry.kind === 'sheet') ? 'Open file' : 'Open PDF';
+  updateOpenLabel();
   $('change-folder').title = 'Change work folder: ' + next.name;
   $('workspace-gate').hidden = true;
   $('work-layout').hidden = false;
   $('work-controls').hidden = false;
   showPanel('none', false);
+  await render();
   notice('');
   await model().catch(() => {});
 }
@@ -423,6 +531,7 @@ async function replaceView(bytes, page = file.page, preloaded) {
   const loaded = preloaded || await parseDocument(file.entry, bytes);
   if (file.loading) await file.loading.destroy();
   Object.assign(file, { ...loaded, bytes, hash: await digest(bytes), page: Math.min(page, loaded.doc?.numPages || 1), selection: null });
+  if (file.entry && !file.handle) file.entry.getFile = async () => new File([bytes], file.name);
   await render();
 }
 
@@ -442,6 +551,7 @@ $('open').addEventListener('click', () => {
   }));
   list.hidden = false;
 });
+$('home-tab').addEventListener('click', () => void task(async () => { if (file.entry) showHome(); }));
 $('prev').addEventListener('click', () => void task(async () => { file.page--; await render(); }));
 $('next').addEventListener('click', () => void task(async () => { file.page++; await render(); }));
 
@@ -576,13 +686,12 @@ $('inline-note').addEventListener('click', () => {
 });
 
 function download(data, active = file, suffix = ' - annotated') {
-  const sheet = active.entry.kind === 'sheet';
-  const type = sheet ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf';
-  const ext = sheet ? '.xlsx' : '.pdf';
+  const { ext } = kindInfo(active.entry.kind);
+  const type = EDITORS[active.entry.kind]?.mime || 'application/pdf';
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = active.name.replace(/\.(pdf|xlsx)$/i, '') + suffix + ext;
+  a.download = active.name.slice(0, active.name.length - ext.length) + suffix + ext;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
@@ -607,7 +716,7 @@ async function saveDocument(active, bytes, { copy = false, page = active.page, s
     await ensureWrite(active);
     // Validate the replacement before committing any change to disk.
     preloaded = await parseDocument(active.entry, bytes);
-    if (preloaded.book?.readOnlyReason) throw new Error(preloaded.book.readOnlyReason);
+    if (preloaded.model?.readOnlyReason) throw new Error(preloaded.model.readOnlyReason);
     const before = active.bytes, after = await digest(bytes);
     await replaceIfUnchanged(active.handle, active.hash, bytes, input => readDocument(active.entry, input));
     active.undo = { before, after };

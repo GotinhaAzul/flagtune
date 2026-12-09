@@ -31,21 +31,32 @@ fn work_assets() {
     println!("cargo:rerun-if-changed={}", root.join("package-lock.json").display());
     println!("cargo:rerun-if-changed={}", pdf.join("package.json").display());
     println!("cargo:rerun-if-changed={}", lib.join("package.json").display());
-    for name in [
-        "index.html",
-        "main.js",
-        "editor.js",
-        "style.css",
-        "chat.js",
-        "chat.css",
-        "workspace.js",
-        "sheet.js",
-        "sheet.css",
-        "pdf-pages.js",
-        "pdf-pages.css",
-    ] {
-        println!("cargo:rerun-if-changed={}", root.join(name).display());
+    // Every top-level page, script and stylesheet in web/work is served as-is.
+    println!("cargo:rerun-if-changed={}", root.display());
+    let mut pages: Vec<_> = fs::read_dir(&root)
+        .expect("read web/work")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter_map(|path| {
+            let name = path.file_name()?.to_str()?.to_owned();
+            let mime = match path.extension()?.to_str()? {
+                "html" => "text/html; charset=utf-8",
+                "js" => "text/javascript; charset=utf-8",
+                "css" => "text/css; charset=utf-8",
+                "svg" => "image/svg+xml",
+                _ => return None,
+            };
+            println!("cargo:rerun-if-changed={}", path.display());
+            Some((name, mime, path))
+        })
+        .collect();
+    pages.sort();
+    let mut table = String::from("const WORK_PAGES: &[(&str, &str, &[u8])] = &[\n");
+    for (name, mime, path) in pages {
+        table.push_str(&format!("({:?}, {mime:?}, include_bytes!({:?})),\n", format!("/work/{name}"), path.to_string_lossy()));
     }
+    table.push_str("];\n");
     let out = Path::new(&env::var_os("OUT_DIR").expect("OUT_DIR")).join("work_assets.rs");
     let mut files = vec![
         ("/work/vendor/pdf.mjs".to_owned(), "text/javascript; charset=utf-8", pdf.join("legacy/build/pdf.min.mjs")),
@@ -88,5 +99,6 @@ fn work_assets() {
         }
     }
     source.push_str("];\n");
+    source.push_str(&table);
     fs::write(out, source).expect("write the PDF asset map");
 }

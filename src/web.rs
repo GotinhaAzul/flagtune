@@ -246,18 +246,8 @@ fn work_page(req: &Request, r: &mut Resp) {
     ];
     match req.path.as_str() {
         "/work" | "/work/" => r.bytes(200, include_bytes!("../web/work/index.html"), "text/html; charset=utf-8", &security),
-        "/work/main.js" => r.bytes(200, include_bytes!("../web/work/main.js"), "text/javascript; charset=utf-8", &security),
-        "/work/editor.js" => r.bytes(200, include_bytes!("../web/work/editor.js"), "text/javascript; charset=utf-8", &security),
-        "/work/workspace.js" => r.bytes(200, include_bytes!("../web/work/workspace.js"), "text/javascript; charset=utf-8", &security),
-        "/work/sheet.js" => r.bytes(200, include_bytes!("../web/work/sheet.js"), "text/javascript; charset=utf-8", &security),
-        "/work/sheet.css" => r.bytes(200, include_bytes!("../web/work/sheet.css"), "text/css; charset=utf-8", &security),
-        "/work/pdf-pages.js" => r.bytes(200, include_bytes!("../web/work/pdf-pages.js"), "text/javascript; charset=utf-8", &security),
-        "/work/pdf-pages.css" => r.bytes(200, include_bytes!("../web/work/pdf-pages.css"), "text/css; charset=utf-8", &security),
-        "/work/chat.js" => r.bytes(200, include_bytes!("../web/work/chat.js"), "text/javascript; charset=utf-8", &security),
-        "/work/chat.css" => r.bytes(200, include_bytes!("../web/work/chat.css"), "text/css; charset=utf-8", &security),
-        "/work/style.css" => r.bytes(200, include_bytes!("../web/work/style.css"), "text/css; charset=utf-8", &security),
         path => {
-            if let Some((_, mime, bytes)) = WORK_ASSETS.iter().find(|(name, _, _)| *name == path) {
+            if let Some((_, mime, bytes)) = WORK_PAGES.iter().chain(WORK_ASSETS).find(|(name, _, _)| *name == path) {
                 return r.bytes(200, bytes, mime, &security);
             }
             r.json(404, &json!({"error": "PDF assets not bundled; see docs/work.md"}));

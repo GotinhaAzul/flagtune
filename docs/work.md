@@ -2,7 +2,7 @@
 
 Work is a local document workspace for PDFs and XLSX workbooks. Up to four files can stay open at once.
 
-1. Open **Work** and choose a work folder. Then select a file. Work does not load a model or read document contents from the folder just to list filenames.
+1. Open **Work** and choose a work folder. The folder home lists its files by kind; open one, or make a new one with **New spreadsheet**. A new file is written into the folder right away (Work asks for write access first and never replaces an existing file). Without folder write access, a new file can only be downloaded. Work does not load a model or read document contents from the folder just to list filenames.
 2. Open the **Chat** tab to ask a question. Mention one or more files from the folder
    by name, for example `Compare @results with @planning2027`. Type `@`
    to search by approximate filename, even for a file that isn't open yet. Enter picks a match without sending the message. For a large
@@ -30,6 +30,13 @@ Work indexes up to 250 supported files, skipping hidden files. This preview hand
 text layer to select passages. OCR, editing page text, signed/encrypted PDFs,
 and XFA forms are outside this preview. It does not run scripts or open links
 from PDFs.
+
+## The local model
+
+Every Work feature shares the one running model, one request at a time. What you
+ask for waits its turn. Background helpers never queue: they run only when the
+model is idle, give way as soon as you ask for something, and fail silently. The
+model chip in the header pulses while the model is working.
 
 ## PDF page editing
 
