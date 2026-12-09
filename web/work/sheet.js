@@ -1,9 +1,12 @@
 // XLSX uses the packaged, offline ExcelJS browser build. Formula text is never
-// executed. This small evaluator supports same-sheet arithmetic and aggregates.
+// executed; formula.js parses and evaluates it within fixed bounds.
+import {
+  MAX_COLS, MAX_ROWS, FUNCTIONS, address, bounds, calculator, colLabel, existingCell, inside, isFormula, label,
+  extractFormula, parseFormula, points, shownFormula, storedFormula,
+} from '/work/formula.js';
+import { QUICK, cleanReply } from '/work/assist.js';
 export const MAX_XLSX_BYTES = 12 * 1024 * 1024;
 const MAX_XML_BYTES = 40 * 1024 * 1024;
-const MAX_ROWS = 2000;
-const MAX_COLS = 128;
 const MAX_CELLS = 60000;
 const MAX_SHEETS = 24;
 const VIEW_ROWS = 28;
@@ -13,22 +16,6 @@ const TOO_LARGE = 'This workbook is too large for Work (2,000 rows, 128 columns,
 const SIMPLE_PART = /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:app|core)\.xml|xl\/(?:workbook|sharedStrings|styles)\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/theme\/theme\d+\.xml|xl\/worksheets\/sheet\d+\.xml)$/i;
 const WORKSHEET = /(?:^|\/)worksheets\/[^/]+\.xml$/i;
 
-function colLabel(n) {
-  let s = '';
-  for (; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
-  return s;
-}
-
-function address(s) {
-  const m = /^\$?([a-z]{1,3})\$?([1-9]\d{0,6})$/i.exec(s);
-  if (!m) return null;
-  const col = [...m[1].toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
-  const row = Number(m[2]);
-  return {row, col};
-}
-
-const label = ({row, col}) => colLabel(col) + row;
-const inside = p => p && p.row >= 1 && p.row <= MAX_ROWS && p.col >= 1 && p.col <= MAX_COLS;
 const zipError = () => new Error('This file is not a supported XLSX workbook.');
 
 async function readZipPart(bytes, entry) {
@@ -159,158 +146,6 @@ async function inspectXlsx(bytes) {
   return readOnlyReason;
 }
 
-const parseCache = new Map();
-const FUNC = new Set(['SUM','AVERAGE','MIN','MAX','COUNT']);
-function parseFormula(formula) {
-  if (parseCache.has(formula)) return parseCache.get(formula);
-  if (!formula || formula.length > 512) throw Error('Use a formula of up to 512 characters.');
-  const tokens = [], lexer = /\s*(\d+(?:\.\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\$?[a-z]+\$?\d+|[a-z]+|[-+*/^(),:%])/iy;
-  const source = formula.trim();
-  while (lexer.lastIndex < source.length) {
-    const match = lexer.exec(source);
-    if (!match || tokens.length >= 256) throw Error('Unsupported formula.');
-    tokens.push(match[1].toUpperCase());
-  }
-  let pos = 0;
-  const eat = t => tokens[pos] === t && (pos++, true);
-  function atom() {
-    if (eat('(')) {
-      const a = expression();
-      if (!eat(')')) throw Error('Expected “)”.');
-      return a;
-    }
-    const t = tokens[pos++];
-    const point = t && address(t);
-    if (inside(point)) return ['ref', point];
-    if (t && /^\.?\d/.test(t) && Number.isFinite(Number(t))) return ['num', Number(t)];
-    if (FUNC.has(t) && eat('(')) {
-      const args = [];
-      if (!eat(')')) {
-        do {
-          const a = expression();
-          if (a[0] === 'ref' && eat(':')) {
-            const b = address(tokens[pos++] ?? '');
-            if (!inside(b)) throw Error('Use a range within the workbook limits.');
-            args.push(['range', a[1], b]);
-          } else args.push(a);
-        } while (eat(','));
-        if (!eat(')')) throw Error('Expected “)”.');
-      }
-      return ['call', t, args];
-    }
-    throw Error('Use cell references, arithmetic, SUM, AVERAGE, MIN, MAX or COUNT.');
-  }
-  function unary() {
-    if (eat('+')) return ['+', ['num', 0], unary()];
-    if (eat('-')) return ['-', ['num', 0], unary()];
-    let a = atom();
-    while (eat('%')) a = ['/', a, ['num', 100]];
-    return a;
-  }
-  function power() {
-    let a = unary();
-    while (eat('^')) a = ['^', a, unary()];
-    return a;
-  }
-  function product() {
-    let a = power();
-    while (tokens[pos] === '*' || tokens[pos] === '/') a = [tokens[pos++], a, power()];
-    return a;
-  }
-  function expression() {
-    let a = product();
-    while (tokens[pos] === '+' || tokens[pos] === '-') a = [tokens[pos++], a, product()];
-    return a;
-  }
-  const ast = expression();
-  if (pos !== tokens.length) throw Error('Unsupported formula.');
-  if (parseCache.size >= 1000) parseCache.clear();
-  parseCache.set(formula, ast);
-  return ast;
-}
-
-function bounds(a, b) {
-  return {
-    top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row),
-    left: Math.min(a.col, b.col), right: Math.max(a.col, b.col),
-  };
-}
-function *points({top, bottom, left, right}) {
-  for (let row = top; row <= bottom; row++) for (let col = left; col <= right; col++) yield {row, col};
-}
-function existingCell(sheet, p) {
-  return sheet.findRow(p.row)?.findCell(p.col);
-}
-function isFormula(value) {
-  return value && typeof value === 'object' && typeof value.formula === 'string';
-}
-const excelError = (code = '#VALUE!') => ({error: code});
-function calculator(sheet, useCache = false) {
-  const pending = new Set(), cache = new Map();
-  let fuel = 350000;
-  const tick = () => {
-    if (--fuel < 0) throw excelError('#NUM!');
-  };
-  function cell(p) {
-    const k = label(p);
-    if (cache.has(k)) return cache.get(k);
-    if (pending.has(k) || pending.size >= 100) throw excelError('#REF!');
-    const value = existingCell(sheet, p)?.value ?? null;
-    if (!isFormula(value)) return value;
-    if (useCache) return value.result ?? null;
-    pending.add(k);
-    let result;
-    try { result = evaluate(parseFormula(value.formula)) ?? 0; }
-    catch (e) { result = e?.error ? e : excelError(); }
-    finally { pending.delete(k); }
-    cache.set(k, result);
-    return result;
-  }
-  function num(v) {
-    if (v == null) return 0;
-    if (v?.error) throw v;
-    if (typeof v === 'boolean') return Number(v);
-    if (typeof v === 'string' && v.trim() && /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(v.trim())) return Number(v);
-    if (typeof v !== 'number') throw excelError();
-    return v;
-  }
-  function evaluate(ast) {
-    tick();
-    const [op, a, b] = ast;
-    if (op === 'num') return a;
-    if (op === 'ref') return cell(a);
-    if (op === 'call') {
-      let count = 0, sum = 0, min = Infinity, max = -Infinity;
-      for (const item of b) {
-        const values = item[0] === 'range' ? points(bounds(item[1], item[2])) : [null];
-        for (const point of values) {
-          tick();
-          const value = point ? cell(point) : evaluate(item);
-          if (value?.error) {
-            if (a === 'COUNT' && (point || item[0] === 'ref')) continue;
-            throw value;
-          }
-          if (typeof value !== 'number') continue;
-          count++;
-          sum += value;
-          min = Math.min(min, value);
-          max = Math.max(max, value);
-        }
-      }
-      if (a === 'COUNT') return count;
-      if (a === 'AVERAGE' && !count) throw excelError('#DIV/0!');
-      const aggregate = a === 'AVERAGE' ? sum / count : a === 'SUM' ? sum : !count ? 0 : a === 'MIN' ? min : max;
-      if (!Number.isFinite(aggregate)) throw excelError('#NUM!');
-      return aggregate;
-    }
-    const x = num(evaluate(a)), y = num(evaluate(b));
-    if (op === '/' && y === 0) throw excelError('#DIV/0!');
-    const n = op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : op === '/' ? x / y : x ** y;
-    if (!Number.isFinite(n)) throw excelError('#NUM!');
-    return n;
-  }
-  return {cell, exhausted: () => fuel < 0};
-}
 function display(value) {
   if (value == null) return '';
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.toISOString() : '';
@@ -320,14 +155,14 @@ function display(value) {
   return String(value.error || value.text || '');
 }
 function inputValue(value) {
-  return isFormula(value) ? '=' + value.formula : display(value);
+  return isFormula(value) ? '=' + shownFormula(value.formula) : display(value);
 }
 function enteredValue(raw) {
   if (raw.length > MAX_CELL_TEXT) throw Error('Use 4,096 characters or fewer per cell.');
   if (!raw) return null;
   if (raw.startsWith("'")) return raw.slice(1);
   if (raw.startsWith('=')) {
-    const formula = raw.slice(1).trim();
+    const formula = storedFormula(raw.slice(1).trim());
     parseFormula(formula);
     return {formula};
   }
@@ -451,7 +286,7 @@ function parseClipboard(data) {
 }
 
 export function mountSpreadsheet(root, options) {
-  const {book, beforeSave, onSave, onUndo, onSelection, editableOriginal, fileName = 'workbook.xlsx'} = options;
+  const {book, beforeSave, onSave, onUndo, onSelection, editableOriginal, complete, fileName = 'workbook.xlsx'} = options;
   const writable = !book.readOnlyReason;
   const sheets = book.workbook.worksheets.filter(s => s.state === 'visible');
   const abort = new AbortController();
@@ -574,7 +409,35 @@ export function mountSpreadsheet(root, options) {
   button(nav, '↓', () => page(VIEW_ROWS,0), 'Next rows');
   nav.append(pageLabel);
   editBar.append(nameBox, field);
-  wrap.append(toolbar, status, tabs, editBar, nav, grid);
+  // Describe a formula in words; the local model proposes one, and Work only
+  // offers it after its own parser accepts it and shows the result it gives.
+  const askBox = element('form','work-sheet-ask');
+  askBox.hidden = true;
+  const askInput = element('input','');
+  askInput.placeholder = 'Describe a formula, e.g. “total of Q1”';
+  askInput.setAttribute('aria-label','Describe the formula you want');
+  askInput.maxLength = 300;
+  const askGo = element('button','pri','Write');
+  askGo.type = 'submit';
+  const askResult = element('div','work-sheet-ask-result');
+  askResult.setAttribute('role','status');
+  askBox.append(askInput, askGo, askResult);
+  if (writable && complete) {
+    const toggle = element('button','work-sheet-ai','fx ✦');
+    toggle.type = 'button';
+    toggle.title = 'Describe a formula in words';
+    toggle.setAttribute('aria-label','Describe a formula in words');
+    toggle.setAttribute('aria-expanded','false');
+    listens(toggle,'click', () => {
+      askBox.hidden = !askBox.hidden;
+      toggle.setAttribute('aria-expanded', String(!askBox.hidden));
+      if (!askBox.hidden) askInput.focus();
+    });
+    editBar.append(toggle);
+  }
+  listens(askBox,'submit', e => { e.preventDefault(); void writeFormula().catch(report); });
+  listens(askInput,'keydown', e => { if (e.key === 'Escape') { askBox.hidden = true; grid.focus(); } });
+  wrap.append(toolbar, status, tabs, editBar, askBox, nav, grid);
   root.replaceChildren(wrap);
 
   function updateButtons() {
@@ -799,6 +662,61 @@ export function mountSpreadsheet(root, options) {
       field.value = e.key;
     }
   });
+  function columnSummary() {
+    const lines = [];
+    const lastRow = Math.min(sheet.rowCount, MAX_ROWS);
+    for (let col = 1; col <= Math.min(sheet.columnCount, 26); col++) {
+      const head = display(calc.cell({row:1,col})).slice(0, 40);
+      const values = [];
+      let first = 0, last = 0, numbers = 0;
+      for (let row = 2; row <= lastRow; row++) {
+        const v = calc.cell({row,col});
+        if (v == null || v === '') continue;
+        first ||= row; last = row;
+        if (typeof v === 'number') numbers++;
+        if (values.length < 2) values.push(display(v).slice(0, 24));
+      }
+      if (!head && !last) continue;
+      const kind = !last ? 'empty' : numbers * 2 >= values.length && numbers ? 'numbers' : 'text';
+      const L = colLabel(col);
+      lines.push(`${L} = ${head ? JSON.stringify(head) : '(no header)'}${last ? `: ${kind} in ${L}${first}:${L}${last}, e.g. ${values.join(', ')}` : ''}`);
+    }
+    return lines.join('\n');
+  }
+  async function writeFormula() {
+    const task = askInput.value.trim();
+    if (!task || busy) return;
+    const target = label(cursor);
+    askGo.disabled = true;
+    askResult.replaceChildren(element('span','muted','Working locally…'));
+    try {
+      const reply = await complete([
+        { role: 'system', content: 'You write one spreadsheet formula. Reply with only the formula, starting with =, and nothing else. Use the column letters given, ranges such as B2:B10, and no sheet names. Available functions: ' + FUNCTIONS.filter(f => !['TRUE','FALSE','PI'].includes(f)).join(', ') +
+          '.\n\nExamples:\nColumns: C = "Price": numbers in C2:C9\nTask: total price\n=SUM(C2:C9)\n\nColumns: A = "Name": text in A2:A7; B = "Team": text in B2:B7\nTask: how many are in team Red\n=COUNTIF(B2:B7,"Red")' },
+        { role: 'user', content: `Columns: ${columnSummary().split('\n').join('; ') || '(empty sheet)'}\nThe formula goes in ${target}.\nTask: ${task}` },
+      ], { maxTokens: 160, params: { ...QUICK.params, temperature: 0.1 } });
+      const found = extractFormula(cleanReply(reply));
+      if (!found) {
+        askResult.replaceChildren(element('span','bad',`The local model didn’t give a formula Work can use${cleanReply(reply) ? ` (“${cleanReply(reply).slice(0, 80)}”)` : ''}. Try rephrasing.`));
+        return;
+      }
+      const formula = storedFormula(found);
+      const value = calc.preview(formula);
+      const code = element('code','', '=' + shownFormula(formula));
+      const result = element('span','work-sheet-ask-value', '→ ' + (display(value) || '(empty)'));
+      const use = element('button','pri','Insert in ' + target);
+      use.type = 'button';
+      listens(use,'click', () => {
+        if (updateField('=' + shownFormula(formula))) { askBox.hidden = true; askInput.value = ''; askResult.replaceChildren(); grid.focus(); say('Formula inserted. Undo removes it.'); }
+      });
+      const cancel = element('button','','Cancel');
+      cancel.type = 'button';
+      listens(cancel,'click', () => askResult.replaceChildren());
+      askResult.replaceChildren(code, result, use, cancel);
+    } finally {
+      askGo.disabled = false;
+    }
+  }
   function clipboardText() {
     const area = bounds(anchor,cursor), rows = [];
     let length = 0;

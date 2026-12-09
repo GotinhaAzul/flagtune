@@ -27,7 +27,9 @@ export function createModelQueue({ status, onChange = () => {} }) {
     const answer = data.choices?.[0]?.message?.content;
     if (typeof answer !== 'string' || !answer.trim()) throw new Error('The local model returned no text. Try again.');
     // Small reasoning models sometimes leak their scratchpad into content.
-    return answer.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
+    const visible = answer.replace(/^[\s\S]*<\/think>\s*/i, '').trim();
+    if (!visible) throw new Error('The local model returned no text. Try again.');
+    return visible;
   }
 
   function complete(messages, { maxTokens = 640, active, background = false, signal, params = {} } = {}) {
