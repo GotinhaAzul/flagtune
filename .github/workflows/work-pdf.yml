@@ -46,3 +46,4 @@ jobs:
           python tests/work_editors_smoke.py target/debug/flagtune
           python tests/work_home_smoke.py target/debug/flagtune
           python tests/work_docx_smoke.py target/debug/flagtune
+          python tests/work_design_smoke.py target/debug/flagtune

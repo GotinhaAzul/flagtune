@@ -7,6 +7,8 @@ import { MAX_XLSX_BYTES, mountSpreadsheet, openSpreadsheet, spreadsheetContext }
 import { mountPdfPageEditor } from '/work/pdf-pages.js';
 import { DOCX_MIME, MAX_DOCX_BYTES, blankDocx, openDocx } from '/work/docx.js';
 import { documentContext, mountWrite } from '/work/write.js';
+import { DESIGN_MIME, MAX_DESIGN_BYTES, blankDesign } from '/work/design-format.js';
+import { designContext, mountDesign, openDesign } from '/work/design.js';
 
 const $ = id => document.getElementById(id);
 if (typeof spriteSvg === 'function') $('work-mark').innerHTML = spriteSvg({ sprite: 'radio', color: '#9a7cff' });
@@ -88,6 +90,15 @@ const EDITORS = {
     mount: mountWrite,
     context: documentContext,
     blank: blankDocx,
+  },
+  design: {
+    maxBytes: MAX_DESIGN_BYTES,
+    mime: DESIGN_MIME,
+    textKey: 'designText',
+    open: openDesign,
+    mount: mountDesign,
+    context: designContext,
+    blank: blankDesign,
   },
   sheet: {
     maxBytes: MAX_XLSX_BYTES,
