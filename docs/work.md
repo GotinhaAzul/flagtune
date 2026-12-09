@@ -96,12 +96,29 @@ and only ever draws them from that validated data, never from SVG markup.
 
 Switch worksheet tabs, select a cell or range, and edit through the formula
 bar. Paste and copy cell ranges, clear values, toggle bold, and undo edits.
-Basic same-sheet formulas support arithmetic and `SUM`, `AVERAGE`, `MIN`,
-`MAX`, and `COUNT`. Save keeps formula text and updates the cached result.
+
+Formulas support arithmetic, comparisons, `&`, percentages, references to other
+sheets (`Rates!B1`, `'My sheet'!A1:B4`) and Excel's array arithmetic inside
+functions (`SUMPRODUCT((D2:D9="North")*B2:B9)`). Functions: SUM, AVERAGE, MIN,
+MAX, COUNT, COUNTA, COUNTBLANK, PRODUCT, MEDIAN, IF, IFS, IFERROR, AND, OR, NOT,
+ROUND, ROUNDUP, ROUNDDOWN, ABS, SQRT, INT, MOD, POWER, CEILING, FLOOR, SIGN,
+CONCAT, CONCATENATE, TEXTJOIN, LEN, UPPER, LOWER, PROPER, TRIM, LEFT, RIGHT, MID,
+SUBSTITUTE, REPT, EXACT, VALUE, ISBLANK, ISNUMBER, ISTEXT, ISERROR, SUMIF,
+COUNTIF, AVERAGEIF, MAXIFS, MINIFS, SUMPRODUCT, VLOOKUP, HLOOKUP, XLOOKUP, INDEX,
+MATCH, CHOOSE and SWITCH. Newer functions are saved with the `_xlfn.` prefix
+Excel expects. Save keeps formula text and updates each cached result.
+
+**fx ✦** beside the formula bar turns a description ("total of Q1", "how many
+rows are North") into a formula. The local model sees only the column headers,
+their ranges and two example values per column. Work offers its answer only
+if its own parser accepts it, and shows the value it would produce before you
+insert it.
+
 Use **Download** to save a copy. Work does not evaluate macros or external
-links. Workbooks with unsupported formulas or rich structures open read-only
-rather than silently losing features on save. This preview accepts XLSX files
-up to 12 MB; it is not a full Excel replacement.
+links. Workbooks with unsupported formulas (such as INDIRECT or whole-column
+ranges) or rich structures open read-only rather than silently losing features
+on save. This preview accepts XLSX files up to 12 MB; it is not a full Excel
+replacement.
 
 ## Build and smoke test
 
@@ -121,4 +138,16 @@ pypdf to verify the XLSX and PDF page editors after saving,
 `python tests/work_docx_smoke.py target/debug/flagtune` with python-docx for the DOCX
 round trip, `python tests/work_home_smoke.py target/debug/flagtune` for the folder home,
 `python tests/work_design_smoke.py target/debug/flagtune` for designs,
+`python tests/work_sheet_formula_smoke.py target/debug/flagtune` and `node tests/work_formula.mjs` for formulas,
 and `node tests/work_model_queue.mjs` for the shared model queue.
+
+## Reading PDFs
+
+The pager holds find and zoom. Ctrl+F (outside the chat) focuses the find box;
+Enter and Shift+Enter step through matches across every page, wrapping at the ends,
+and the current match is centred on screen. Matching is case-insensitive within each
+text run of the PDF, so a phrase that the PDF splits across two runs is not found.
+Highlights wrap text inside the existing text-layer spans, so selecting and copying are unchanged.
+`−` / `+` zoom from 25% to 400% of the fitted width, and the middle button returns
+to Fit. PageUp/PageDown and the left/right arrows turn pages; held keys skip ahead to
+the latest page instead of drawing every page in between.

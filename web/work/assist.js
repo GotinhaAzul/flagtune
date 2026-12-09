@@ -23,7 +23,8 @@ export function rewriteMessages(kind, text, instruction = '') {
 
 // Small models like to announce their answer, quote it, or fence it.
 export function cleanReply(reply, original = '') {
-  let text = reply.replace(/^\s*<think>[\s\S]*?<\/think>/i, '').trim();
+  // Drop reasoning, including a scratchpad that leaks without its opening tag.
+  let text = reply.replace(/^[\s\S]*<\/think>/i, '').trim();
   text = text.replace(/^```[a-z]*\n([\s\S]*?)\n```$/i, '$1').trim();
   const lines = text.split('\n');
   if (lines.length > 1 && /^(sure|here|okay|certainly|of course|rewritten|corrected|the (rewritten|corrected|shorter))\b.*:\s*$/i.test(lines[0])) {

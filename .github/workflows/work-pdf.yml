@@ -32,6 +32,7 @@ jobs:
       - run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - run: cargo build --locked --no-default-features
       - run: node tests/work_model_queue.mjs
+      - run: node tests/work_formula.mjs
       - name: Verify PDF selection, local prompt, save and undo in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
@@ -47,3 +48,5 @@ jobs:
           python tests/work_home_smoke.py target/debug/flagtune
           python tests/work_docx_smoke.py target/debug/flagtune
           python tests/work_design_smoke.py target/debug/flagtune
+          python tests/work_sheet_formula_smoke.py target/debug/flagtune
+          python tests/work_pdf_find_smoke.py target/debug/flagtune

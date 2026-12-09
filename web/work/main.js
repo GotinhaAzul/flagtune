@@ -12,7 +12,7 @@ import { designContext, mountDesign, openDesign } from '/work/design.js';
 
 const $ = id => document.getElementById(id);
 if (typeof spriteSvg === 'function') $('work-mark').innerHTML = spriteSvg({ sprite: 'radio', color: '#9a7cff' });
-const emptyDocument = () => ({ bytes: null, handle: null, hash: null, doc: null, loading: null, entry: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null, model: null, selection: null });
+const emptyDocument = () => ({ zoom: 1, find: null, pageText: null, bytes: null, handle: null, hash: null, doc: null, loading: null, entry: null, name: '', alias: '', page: 1, viewport: null, selected: null, undo: null, model: null, selection: null });
 const openDocuments = [];
 let file = emptyDocument();
 let workspace = null;
@@ -291,7 +291,9 @@ async function render({ preserveSelection = false } = {}) {
   if (!preserveSelection) clearSelection();
   const page = await file.doc.getPage(file.page);
   const base = page.getViewport({ scale: 1 });
-  const size = Math.min(1.7, Math.max(0.1, (Math.max($('viewer').clientWidth, 280) - 32) / base.width));
+  const fit = Math.min(1.7, Math.max(0.1, (Math.max($('viewer').clientWidth, 280) - 32) / base.width));
+  const size = Math.min(5, Math.max(0.1, fit * (file.zoom || 1)));
+  $('zoom-fit').textContent = file.zoom === 1 ? 'Fit' : Math.round(size * 100 / 1.333) + '%';
   const viewport = page.getViewport({ scale: size });
   file.viewport = viewport;
   const canvas = $('canvas');
@@ -324,6 +326,7 @@ async function render({ preserveSelection = false } = {}) {
     if ($('saved-notes').children.length >= 50) break;
   }
   rendered = true;
+  highlightMatches();
   if (preserveSelection) drawSelection();
   positionInline();
   sideChat.refresh();
@@ -633,6 +636,112 @@ $('generate').addEventListener('click', () => void task(async () => {
   $('note').value = answer.slice(0, 4000);
   notice('Suggestion ready. Review it before saving.');
 }));
+
+// ---- Find, zoom and keyboard paging for PDFs ----
+async function pageTexts(active) {
+  if (active.pageText) return active.pageText;
+  const texts = [];
+  for (let n = 1; n <= active.doc.numPages; n++) {
+    const content = await (await active.doc.getPage(n)).getTextContent();
+    texts.push(content.items.map(item => item.str || ''));
+  }
+  return (active.pageText = texts);
+}
+
+async function find(direction = 1) {
+  const active = file, query = $('pdf-find').value.trim().toLowerCase();
+  if (!active.doc) return;
+  if (!query) { active.find = null; $('find-count').textContent = ''; highlightMatches(); return; }
+  if (active.find?.query !== query) {
+    const texts = await pageTexts(active);
+    if (file !== active) return;
+    const matches = [];
+    texts.forEach((items, p) => items.forEach((str, item) => {
+      const lower = str.toLowerCase();
+      for (let at = lower.indexOf(query); at >= 0 && matches.length < 5000; at = lower.indexOf(query, at + query.length)) matches.push({ page: p + 1, item, at });
+    }));
+    // Start from the page you're on.
+    const start = matches.findIndex(m => m.page >= active.page);
+    active.find = { query, matches, index: start < 0 ? 0 : start - (direction > 0 ? 1 : 0) };
+  }
+  const f = active.find;
+  if (!f.matches.length) { $('find-count').textContent = 'No matches'; highlightMatches(); return; }
+  f.index = (f.index + direction + f.matches.length) % f.matches.length;
+  $('find-count').textContent = `${f.index + 1} / ${f.matches.length}`;
+  const target = f.matches[f.index].page;
+  if (target !== active.page) { active.page = target; await render(); }
+  else highlightMatches();
+}
+
+function highlightMatches() {
+  const layer = $('text-layer');
+  for (const mark of layer.querySelectorAll('mark.find-hit')) mark.replaceWith(...mark.childNodes);
+  layer.normalize();
+  const f = file.find;
+  if (!f?.matches.length || !file.doc) return;
+  const spans = [...layer.querySelectorAll(':scope > span, :scope > .markedContent span')].filter(s => !s.children.length && s.textContent);
+  const current = f.matches[f.index];
+  const onPage = f.matches.filter(m => m.page === file.page);
+  // Text layer spans follow the page's text items in order (empty items have no span).
+  const items = file.pageText?.[file.page - 1] || [];
+  const spanFor = [];
+  let si = 0;
+  items.forEach((str, i) => { if (str) spanFor[i] = spans[si++]; });
+  for (const m of onPage) {
+    const span = spanFor[m.item], node = span?.firstChild;
+    if (!node || node.nodeType !== 3 || m.at + f.query.length > node.data.length) continue;
+    const range = document.createRange();
+    range.setStart(node, m.at);
+    range.setEnd(node, m.at + f.query.length);
+    const mark = document.createElement('mark');
+    mark.className = 'find-hit' + (m === current ? ' current' : '');
+    try { range.surroundContents(mark); } catch { continue; }
+    if (m === current) mark.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+}
+
+// Finding waits for any page turn still drawing instead of being dropped.
+const findNext = direction => void Promise.resolve(paging).then(() => task(() => find(direction)));
+$('find-form').addEventListener('submit', e => { e.preventDefault(); findNext(1); });
+$('pdf-find').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); findNext(e.shiftKey ? -1 : 1); }
+  if (e.key === 'Escape') { $('pdf-find').value = ''; findNext(0); $('viewer').focus(); }
+});
+$('pdf-find').addEventListener('input', () => { if (!$('pdf-find').value) findNext(0); });
+function zoomTo(value) {
+  if (!file.doc) return;
+  file.zoom = Math.min(4, Math.max(0.25, value));
+  void task(() => render({ preserveSelection: true }));
+}
+$('zoom-in').addEventListener('click', () => zoomTo((file.zoom || 1) * 1.25));
+$('zoom-out').addEventListener('click', () => zoomTo((file.zoom || 1) / 1.25));
+$('zoom-fit').addEventListener('click', () => zoomTo(1));
+$('viewer').tabIndex = -1;
+document.addEventListener('keydown', e => {
+  if (!file.doc || $('viewer').hidden || e.defaultPrevented) return;
+  const typing = e.target.closest?.('input, textarea, select, [contenteditable=true]');
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.target.closest?.('#side-chat, #comments')) {
+    e.preventDefault();
+    $('pdf-find').focus();
+    $('pdf-find').select();
+    return;
+  }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || (busy && !paging)) return;
+  const step = { PageDown: 1, PageUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  const next = file.page + step;
+  if (next < 1 || next > file.doc.numPages) return;
+  e.preventDefault();
+  file.page = next;
+  $('page-number').textContent = `${next} / ${file.doc.numPages}`;
+  // Held keys outrun rendering: draw whichever page is current once the last draw ends.
+  paging ||= (async () => {
+    try {
+      for (let shown = 0; shown !== file.page;) { shown = file.page; await task(() => render()); }
+    } finally { paging = null; }
+  })();
+});
+let paging = null;
 
 function showPanel(next, toggle = true, rerender = true) {
   const layout = $('work-layout');

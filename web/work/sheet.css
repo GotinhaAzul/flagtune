@@ -25,3 +25,13 @@
   .work-sheet-toolbar button, .work-sheet-tabs button, .work-sheet-nav button { min-height: 38px; }
   .work-sheet-grid td { height: 32px; }
 }
+
+.work-sheet-ai { flex: none; height: auto; padding: 0 10px; font: 600 12px var(--mono); color: var(--acc); }
+.work-sheet-ai[aria-expanded=true] { background: var(--acc-soft); border-color: var(--sig-edge); }
+.work-sheet-ask { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border: 1px solid var(--line2); border-radius: 12px; background: var(--card); }
+.work-sheet-ask input { flex: 1; min-width: 180px; }
+.work-sheet-ask-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; font-size: 13px; }
+.work-sheet-ask-result:empty { display: none; }
+.work-sheet-ask-result code { font: 13px var(--mono); padding: 3px 7px; border-radius: 6px; background: var(--sunk); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.work-sheet-ask-value { font: 600 13px var(--mono); }
+.work-sheet-ask-result .bad { color: var(--bad); }
