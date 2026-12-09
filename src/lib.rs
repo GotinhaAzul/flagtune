@@ -32,3 +32,4 @@ pub mod spec;
 #[cfg(test)]
 pub mod testserver;
 pub mod web;
+mod web_search;
