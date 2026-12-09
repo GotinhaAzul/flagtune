@@ -5,6 +5,8 @@ import { KINDS, kindInfo } from '/work/kinds.js';
 import { createModelQueue } from '/work/model.js';
 import { MAX_XLSX_BYTES, mountSpreadsheet, openSpreadsheet, spreadsheetContext } from '/work/sheet.js';
 import { mountPdfPageEditor } from '/work/pdf-pages.js';
+import { DOCX_MIME, MAX_DOCX_BYTES, blankDocx, openDocx } from '/work/docx.js';
+import { documentContext, mountWrite } from '/work/write.js';
 
 const $ = id => document.getElementById(id);
 if (typeof spriteSvg === 'function') $('work-mark').innerHTML = spriteSvg({ sprite: 'radio', color: '#9a7cff' });
@@ -78,6 +80,15 @@ async function ensureExcel() {
 // open() validates bytes into a model; mount() edits it; context() is the
 // text an explicit chat mention attaches; blank() makes a new file.
 const EDITORS = {
+  doc: {
+    maxBytes: MAX_DOCX_BYTES,
+    mime: DOCX_MIME,
+    textKey: 'documentText',
+    async open(bytes) { const model = await openDocx(bytes); model.originalBytes = bytes; return model; },
+    mount: mountWrite,
+    context: documentContext,
+    blank: blankDocx,
+  },
   sheet: {
     maxBytes: MAX_XLSX_BYTES,
     mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -110,6 +121,11 @@ async function parseDocument(entry, bytes) {
 
 const opened = active => `${active.model ? kindInfo(active.entry.kind).label : 'PDF'} opened locally.`
   .replace('Spreadsheet opened', 'Workbook opened');
+
+// Unsaved edits live only in this tab.
+window.addEventListener('beforeunload', event => {
+  if (openDocuments.some(d => d.model?.dirty)) event.preventDefault();
+});
 
 function notice(message, bad = false) {
   $('notice').textContent = message;
@@ -398,7 +414,7 @@ function renderHome() {
   $('workspace-summary').textContent = workspace.entries.length
     ? counts.map(([k, n]) => `${n} ${k.noun}${n === 1 ? '' : 's'}`).join(' · ') +
       (workspace.limited ? ' · some files were skipped because the folder is large or access was limited' : '')
-    : 'No supported files yet. Make a new one, or add PDFs and XLSX workbooks to this folder.';
+    : 'No supported files yet. Make a new one, or add PDFs, DOCX documents and XLSX workbooks to this folder.';
   $('home-filter').hidden = workspace.entries.length < 6;
   $('home-files').replaceChildren(...matches.map(entry => {
     const info = kindInfo(entry.kind);

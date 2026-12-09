@@ -2,6 +2,7 @@
 // module; this table is only names, so listing a folder never loads them.
 export const KINDS = [
   { kind: 'pdf', ext: '.pdf', label: 'PDF', noun: 'PDF', icon: 'M6 3h8l4 4v14H6Z M14 3v4h4 M9 13h6 M9 17h4' },
+  { kind: 'doc', ext: '.docx', label: 'Document', noun: 'document', icon: 'M6 3h8l4 4v14H6Z M14 3v4h4 M9 12h6 M9 15h6 M9 18h4' },
   { kind: 'sheet', ext: '.xlsx', label: 'Spreadsheet', noun: 'workbook', icon: 'M4 4h16v16H4Z M4 10h16 M4 15h16 M10 4v16' },
 ];
 
