@@ -36,7 +36,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |
-          python -m pip install 'playwright==1.60.0' 'openpyxl==3.1.5' 'pypdf==6.21.4'
+          python -m pip install 'playwright==1.60.0' 'openpyxl==3.1.5' 'pypdf==6.21.4' 'python-docx==1.2.0'
           if command -v google-chrome >/dev/null; then
             export CHROMIUM_BIN="$(command -v google-chrome)"
           else
@@ -45,3 +45,5 @@ jobs:
           python tests/work_pdf_smoke.py target/debug/flagtune
           python tests/work_editors_smoke.py target/debug/flagtune
           python tests/work_home_smoke.py target/debug/flagtune
+          python tests/work_docx_smoke.py target/debug/flagtune
+          python tests/work_design_smoke.py target/debug/flagtune

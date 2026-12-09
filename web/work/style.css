@@ -103,6 +103,8 @@ details a { text-decoration: underline; text-underline-offset: 3px; }
 #browse-files { display: flex; flex-direction: column; gap: 5px; flex: none; max-height: min(38vh, 245px); overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
 #browse-files button { justify-content: flex-start; text-align: left; height: auto; min-height: 34px; white-space: normal; overflow-wrap: anywhere; }
 #work-error { margin: 0; padding: 6px 16px; color: var(--bad); }
+/* The kit's select padding clips text at compact heights. */
+#work-layout select { padding-block: 0; line-height: normal; }
 /* Folder home: what is here, and what you can make. */
 .work-home { flex: 1; min-height: 0; overflow: auto; padding: clamp(14px, 3vw, 30px); display: flex; flex-direction: column; gap: 16px; }
 .home-head { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end; justify-content: space-between; }
