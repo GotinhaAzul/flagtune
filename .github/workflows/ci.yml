@@ -123,7 +123,11 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 --max-time 180 \
             "https://github.com/ggml-org/llama.cpp/releases/download/b13046/$LLAMA_ASSET" -o "$LLAMA_ASSET"
           printf '%s  %s\n' "$LLAMA_SHA256" "$LLAMA_ASSET" | sha256sum --check
-          if [[ "$LLAMA_ASSET" == *.zip ]]; then unzip -q "$LLAMA_ASSET" -d llama; else tar xzf "$LLAMA_ASSET" -C llama; fi
+          if [[ "$LLAMA_ASSET" == *.zip ]]; then
+            python -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('llama')" "$LLAMA_ASSET"
+          else
+            tar xzf "$LLAMA_ASSET" -C llama
+          fi
           curl --fail --silent --show-error --location --retry 2 --max-time 180 \
             'https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf' -o smoke.gguf
           printf '%s  smoke.gguf\n' '2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d' | sha256sum --check
