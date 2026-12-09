@@ -55,8 +55,8 @@ function fuzzyScore(needle, value) {
 export function suggestDocuments(documents, query) {
   const needle = folded(query).replaceAll(' ', '');
   return documents.map(doc => {
-    const filename = doc.name.replace(/\.pdf$/i, '');
-    const path = (doc.relativePath || '').replace(/\.pdf$/i, '');
+    const filename = doc.name.replace(/\.[a-z0-9]{2,5}$/i, '');
+    const path = (doc.relativePath || '').replace(/\.[a-z0-9]{2,5}$/i, '');
     const score = needle ? Math.min(fuzzyScore(needle, filename), fuzzyScore(needle, doc.alias) + 0.25,
       fuzzyScore(needle, path) + 6) : 0;
     return { doc, score };
@@ -75,7 +75,7 @@ export function chatMentions(input, documents) {
     const compact = normalized.replaceAll('_', '');
     const alternatives = documents.filter(doc => doc.alias.replaceAll('_', '') === compact);
     const file = byAlias.get(normalized) || (alternatives.length === 1 ? alternatives[0] : null);
-    if (!file) throw new Error(`No PDF named @${alias} in this workspace.`);
+    if (!file) throw new Error(`No file named @${alias} in this workspace.`);
     const old = attached.get(file.alias);
     if (!old || !page) attached.set(file.alias, { file, scope: page ? 'page' : 'all' });
     return space;
@@ -97,14 +97,14 @@ function budgetError(document, scope) {
 }
 
 async function readPages(document, scope, limit) {
-  if (document.kind === 'sheet') {
+  if (document.kind !== 'pdf') {
     if (limit <= 0) throw new Error('The attachments don’t fit in the local model.');
-    const text = await document.readSheet(scope);
-    if (!text.trim()) throw new Error('This workbook has no populated cells to attach.');
+    const text = await document.readText(scope);
+    if (!text.trim()) throw new Error(`@${document.alias} has no text to attach.`);
     if (encoder.encode(text).length + 64 > limit) {
       throw new Error(`@${document.alias} doesn’t fit in the local model. Select fewer cells or attach fewer files.`);
     }
-    return [{ worksheetText: text }];
+    return [{ [document.textKey || 'text']: text }];
   }
   if (limit <= 0) throw budgetError(document, scope);
   const extract = pdf => readPdfPages(document, pdf, scope, limit);
@@ -155,7 +155,7 @@ export async function buildDocumentTurn(input, documents, model, history = []) {
   if (attached.length) {
     request.attachments = [];
     for (const { file, scope } of attached) {
-      labels.push(scope === 'page' && file.kind !== 'sheet' ? `${file.name} · page ${file.page || 1}` : file.name);
+      labels.push(scope === 'page' && file.kind === 'pdf' ? `${file.name} · page ${file.page || 1}` : file.name);
       const available = budget - messageCost(SYSTEM) - messageCost(JSON.stringify(request)) - 160;
       if (available <= 0) throw budgetError(file, scope);
       request.attachments.push({ name: file.name, alias: '@' + file.alias, pages: await readPages(file, scope, available) });

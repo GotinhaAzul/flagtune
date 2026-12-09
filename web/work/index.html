@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="/work/chat.css">
 <link rel="stylesheet" href="/work/sheet.css">
 <link rel="stylesheet" href="/work/pdf-pages.css">
+<link rel="stylesheet" href="/work/write.css">
+<link rel="stylesheet" href="/work/design.css">
 <script src="/work/vendor/pdf-lib.js" defer></script>
 <script src="/lively/sprites.js" defer></script>
 <script type="module" src="/work/main.js"></script>
@@ -42,7 +44,7 @@
   <section class="document" aria-label="Work document">
     <div class="bar">
       <button id="open" class="pri" disabled>Open PDF</button>
-      <strong id="filename">No PDF open</strong>
+      <button id="home-tab" class="home-tab" aria-label="Folder home" title="Folder home" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10"/></svg></button>
       <div id="pdf-tabs" aria-label="Open documents"></div>
       <div id="pager" class="pager" hidden>
         <button id="prev" aria-label="Previous page">←</button><span id="page-number"></span><button id="next" aria-label="Next page">→</button>
@@ -50,11 +52,18 @@
     </div>
     <p id="work-error" role="alert" hidden></p>
     <div id="browse-files" aria-label="Files in this folder" hidden></div>
-    <div id="viewer" class="viewer">
-      <div id="empty" class="empty"><h1 id="workspace-name">Work folder</h1><p id="workspace-summary"></p></div>
+    <section id="home" class="work-home" aria-label="Folder home" hidden>
+      <header class="home-head">
+        <div><h1 id="workspace-name">Work folder</h1><p id="workspace-summary" class="muted"></p></div>
+        <div id="home-new" class="home-new" aria-label="Make a new file"></div>
+      </header>
+      <input id="home-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" hidden>
+      <div id="home-files" class="home-files" aria-label="Files"></div>
+    </section>
+    <div id="viewer" class="viewer" hidden>
       <div id="sheet" class="pdf-paper" hidden><canvas id="canvas" aria-label="Rendered PDF page"></canvas><div id="marks"></div><div id="text-layer" class="textLayer"></div></div>
     </div>
-    <div id="spreadsheet" aria-label="Spreadsheet editor" hidden></div>
+    <div id="spreadsheet" aria-label="Document editor" hidden></div>
   </section>
   <aside id="pdf-pages" aria-label="PDF pages" hidden><div id="pdf-page-controls"></div><button id="pdf-pages-undo" disabled>Undo last save</button></aside>
   <section id="side-chat" aria-label="Document chat" hidden></section>

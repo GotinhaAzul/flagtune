@@ -2,6 +2,7 @@
   "name": "flagtune-work-pdf-assets",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Pinned offline PDF viewer and annotation assets bundled into Flagtune.",
   "dependencies": {
     "exceljs": "4.4.0",

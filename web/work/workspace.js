@@ -1,11 +1,12 @@
 // The folder picker grants browser file capabilities. The index stores names
 // and handles only; PDF bytes are read after an explicit open or mention.
 import { documentAlias } from '/work/chat.js';
+import { kindOf, stripExtension } from '/work/kinds.js';
 
 const MAX_ENTRIES = 2000;
 const MAX_PDFS = 250;
 const MAX_DEPTH = 8;
-const documentKind = name => /\.pdf$/i.test(name) ? "pdf" : /\.xlsx$/i.test(name) ? "sheet" : null;
+const documentKind = name => kindOf(name)?.kind || null;
 const hidden = name => name.startsWith('.');
 
 function finish(name, entries, limited) {
@@ -14,13 +15,24 @@ function finish(name, entries, limited) {
     a.relativePath.localeCompare(b.relativePath, 'en'));
   const used = new Set();
   for (const entry of paths) {
-    const base = documentAlias(entry.name.replace(/\.xlsx$/i, ""));
-    let alias = base, suffix = 2;
-    while (used.has(alias)) alias = `${base.slice(0, 44)}_${suffix++}`;
-    used.add(alias);
-    entry.alias = alias;
+    entry.alias = uniqueAlias(entry.name, used);
   }
   return { name, entries: paths, limited };
+}
+
+function uniqueAlias(fileName, used) {
+  const base = documentAlias(stripExtension(fileName));
+  let alias = base, suffix = 2;
+  while (used.has(alias)) alias = `${base.slice(0, 44)}_${suffix++}`;
+  used.add(alias);
+  return alias;
+}
+
+// A file made in Work joins the index without renaming anyone else's alias.
+export function addEntry(workspace, entry) {
+  entry.alias = uniqueAlias(entry.name, new Set(workspace.entries.map(e => e.alias)));
+  workspace.entries.push(entry);
+  return entry;
 }
 
 export async function workspaceFromHandle(handle) {
@@ -47,7 +59,7 @@ export async function workspaceFromHandle(handle) {
       limited = true;
     }
   }
-  return finish(handle.name, entries, limited || folders.length > 0);
+  return { ...finish(handle.name, entries, limited || folders.length > 0), root: handle };
 }
 
 export function workspaceFromFiles(files) {

@@ -7,8 +7,7 @@ on:
       - 'web/ui.html'
       - 'src/web.rs'
       - 'build.rs'
-      - 'tests/work_pdf_smoke.py'
-      - 'tests/work_editors_smoke.py'
+      - 'tests/work_*'
       - '.github/workflows/work-pdf.yml'
 
 permissions:
@@ -32,11 +31,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - run: cargo build --locked --no-default-features
+      - run: node tests/work_model_queue.mjs
       - name: Verify PDF selection, local prompt, save and undo in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |
-          python -m pip install 'playwright==1.60.0' 'openpyxl==3.1.5' 'pypdf==6.21.4'
+          python -m pip install 'playwright==1.60.0' 'openpyxl==3.1.5' 'pypdf==6.21.4' 'python-docx==1.2.0'
           if command -v google-chrome >/dev/null; then
             export CHROMIUM_BIN="$(command -v google-chrome)"
           else
@@ -44,3 +44,6 @@ jobs:
           fi
           python tests/work_pdf_smoke.py target/debug/flagtune
           python tests/work_editors_smoke.py target/debug/flagtune
+          python tests/work_home_smoke.py target/debug/flagtune
+          python tests/work_docx_smoke.py target/debug/flagtune
+          python tests/work_design_smoke.py target/debug/flagtune
