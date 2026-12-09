@@ -1,6 +1,6 @@
 [package]
 name = "flagtune"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.92"
 description = "The easiest path to a local AI: pick the model that fits, download it, tune llama.cpp, and chat."
