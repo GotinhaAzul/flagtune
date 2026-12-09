@@ -295,17 +295,13 @@
               <label>max tokens <input id="max" type="number" value="2048" min="32" max="32768" step="32"></label>
               <label class="wide">system prompt <input id="system" type="text" value="You are a local assistant: direct and helpful. Answer in the user's language."></label>
             </div>
-            <label id="webSearchSettings" hidden>Brave Search API key (this tab only)
-              <input id="webSearchKey" type="password" autocomplete="off" spellcheck="false">
-              <span>Only messages you send with Web search on go to Brave. <a href="https://api-dashboard.search.brave.com/" target="_blank" rel="noopener noreferrer">Get a key</a></span>
-            </label>
             <label>agent folder <span class="inline"><input type="text" id="agentDir" autocomplete="off" spellcheck="false"><button id="agentDirSave">Use</button></span></label>
           </div>
           <div class="agentbar" id="agentBar" hidden></div>
           <div class="composer">
             <textarea id="input" rows="1" placeholder="Message"></textarea>
             <div class="sub" id="chatHint" aria-live="polite" hidden></div>
-            <div class="bar"><button class="agent-chip" id="agentToggle" title="The agent works with files in one folder"><i></i>Agent</button><button type="button" class="agent-chip" id="webSearchToggle" aria-pressed="false" title="Send just the next message to Brave Search" hidden><i></i>Web search</button><button class="ghost" id="clear">New chat</button><span class="grow"></span><button class="go-key" id="send" title="Send"></button></div>
+            <div class="bar"><button class="agent-chip" id="agentToggle" title="The agent works with files in one folder"><i></i>Agent</button><button type="button" class="agent-chip" id="webSearchToggle" aria-pressed="false" title="Send just the next message to DuckDuckGo" hidden><i></i>Web search <span class="faint">beta</span></button><button class="ghost" id="clear">New chat</button><span class="grow"></span><button class="go-key" id="send" title="Send"></button></div>
           </div>
         </div>
       </div>
@@ -1409,7 +1405,6 @@ function renderChat() {
   }
   // agent: one chip, one quiet line
   $('#agentToggle').classList.toggle('on', AG.on);
-  $('#webSearchSettings').hidden = AG.on || !S.chat_web_search;
   const ag = S.agent || {};
   let line = '';
   if (AG.on && !ag.available) line = esc(ag.error || 'The local Totality agent is not available.');
@@ -1428,7 +1423,7 @@ function syncSend() {
   web.classList.toggle('on', webSearchOn);
   web.setAttribute('aria-pressed', String(webSearchOn));
   $('#chatHint').hidden = !webSearchOn;
-  $('#chatHint').textContent = webSearchOn ? 'Next message goes to Brave' : '';
+  $('#chatHint').textContent = webSearchOn ? 'Next message goes to DuckDuckGo' : '';
   if (streaming) { sendBtn.className = 'go-key ready'; sendBtn.innerHTML = PXI.stop; sendBtn.title = 'Stop'; return; }
   const has = !!input.value.trim() && S?.running?.state === 'running' && agentReady();
   sendBtn.className = has ? 'go-key ready' : 'go-key'; sendBtn.innerHTML = PXI.send; sendBtn.title = 'Send';
@@ -1455,19 +1450,9 @@ $('#agentToggle').onclick = () => {
 };
 $('#webSearchToggle').onclick = () => {
   if (AG.on || !S?.chat_web_search || streaming) return;
-  if (!$('#webSearchKey').value.trim()) {
-    $('#prefs').hidden = false;
-    $('#webSearchKey').focus();
-    toast('Enter a Brave API key, then turn on Web search for this message.');
-    return;
-  }
   webSearchOn = !webSearchOn;
   syncSend();
 };
-$('#webSearchKey').addEventListener('input', () => {
-  webSearchOn = false;
-  syncSend();
-});
 $('#agentDirSave').onclick = async () => {
   try { const d = await api('/api/settings', { agent_dir: $('#agentDir').value.trim() }); S.agent = d.agent; AG.session = null; toast('Agent folder: ' + tilde(d.agent.workspace)); renderChat(); }
   catch (err) { toast('That did not work: ' + err.message, 6000); }
@@ -1521,7 +1506,7 @@ async function sendPlain(text, search = false) {
     if (search) {
       const lookup = await fetch('/api/chat/web-search', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: text, key: $('#webSearchKey').value.trim() }),
+        body: JSON.stringify({ query: text }),
         signal: controller.signal,
       });
       const data = await lookup.json().catch(() => ({}));
@@ -1559,7 +1544,15 @@ async function sendPlain(text, search = false) {
   } catch (e) {
     if (!lookupFinished && chatLog.at(-1)?.role === 'user' && chatLog.at(-1)?.content === text) chatLog.pop();
     if (e.name === 'AbortError') { if (answer) chatLog.push({ role: 'assistant', content: answer }); else bubble.innerHTML = '<span class="faint">(stopped)</span>'; }
-    else bubble.innerHTML = md(answer) + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>`;
+    else {
+      bubble.innerHTML = md(answer) + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>`;
+      if (!lookupFinished && bubble.isConnected) {
+        const manual = new URL('https://duckduckgo.com/');
+        manual.searchParams.set('q', text);
+        bubble.insertAdjacentHTML('beforeend', `<div class="meta"><a href="${esc(manual.href)}" target="_blank" rel="noopener noreferrer">Open DuckDuckGo in browser</a></div>`);
+        if (!input.value) { input.value = text; autosize(input, 180); }
+      }
+    }
   } finally { streaming = false; controller = null; syncSend(); }
 }
 /* Agent mode: Totality keeps the conversation; the page renders its events in order. */

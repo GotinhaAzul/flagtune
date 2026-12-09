@@ -47,7 +47,7 @@ def exercise(base):
         def lookup(route):
             searches.append(route.request.post_data_json)
             if searches[-1]["query"] == "Provider error":
-                route.fulfill(status=502, json={"error": "Brave is unavailable."})
+                route.fulfill(status=502, json={"error": "DuckDuckGo is unavailable."})
             else:
                 route.fulfill(json=fixture)
 
@@ -71,18 +71,12 @@ def exercise(base):
         assert len(completions) == 1
 
         toggle.click()
-        expect(page.locator("#webSearchKey")).to_be_focused()
-        expect(toggle).to_have_attribute("aria-pressed", "false")
-        page.locator("#webSearchKey").fill("mock-key")
-        page.locator("#prefsBtn").click()
-        toggle.click()
         expect(toggle).to_have_attribute("aria-pressed", "true")
         send(prompt, 2)
         expect(toggle).to_have_attribute("aria-pressed", "false")
-        assert searches == [{"query": prompt, "key": "mock-key"}]
+        assert searches == [{"query": prompt}]
         assert len(completions) == 2
         assert excerpt in completions[-1]["messages"][-1]["content"]
-        assert "mock-key" not in str(completions)
         assert page.locator(".msg.assistant .bubble").last.inner_text().strip()
         page.get_by_text("Web sources", exact=True).click()
         expect(page.get_by_role("link", name="[1] Club announcement")).to_have_attribute("href", "https://example.org/club")
@@ -90,12 +84,23 @@ def exercise(base):
         send("Say goodbye in one word.", 3)
         assert len(searches) == 1
         assert len(completions) == 3
-        assert excerpt not in str(completions[-1]["messages"])
+        # The answer may quote the source, but the raw lookup payload is not replayed.
+        assert [m["content"] for m in completions[-1]["messages"] if m["role"] == "user"] == [
+            "Say hello in one word.", prompt, "Say goodbye in one word."
+        ]
 
         toggle.click()
         send("Provider error", 4)
-        expect(page.get_by_text("Brave is unavailable.", exact=True)).to_be_visible()
+        expect(page.get_by_text("DuckDuckGo is unavailable.", exact=True)).to_be_visible()
         assert len(completions) == 3
+        expect(message).to_have_value("Provider error")
+        expect(toggle).to_have_attribute("aria-pressed", "false")
+        expect(page.get_by_role("link", name="Open DuckDuckGo in browser")).to_have_attribute(
+            "href", "https://duckduckgo.com/?q=Provider+error"
+        )
+        send("Provider error", 5)
+        assert len(completions) == 4
+        assert len(searches) == 2
 
         toggle.click()
         page.locator("#agentToggle").click()
@@ -103,12 +108,12 @@ def exercise(base):
         page.locator("#agentToggle").click()
         expect(toggle).to_have_attribute("aria-pressed", "false")
         page.reload()
-        expect(page.locator("#webSearchKey")).to_have_value("")
+        expect(toggle).to_have_attribute("aria-pressed", "false")
         page.goto(base + "/work")
         expect(toggle).to_have_count(0)
         assert len(searches) == 2
         browser.close()
-    print("Chat passed: one-shot toggle, local answers, source links, failure, key and mode isolation.")
+    print("Chat passed: one-shot toggle, local answers, source links, failure, browser fallback and mode isolation.")
 
 
 if __name__ == "__main__":

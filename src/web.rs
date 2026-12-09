@@ -733,18 +733,14 @@ fn chat_web_search(app: &App, req: &Request, body: &Value, r: &mut Resp) {
         return r.json(403, &json!({"error": "Web search must be requested from the local Chat page."}));
     }
     let query = body["query"].as_str().unwrap_or("").trim();
-    if query.is_empty() || query.chars().count() > 600 || query.split_whitespace().count() > 75 {
-        return r.json(400, &json!({"error": "Keep the web search query to 600 characters and 75 words, or send without Web search."}));
+    if query.is_empty() || query.chars().count() > 600 {
+        return r.json(400, &json!({"error": "Keep the web search query to 600 characters or send without Web search."}));
     }
-    let key = body["key"].as_str().unwrap_or("").trim();
-    if key.is_empty() || key.len() > 256 || !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return r.json(400, &json!({"error": "Enter a valid Brave Search API key in Chat settings."}));
-    }
-    let endpoint = crate::web_search::BRAVE;
+    let endpoint = crate::web_search::DUCKDUCKGO;
     #[cfg(test)]
     let endpoint = app.cfg.web_search_endpoint.as_deref().unwrap_or(endpoint);
 
-    match crate::web_search::search(endpoint, key, query) {
+    match crate::web_search::search(endpoint, query) {
         Ok(results) => r.json(200, &results),
         Err(message) => r.json(502, &json!({"error": message})),
     }
@@ -1055,8 +1051,16 @@ mod tests {
         let fake = crate::testserver::Fake::start();
         fake.route(
             "/search",
-            "application/json",
-            br#"{"web":{"results":[{"url":"https://example.org/source","title":"Source","description":"Excerpt"},{"url":"javascript:alert(1)","title":"Bad scheme"}]}}"#,
+            "text/html",
+            br#"
+            <div class="result result--ad"><a class="result__a" href="https://example.org/ad">Ad</a></div>
+            <div class="result results_links_deep">
+              <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fsource%3Fx%3D1%26y%3D2&amp;rut=ignored">Source &amp; facts</a>
+              <a class="result__snippet">An <b>excerpt</b> &amp; evidence</a>
+            </div>
+            <div class="result"><a class="result__a" href="https://example.org/source?x=1&amp;y=2">Duplicate</a></div>
+            <div class="result"><a class="result__a" href="/l/?uddg=javascript%3Aalert(1)">Bad scheme</a></div>
+            "#,
         );
         let endpoint = format!("{}/search", fake.base);
         let s = server(|c| c.web_search_endpoint = Some(endpoint.clone()));
@@ -1067,7 +1071,7 @@ mod tests {
         });
         let path = "/api/chat/web-search";
         let route = format!("{}{path}", s.base);
-        let body = json!({"query":"local & private?", "key":"mock-key"});
+        let body = json!({"query":"local & private?"});
         let here = [("Origin", s.base.as_str()), ("Sec-Fetch-Site", "same-origin")];
         let (_, state) = get(&format!("{}/api/state", s.base), &[]);
         assert_eq!(state["chat_web_search"], true);
@@ -1078,8 +1082,8 @@ mod tests {
         assert_eq!(post(&route, body.clone(), &[("Origin", &s.base), ("Sec-Fetch-Site", "cross-site")]).0, 403);
         assert_eq!(post(&format!("{}{path}", lan.base), body.clone(), &[("Origin", &lan.base)]).0, 404);
         assert_eq!(post(&format!("{}{path}", headless.base), body.clone(), &[("Origin", &headless.base)]).0, 404);
-        assert_eq!(post(&route, json!({"query":"no key"}), &here).0, 400);
-        assert_eq!(post(&route, json!({"query":"x".repeat(601), "key":"mock-key"}), &here).0, 400);
+        assert_eq!(post(&route, json!({"query":" "}), &here).0, 400);
+        assert_eq!(post(&route, json!({"query":"x".repeat(601)}), &here).0, 400);
         for path in ["/api/chat/completions", "/v1/chat/completions"] {
             let completion = json!({"messages":[{"role":"user","content":"hi"}], "web_search": body});
             assert_eq!(post(&format!("{}{path}", s.base), completion, &here).0, 503);
@@ -1087,11 +1091,20 @@ mod tests {
         assert_eq!(fake.hits.load(Ordering::SeqCst), 0);
         let (code, result) = post(&route, body, &here);
         assert_eq!(code, 200);
-        assert_eq!(result, json!({"results":[{"url":"https://example.org/source","title":"Source","snippet":"Excerpt"}]}));
+        assert_eq!(
+            result,
+            json!({"results":[{"url":"https://example.org/source?x=1&y=2","title":"Source & facts","snippet":"An excerpt & evidence"}]})
+        );
         assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
 
-        // The HTTP contract with Brave sends just the typed query and the key,
-        // does not follow redirects and never returns the response body on errors.
+        fake.route("/search", "text/html", br#"<form id="challenge-form"></form>"#);
+        assert!(post(&route, json!({"query":"challenge"}), &here).1["error"].as_str().unwrap().contains("limited"));
+        fake.route("/search", "text/html", br#"<div class="no-results__message">No results.</div>"#);
+        assert_eq!(post(&route, json!({"query":"no matches"}), &here), (200, json!({"results": []})));
+        fake.route("/search", "text/html", br#"<h1>Unexpected HTML</h1>"#);
+        assert_eq!(post(&route, json!({"query":"changed markup"}), &here).0, 502);
+
+        // Only the current query reaches the provider. Redirects are not followed.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/search", listener.local_addr().unwrap());
         let provider = std::thread::spawn(move || {
@@ -1099,22 +1112,19 @@ mod tests {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut request = String::new();
             while reader.read_line(&mut request).unwrap() > 2 {}
-            let query = request.strip_prefix("GET /search?q=").unwrap().split('&').next().unwrap();
+            let query = request.split_whitespace().nth(1).unwrap().strip_prefix("/search?q=").unwrap();
             assert_eq!(super::pct_decode(query), "local & private?");
-            assert!(request.to_ascii_lowercase().contains("\r\nx-subscription-token: mock-key\r\n"));
+            assert!(!request.contains("never sent"));
             write!(stream, "HTTP/1.1 302 Found\r\nLocation: {}/search\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", fake.base)
                 .unwrap();
             fake
         });
         let s = server(|c| c.web_search_endpoint = Some(endpoint));
-        let (status, err) = post(
-            &format!("{}{path}", s.base),
-            json!({"query":"local & private?", "key":"mock-key", "history":["never sent"]}),
-            &[("Origin", &s.base)],
-        );
+        let (status, err) =
+            post(&format!("{}{path}", s.base), json!({"query":"local & private?", "history":["never sent"]}), &[("Origin", &s.base)]);
         assert_eq!(status, 502);
-        assert!(!err.to_string().contains("mock-key"));
-        assert_eq!(provider.join().unwrap().hits.load(Ordering::SeqCst), 1);
+        assert!(err["error"].as_str().unwrap().contains("unavailable"));
+        assert_eq!(provider.join().unwrap().hits.load(Ordering::SeqCst), 4);
     }
 
     /// The interface is English; a few pt-BR words that used to be on it must not come back.
