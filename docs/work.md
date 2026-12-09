@@ -140,3 +140,14 @@ round trip, `python tests/work_home_smoke.py target/debug/flagtune` for the fold
 `python tests/work_design_smoke.py target/debug/flagtune` for designs,
 `python tests/work_sheet_formula_smoke.py target/debug/flagtune` and `node tests/work_formula.mjs` for formulas,
 and `node tests/work_model_queue.mjs` for the shared model queue.
+
+## Reading PDFs
+
+The pager holds find and zoom. Ctrl+F (outside the chat) focuses the find box;
+Enter and Shift+Enter step through matches across every page, wrapping at the ends,
+and the current match is centred on screen. Matching is case-insensitive within each
+text run of the PDF, so a phrase that the PDF splits across two runs is not found.
+Highlights wrap text inside the existing text-layer spans, so selecting and copying are unchanged.
+`−` / `+` zoom from 25% to 400% of the fitted width, and the middle button returns
+to Fit. PageUp/PageDown and the left/right arrows turn pages; held keys skip ahead to
+the latest page instead of drawing every page in between.

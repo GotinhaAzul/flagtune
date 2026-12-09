@@ -52,7 +52,7 @@ body {
   gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); box-shadow: var(--work-rim);
 }
 .bar strong { overflow-wrap: anywhere; }
-.pager { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; font: 12px var(--mono); color: var(--mut); }
+.pager { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-inline-start: auto; font: 12px var(--mono); color: var(--mut); }
 .pager button { width: 34px; padding: 0; }
 .viewer {
   flex: 1; min-height: 0; min-width: 0; overflow: auto; display: grid;
@@ -103,6 +103,16 @@ details a { text-decoration: underline; text-underline-offset: 3px; }
 #browse-files { display: flex; flex-direction: column; gap: 5px; flex: none; max-height: min(38vh, 245px); overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
 #browse-files button { justify-content: flex-start; text-align: left; height: auto; min-height: 34px; white-space: normal; overflow-wrap: anywhere; }
 #work-error { margin: 0; padding: 6px 16px; color: var(--bad); }
+/* PDF find and zoom live in the pager. */
+.find { display: flex; align-items: center; gap: 6px; margin: 0; }
+#pdf-find { width: min(180px, 30vw); height: 32px; font: 13px var(--sans); }
+#page-number { white-space: nowrap; }
+@media (max-width: 500px) { .pager { flex: 1 1 100%; } .find { flex: 1 1 100%; } #pdf-find { flex: 1; width: auto; } }
+#find-count { min-width: 3ch; font: 11px var(--mono); color: var(--mut); white-space: nowrap; }
+.zoom-fit { width: auto !important; min-width: 48px; padding: 0 6px !important; font: 11px var(--mono); }
+.textLayer mark.find-hit { background: #ffd23f73; color: transparent; border-radius: 2px; padding: 0; }
+.textLayer mark.find-hit.current { background: #ff8a1f59; box-shadow: 0 0 0 2px #ff8a1f; }
+#viewer:focus { outline: none; }
 /* The kit's select padding clips text at compact heights. */
 #work-layout select { padding-block: 0; line-height: normal; }
 /* Folder home: what is here, and what you can make. */
