@@ -49,3 +49,4 @@ jobs:
           python tests/work_docx_smoke.py target/debug/flagtune
           python tests/work_design_smoke.py target/debug/flagtune
           python tests/work_sheet_formula_smoke.py target/debug/flagtune
+          python tests/work_pdf_find_smoke.py target/debug/flagtune

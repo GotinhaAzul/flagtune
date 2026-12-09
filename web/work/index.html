@@ -47,6 +47,11 @@
       <button id="home-tab" class="home-tab" aria-label="Folder home" title="Folder home" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10"/></svg></button>
       <div id="pdf-tabs" aria-label="Open documents"></div>
       <div id="pager" class="pager" hidden>
+        <form id="find-form" class="find" role="search">
+          <input id="pdf-find" type="search" placeholder="Find" aria-label="Find in PDF" autocomplete="off" maxlength="200">
+          <span id="find-count" aria-live="polite"></span>
+        </form>
+        <button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button id="zoom-fit" class="zoom-fit" aria-label="Fit width" title="Fit width">Fit</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
         <button id="prev" aria-label="Previous page">←</button><span id="page-number"></span><button id="next" aria-label="Next page">→</button>
       </div>
     </div>
