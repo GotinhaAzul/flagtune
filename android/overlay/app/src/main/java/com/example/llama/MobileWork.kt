@@ -15,6 +15,7 @@ import java.util.UUID
 /** The picker grants a tree, never a desktop path. Only listed document IDs can be opened. */
 internal class MobileWork(private val resolver: ContentResolver, private val cache: File) {
     @Volatile private var documents = emptyMap<String, Uri>()
+    @Volatile private var pickedImage: Pair<String, Uri>? = null
     private var export: Export? = null
     data class Export(val id: String, val file: File, val size: Int, var ready: Boolean = false)
 
@@ -63,8 +64,16 @@ internal class MobileWork(private val resolver: ContentResolver, private val cac
         return JSONObject().put("name", name).put("entries", entries).put("limited", limited || folders.isNotEmpty())
     }
 
+    fun selectImage(uri: Uri): JSONObject {
+        val mime = resolver.getType(uri) ?: error("Android did not report an image type.")
+        if (mime !in imageTypes) error("Choose a PNG, JPEG, WebP or GIF image.")
+        val id = UUID.randomUUID().toString()
+        pickedImage = id to uri
+        return JSONObject().put("id", id).put("name", "Selected image").put("mime", mime)
+    }
+
     fun open(id: String): InputStream? {
-        val doc = documents[id] ?: return null
+        val doc = documents[id] ?: pickedImage?.takeIf { it.first == id }?.second ?: return null
         val input = resolver.openInputStream(doc) ?: return null
         return object : FilterInputStream(input) {
             private var used = 0L
@@ -112,6 +121,7 @@ internal class MobileWork(private val resolver: ContentResolver, private val cac
 
     @Synchronized fun close() {
         documents = emptyMap()
+        pickedImage = null
         export?.file?.delete()
         export = null
     }
@@ -119,6 +129,7 @@ internal class MobileWork(private val resolver: ContentResolver, private val cac
     companion object {
         const val MAX_BYTES = 30 * 1024 * 1024
         private val extensions = setOf("pdf", "xlsx", "docx")
+        val imageTypes = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
         val mimeTypes = mapOf(
             "pdf" to "application/pdf",
             "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

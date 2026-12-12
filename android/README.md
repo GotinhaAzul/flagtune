@@ -115,3 +115,22 @@ For the separately installable public Work preview, use
 Its identity is separate from both the earlier beta and the private debug
 preview. The launcher icon uses adaptive Android layers with a monochrome
 variant for themed icons.
+
+### Work follow-up
+
+Work remembers the last folder on Android when the system provider grants
+persistable read access. It reopens it when you return to Work; if permission
+was revoked or the provider is unavailable, choose a folder again. Choosing a
+different persistent folder releases the previous Work grant. This does not
+mean unsaved drafts survive Android killing the app.
+
+Tap **New design → Title slide → AI text**, then enter a brief and tap
+**Fill the text**. It fills text roles in one editable slide; it does not
+generate a slide deck. **Image** opens Android's document picker. The
+mobile text editor does not run background autocomplete unless enabled.
+
+The mobile UI tests use the staged assets, a phone-width Chromium viewport
+and simulated Android file-picker and inference callbacks:
+`python3 android/test-work-qol.py /path/to/app/src/main/assets /tmp/work-qol-shots`.
+Validate actual folder grants, image selection, local inference and background
+or restart behavior on a phone separately.

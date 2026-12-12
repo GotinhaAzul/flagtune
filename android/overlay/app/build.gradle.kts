@@ -18,8 +18,8 @@ android {
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
 
-        versionCode = 3
-        versionName = "0.5.0-android-preview"
+        versionCode = 4
+        versionName = "0.5.0-android-preview.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

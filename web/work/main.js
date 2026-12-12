@@ -133,9 +133,22 @@ async function parseDocument(entry, bytes) {
 const opened = active => `${active.model ? kindInfo(active.entry.kind).label : 'PDF'} opened locally.`
   .replace('Spreadsheet opened', 'Workbook opened');
 
-// Unsaved edits live only in this tab.
+// Ask before Work itself discards a draft; mobile WebViews don't always
+// display beforeunload prompts.
+const isAndroid = Boolean(globalThis.FlagtuneWork);
+const dirty = doc => !!doc.model?.dirty || (doc === file && pdfPages.hasPending());
+function leaveDraft(message) {
+  const dialog = $('work-discard');
+  if (dialog.open) return Promise.resolve(false);
+  $('work-discard-message').textContent = message;
+  dialog.returnValue = 'keep';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'discard'), { once: true });
+    dialog.showModal();
+  });
+}
 window.addEventListener('beforeunload', event => {
-  if (openDocuments.some(d => d.model?.dirty)) event.preventDefault();
+  if (openDocuments.some(dirty)) { event.preventDefault(); event.returnValue = ''; }
 });
 
 function notice(message, bad = false) {
@@ -158,11 +171,12 @@ function state() {
   $('undo').disabled = busy || !file.undo;
   $('pdf-pages-undo').disabled = busy || !file.undo || !file.doc;
   $('inline-go').disabled = busy || !inline || inline.waiting || !$('inline-ask').value.trim();
-  $('save').textContent = file.handle ? 'Save to original' : 'Download annotated copy';
+  $('save').textContent = file.handle ? 'Save to original' : isAndroid ? 'Save annotated copy' : 'Download annotated copy';
   $('save-mode').textContent = !file.doc
     ? 'The original stays unchanged until you save.'
     : file.handle
       ? 'Save updates the original. Undo restores the last version while this PDF is open.'
+      : isAndroid ? 'Save a copy with the Android file picker. The original won’t change.'
       : 'This browser can only download a new copy. The original won’t change.';
 }
 
@@ -363,6 +377,7 @@ function renderTabs() {
     close.textContent = '×';
     close.setAttribute('aria-label', 'Close ' + doc.name);
     close.addEventListener('click', () => void task(async () => {
+      if (dirty(doc) && !await leaveDraft(`“${doc.name}” has unsaved changes.`)) return;
       openDocuments.splice(openDocuments.indexOf(doc), 1);
       if (doc.loading) await doc.loading.destroy();
       if (file === doc) {
@@ -533,11 +548,16 @@ async function setFolder(next) {
   await model().catch(() => {});
 }
 
+function setFolderStatus(message) { $('work-folder-state').textContent = message; }
+
 function chooseFolder() {
   if (globalThis.FlagtuneWork) {
     void task(async () => {
+      if (openDocuments.some(dirty) && !await leaveDraft('Changing folders closes unsaved drafts.')) return;
       const next = await FlagtuneWork.choose();
-      if (next) await setFolder(workspaceFromAndroid(next, FlagtuneWork.read));
+      if (!next) return;
+      await setFolder(workspaceFromAndroid(next, FlagtuneWork.read));
+      setFolderStatus(next.remembered ? 'Folder remembered' : 'Folder available for this session');
     });
     return;
   }
@@ -746,7 +766,15 @@ async function ensureWrite(active) {
 async function saveDocument(active, bytes, { copy = false, page = active.page, suffix = ' - edited' } = {}) {
   if (file !== active || busy) throw new Error('Wait for the active document before saving.');
   if (copy || !active.handle) {
-    return download(bytes, active, suffix);
+    if (!isAndroid || !active.doc) return download(bytes, active, suffix);
+    busy = true; state();
+    try {
+      if (!await download(bytes, active, suffix)) return false;
+      // Continue from the exported copy in Work. The source URI stays read-only.
+      await replaceView(bytes, page);
+      notice('Saved a copy. The original was not changed.');
+      return true;
+    } finally { busy = false; state(); }
   }
   busy = true; state();
   let preloaded, adopted = false;
@@ -790,7 +818,10 @@ $('save').addEventListener('click', () => void task(async () => {
   const annotation = { ...file.selected, note: $('note').value };
   const updated = await annotatedPdf(file.bytes, annotation);
   if (!file.handle) {
-    if (await download(updated)) notice('Annotated copy saved. The original was not changed.');
+    if (await download(updated)) {
+      if (isAndroid) { $('note').value = ''; await replaceView(updated); }
+      notice('Annotated copy saved. The original was not changed.');
+    }
     return;
   }
   const before = file.bytes;
@@ -811,6 +842,17 @@ for (const control of ['undo', 'pdf-pages-undo']) $(control).addEventListener('c
     pdfjs = await import('/work/vendor/pdf.mjs');
     if (!globalThis.PDFLib) throw new Error('The annotation module is missing.');
     pdfjs.GlobalWorkerOptions.workerSrc = '/work/vendor/pdf.worker.mjs';
+    if (isAndroid) {
+      busy = true; state();
+      try {
+        const remembered = await FlagtuneWork.restore();
+        if (remembered) {
+          await setFolder(workspaceFromAndroid(remembered, FlagtuneWork.read));
+          setFolderStatus('Folder remembered');
+        }
+      } catch (error) { $('folder-status').textContent = error.message; }
+      finally { busy = false; state(); }
+    }
     setInterval(() => { if (workspace && !document.hidden && !busy) void model().catch(() => {}); }, 5000);
   } catch {
     $('folder-status').textContent = 'PDF support was not bundled. In a source build, run npm ci --prefix web/work and rebuild Flagtune.';

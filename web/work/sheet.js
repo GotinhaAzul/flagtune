@@ -542,7 +542,7 @@ export function mountSpreadsheet(root, options) {
     }
   }
   const saveButton = writable && editableOriginal && onSave && button(toolbar, 'Save', () => save(false));
-  const downloadButton = button(toolbar, 'Download', () => save(true));
+  const downloadButton = button(toolbar, globalThis.FlagtuneWork ? 'Save copy' : 'Download', () => save(true));
   const undoButton = writable && button(toolbar, 'Undo', async () => {
     if (busy) return;
     if (backups.length) {

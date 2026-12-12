@@ -3,25 +3,38 @@
 (() => {
   const native = window.FlagtuneNative;
   if (!native) return;
-  let picker, saver;
+  let picker, saver, imagePicker;
   const deliver = (resolve, reject, data) => {
     if (data?.error) reject(new Error(data.error));
     else resolve(data || null);
   };
-  window.FlagtuneWork = Object.freeze({
-    choose() {
+  function requestFolder(open) {
       if (picker) return Promise.reject(new Error('A folder picker is already open.'));
       return new Promise((resolve, reject) => {
         picker = data => { picker = null; deliver(resolve, reject, data); };
-        native.chooseWorkFolder();
+        try { open(); }
+        catch (e) { picker = null; reject(e); }
       });
-    },
+  }
+  window.FlagtuneWork = Object.freeze({
+    choose() { return requestFolder(() => native.chooseWorkFolder()); },
+    restore() { return typeof native.restoreWorkFolder === 'function'
+      ? requestFolder(() => native.restoreWorkFolder()) : Promise.resolve(null); },
     picked(data) { picker?.(data); },
-    async read(id, name) {
+    pickImage() {
+      if (imagePicker) return Promise.reject(new Error('An image picker is already open.'));
+      return new Promise((resolve, reject) => {
+        imagePicker = data => { imagePicker = null; deliver(resolve, reject, data); };
+        try { native.chooseWorkImage(); }
+        catch (e) { imagePicker = null; reject(e); }
+      }).then(image => image ? window.FlagtuneWork.read(image.id, image.name, image.mime) : null);
+    },
+    imagePicked(data) { imagePicker?.(data); },
+    async read(id, name, mime) {
       if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid document.');
       const res = await fetch('/work-file/' + id);
       if (!res.ok) throw new Error('Could not read this file. Choose its folder again.');
-      return new File([await res.blob()], name);
+      return new File([await res.blob()], name, { type: mime || "" });
     },
     async exportCopy(bytes, name, mime) {
       if (saver) throw new Error('A save is already open.');

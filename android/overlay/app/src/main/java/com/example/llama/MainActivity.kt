@@ -36,19 +36,49 @@ class MainActivity : AppCompatActivity(), MobileUI {
     private lateinit var web: WebView
     private lateinit var app: MobileApp
     private lateinit var work: MobileWork
+    private val workPrefs by lazy { getSharedPreferences("work_folder", MODE_PRIVATE) }
     private var choosingWork = false
+    private val workRead = Intent.FLAG_GRANT_READ_URI_PERMISSION
     private var workExport: MobileWork.Export? = null
 
     private val chooseWork = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         lifecycleScope.launch {
             try {
-                val folder = if (uri == null) null else withContext(Dispatchers.IO) { work.list(uri) }
+                val folder = if (uri == null) null else withContext(Dispatchers.IO) {
+                    val result = work.list(uri)
+                    val remembered = runCatching {
+                        contentResolver.takePersistableUriPermission(uri, workRead)
+                        val old = workPrefs.getString("tree", null)
+                        workPrefs.edit().putString("tree", uri.toString()).apply()
+                        if (old != null && old != uri.toString()) runCatching {
+                            contentResolver.releasePersistableUriPermission(Uri.parse(old), workRead)
+                        }
+                    }.isSuccess
+                    if (!remembered) {
+                        val old = workPrefs.getString("tree", null)
+                        workPrefs.edit().remove("tree").apply()
+                        if (old != null) runCatching {
+                            contentResolver.releasePersistableUriPermission(Uri.parse(old), workRead)
+                        }
+                    }
+                    result.put("remembered", remembered)
+                }
                 workReply("picked", folder)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { workReply("picked", json("error" to (e.localizedMessage ?: "Could not open the folder."))) }
             finally { choosingWork = false }
         }
     }
+    private val pickWorkImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lifecycleScope.launch {
+            try {
+                val image = if (uri == null) null else withContext(Dispatchers.IO) { work.selectImage(uri) }
+                workReply("imagePicked", image)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { workReply("imagePicked", json("error" to (e.localizedMessage ?: "Could not open the image."))) }
+        }
+    }
+
     private val saveWork = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val pending = workExport ?: return@registerForActivityResult
         val uri = result.data?.data.takeIf { result.resultCode == RESULT_OK }
@@ -231,11 +261,42 @@ class MainActivity : AppCompatActivity(), MobileUI {
         } catch(e:Exception) { exportNext=null; Toast.makeText(this,e.localizedMessage ?: "Export failed",Toast.LENGTH_LONG).show() }
     }
     inner class Bridge {
+        @JavascriptInterface fun restoreWorkFolder() {
+            runOnUiThread {
+                if (isDestroyed || choosingWork) return@runOnUiThread
+                choosingWork = true
+                lifecycleScope.launch {
+                    try {
+                        val saved = workPrefs.getString("tree", null)
+                        val result = if (saved == null) null else withContext(Dispatchers.IO) {
+                            val uri = Uri.parse(saved)
+                            if (contentResolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission }) {
+                                workPrefs.edit().remove("tree").apply()
+                                error("Access to the previous folder ended. Choose a work folder again.")
+                            }
+                            work.list(uri).put("remembered", true)
+                        }
+                        workReply("picked", result)
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        workReply("picked", json("error" to (e.localizedMessage ?: "Choose a work folder again.")))
+                    } finally { choosingWork = false }
+                }
+            }
+        }
         @JavascriptInterface fun chooseWorkFolder() {
             runOnUiThread {
                 if (isDestroyed || choosingWork) return@runOnUiThread
                 try { choosingWork = true; chooseWork.launch(null) }
                 catch (e: Exception) { choosingWork = false; workReply("picked", json("error" to "The Android folder picker is not available.")) }
+            }
+        }
+        @JavascriptInterface fun chooseWorkImage() {
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                runCatching { pickWorkImage.launch(MobileWork.imageTypes.toTypedArray()) }.onFailure {
+                    workReply("imagePicked", json("error" to "The Android image picker is not available."))
+                }
             }
         }
         @JavascriptInterface fun beginWorkExport(size: Int): String = runCatching { work.begin(size) }.getOrDefault("")

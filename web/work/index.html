@@ -54,7 +54,7 @@
     <div id="browse-files" aria-label="Files in this folder" hidden></div>
     <section id="home" class="work-home" aria-label="Folder home" hidden>
       <header class="home-head">
-        <div><h1 id="workspace-name">Work folder</h1><p id="workspace-summary" class="muted"></p></div>
+        <div><h1 id="workspace-name">Work folder</h1><p id="workspace-summary" class="muted"></p><span id="work-folder-state" class="muted"></span></div>
         <div id="home-new" class="home-new" aria-label="Make a new file"></div>
       </header>
       <input id="home-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" hidden>
@@ -83,6 +83,14 @@
     <details><summary>PDF support</summary><p>Text PDFs only for selection; image-only pages are viewable, with no OCR yet. Work adds a highlight and comment, not a rewrite of the page text. Protected PDFs cannot be edited. <a href="/work/vendor/PDFJS-LICENSE.txt">PDF.js license</a> · <a href="/work/vendor/PDFLIB-LICENSE.txt">pdf-lib license</a></p></details>
   </aside>
 </main>
+<dialog id="work-discard" aria-labelledby="work-discard-title">
+  <h2 id="work-discard-title">Discard changes?</h2>
+  <p id="work-discard-message"></p>
+  <form method="dialog">
+    <button value="discard">Discard</button>
+    <button autofocus value="keep" class="pri">Keep editing</button>
+  </form>
+</dialog>
 <section id="inline-work" aria-label="Rewrite this selection" hidden>
   <form id="inline-form">
     <input id="inline-ask" aria-label="Ask about this selection" type="text" maxlength="500" placeholder="Message…">

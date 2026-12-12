@@ -19,7 +19,7 @@ for page in source.iterdir():
     if page.is_file() and page.suffix in ('.html', '.js', '.css', '.svg'):
         shutil.copyfile(page, work / page.name)
 index = work / 'index.html'
-html = index.read_text()
+html = index.read_text().replace('<html lang="en">', '<html lang="en" class="work-android">')
 html = html.replace('href="/" class="home"', 'href="/mobile/flagtune.html" class="home"')
 html = html.replace('Work uses only the files in the folder you choose.',
                     'Choose a folder to start. Work saves edited copies on Android; originals stay untouched.')

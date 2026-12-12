@@ -8,8 +8,8 @@ import { ModelBusy } from '/work/model.js';
 
 const GHOST_DELAY = 900;
 const MAX_REWRITE = 4000;
-let autocomplete = true;
-try { autocomplete = localStorage.getItem('work.autocomplete') !== 'off'; } catch { /* storage may be blocked */ }
+let autocomplete = !globalThis.FlagtuneWork;
+try { const saved = localStorage.getItem('work.autocomplete'); if (saved != null) autocomplete = saved === 'on'; } catch { /* storage may be blocked */ }
 
 function el(tag, attrs = {}, text) {
   const node = document.createElement(tag);
@@ -51,7 +51,7 @@ export function mountWrite(root, options) {
   function say(text, bad = false) { status.textContent = text; status.classList.toggle('bad', bad); }
 
   const saveButton = writable && editableOriginal ? button('Save', () => save(false), { title: 'Save to the original (Ctrl+S)' }) : null;
-  const downloadButton = button('Download', () => save(true));
+  const downloadButton = button(globalThis.FlagtuneWork ? 'Save copy' : 'Download', () => save(true));
   const undoSave = writable && editableOriginal ? button('Undo save', async () => {
     busy = true; update();
     try { await onUndo?.(); } finally { busy = false; if (!destroyed) update(); }

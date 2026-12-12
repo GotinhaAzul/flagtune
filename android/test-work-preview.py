@@ -106,7 +106,7 @@ def smoke(assets, screenshots):
                 page.get_by_role('button',name='Folder home').click()
                 page.get_by_role('button',name='New spreadsheet').click()
                 expect(page.get_by_role('textbox',name='Cell value or formula')).to_be_visible()
-                page.get_by_role('button',name='Download',exact=True).click()
+                page.get_by_role('button',name='Save copy',exact=True).click()
                 page.wait_for_function('() => workSaves.length === 1')
                 saved = page.evaluate('workSaves[0]')
                 assert saved['name'] == 'Untitled spreadsheet - edited.xlsx', saved['name']

@@ -153,3 +153,26 @@ details a { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   #work-layout *, .top *, #inline-work * { transition: none !important; animation: none !important; }
 }
+
+#work-folder-state { font: 11px var(--mono); }
+#work-folder-state:empty { display: none; }
+#work-discard { width: min(400px, calc(100% - 32px)); border: 1px solid var(--line2); border-radius: 16px; padding: 18px; color: var(--fg); background: var(--card); }
+#work-discard::backdrop { background: #191027aa; }
+#work-discard h2 { margin: 0; font-size: 18px; }
+#work-discard form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+#work-discard button { min-height: 42px; }
+
+/* Short, touch-first editors: preserve the work surface when the keyboard opens. */
+@media (max-width: 600px) {
+  .work-android .design-toolbar, .work-android .write-toolbar {
+    flex: none; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain;
+    scrollbar-width: thin; padding-block: 5px;
+  }
+  .work-android :is(.design-toolbar, .write-toolbar) > * { flex: none; }
+  .work-android :is(.design-toolbar, .write-toolbar) button { min-height: 40px; white-space: nowrap; }
+  .work-android .design-toolbar button:has(.icon) { min-width: 40px; }
+  .work-android .design-ai-shortcut { color: var(--acc); border-color: var(--sig-edge); }
+  .work-android .design-body { grid-template-rows: minmax(80px, .9fr) minmax(0, 1.1fr); }
+  .work-android .design-stage { padding: 12px; }
+  .work-android .design-inspector { scroll-padding-block: 12px; }
+}

@@ -90,6 +90,19 @@ export function mountDesign(root, options) {
     return b;
   };
   const saveButton = editableOriginal ? button(toolbar, 'Save', () => save(false), { title: 'Save to the original (Ctrl+S)' }) : null;
+  if (complete && globalThis.FlagtuneWork) {
+    button(toolbar, 'AI text', () => {
+      if (!picker.hidden) { say('Choose a layout such as Title slide, then tap AI text again.'); return; }
+      selected = null;
+      drawOverlay();
+      renderInspector();
+      const form = inspector.querySelector('[data-slide-ai]');
+      if (form) {
+        form.scrollIntoView({ block: 'nearest' });
+        form.querySelector('textarea')?.focus({ preventScroll: true });
+      }
+    }, { class: 'design-ai-shortcut' });
+  }
   button(toolbar, 'SVG', () => save(true), { title: 'Download the design as SVG' });
   button(toolbar, 'PNG', () => exportImage('png'), { title: 'Export a PNG image' });
   button(toolbar, 'PDF', () => exportImage('pdf'), { title: 'Export a PDF' });
@@ -103,7 +116,11 @@ export function mountDesign(root, options) {
     toolButtons[id] = button(toolbar, label, () => setTool(id), { icon: path, title: `${label} (${key})` });
   }
   const imageInput = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', hidden: '' });
-  button(toolbar, 'Image', () => imageInput.click(), { icon: 'M4 5h16v14H4Z M4 16l5-5 4 4 3-3 4 4 M15 9a1 1 0 1 0 .01 0', title: 'Add an image' });
+  button(toolbar, 'Image', async () => {
+    if (!globalThis.FlagtuneWork) { imageInput.click(); return; }
+    const picked = await FlagtuneWork.pickImage();
+    if (picked && !destroyed) await addImage(picked);
+  }, { icon: 'M4 5h16v14H4Z M4 16l5-5 4 4 3-3 4 4 M15 9a1 1 0 1 0 .01 0', title: 'Add an image' });
   wrap.append(imageInput);
   toolbar.append(el('span', { class: 'design-sep' }));
   const undoButton = button(toolbar, 'Undo', () => undo(), { icon: 'M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3', title: 'Undo (Ctrl+Z)' });
@@ -671,6 +688,7 @@ export function mountDesign(root, options) {
     const roles = [...new Set(scene.elements.filter(e => e.type === 'text' && e.role).map(e => e.role))];
     if (complete) {
       const ai = section('Write the text');
+      ai.dataset.slideAi = '';
       const brief = el('textarea', { rows: '3', maxlength: '600', placeholder: 'What is it for? e.g. “Bake sale at Oak School, Saturday 10–2, cookies $2”', 'aria-label': 'Design brief' });
       brief.value = model.brief || '';
       listen(brief, 'input', () => { model.brief = brief.value; go.disabled = !brief.value.trim() || !roles.length; });
