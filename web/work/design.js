@@ -729,7 +729,7 @@ export function mountDesign(root, options) {
       if (!copy) await beforeSave?.();
       const bytes = svgBytes();
       parseDesign(bytes); // Never write something Work cannot read back.
-      await onSave(bytes, { copy });
+      if (await onSave(bytes, { copy }) === false) return;
       if (copy) say('SVG downloaded.');
       else { model.dirty = false; say('Saved to the original design.'); }
     } finally {
@@ -770,8 +770,15 @@ export function mountDesign(root, options) {
         pdf.setProducer('Flagtune Work');
         blob = new Blob([await pdf.save()], { type: 'application/pdf' });
       }
+      const name = fileName.replace(/\.design\.svg$/i, '') + '.' + kind;
+      if (globalThis.FlagtuneWork) {
+        if (await FlagtuneWork.exportCopy(new Uint8Array(await blob.arrayBuffer()), name, blob.type)) {
+          say(`${kind.toUpperCase()} exported.`);
+        }
+        return;
+      }
       const url = URL.createObjectURL(blob);
-      const a = el('a', { href: url, download: fileName.replace(/\.design\.svg$/i, '') + '.' + kind });
+      const a = el('a', { href: url, download: name });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       say(`${kind.toUpperCase()} exported.`);

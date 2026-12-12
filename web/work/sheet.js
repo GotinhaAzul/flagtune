@@ -519,7 +519,7 @@ export function mountSpreadsheet(root, options) {
         await inspectXlsx(bytes);
       }
       if (copy && onSave) {
-        await onSave(bytes,{copy:true});
+        if (await onSave(bytes,{copy:true}) === false) return;
         say(writable ? 'Workbook downloaded.' : 'Original workbook downloaded without changes.');
       } else if (copy) {
         const url = URL.createObjectURL(new Blob([bytes], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));

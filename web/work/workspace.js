@@ -77,3 +77,12 @@ export function workspaceFromFiles(files) {
   }
   return finish(name, entries, limited);
 }
+
+
+export function workspaceFromAndroid(selection, read) {
+  const entries = selection.entries.flatMap(({ name, path, id }) => {
+    const kind = documentKind(name);
+    return kind ? [{ name, kind, relativePath: path, handle: null, getFile: () => read(id, name) }] : [];
+  });
+  return finish(selection.name, entries, selection.limited);
+}

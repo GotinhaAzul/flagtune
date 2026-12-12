@@ -1,6 +1,6 @@
 import { annotatedPdf, digest, fileBytes, replaceIfUnchanged } from '/work/editor.js';
 import { mountDocumentChat } from '/work/chat.js';
-import { addEntry, workspaceFromFiles, workspaceFromHandle } from '/work/workspace.js';
+import { addEntry, workspaceFromFiles, workspaceFromAndroid, workspaceFromHandle } from '/work/workspace.js';
 import { KINDS, kindInfo } from '/work/kinds.js';
 import { createModelQueue } from '/work/model.js';
 import { MAX_XLSX_BYTES, mountSpreadsheet, openSpreadsheet, spreadsheetContext } from '/work/sheet.js';
@@ -477,7 +477,7 @@ async function createFile(kind) {
   addEntry(workspace, entry);
   updateOpenLabel();
   await show(entry);
-  notice(entry.handle ? `Made ${name} in ${workspace.name}.` : `Made ${name}. This browser can only download it.`);
+  notice(entry.handle ? `Made ${name} in ${workspace.name}.` : `Made ${name}. ${globalThis.FlagtuneWork ? "Save a copy to keep it." : "This browser can only download it."}`);
 }
 
 async function show(entry) {
@@ -534,6 +534,13 @@ async function setFolder(next) {
 }
 
 function chooseFolder() {
+  if (globalThis.FlagtuneWork) {
+    void task(async () => {
+      const next = await FlagtuneWork.choose();
+      if (next) await setFolder(workspaceFromAndroid(next, FlagtuneWork.read));
+    });
+    return;
+  }
   if (folderFallback) { $('folder-input').click(); return; }
   void task(async () => {
     let handle;
@@ -712,15 +719,20 @@ $('inline-note').addEventListener('click', () => {
   state();
 });
 
-function download(data, active = file, suffix = ' - annotated') {
+async function download(data, active = file, suffix = ' - annotated') {
   const { ext } = kindInfo(active.entry.kind);
   const type = EDITORS[active.entry.kind]?.mime || 'application/pdf';
+  const name = active.name.slice(0, active.name.length - ext.length) + suffix + ext;
+  if (globalThis.FlagtuneWork) {
+    return Boolean(await FlagtuneWork.exportCopy(data, name, type));
+  }
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = active.name.slice(0, active.name.length - ext.length) + suffix + ext;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return true;
 }
 
 async function ensureWrite(active) {
@@ -734,8 +746,7 @@ async function ensureWrite(active) {
 async function saveDocument(active, bytes, { copy = false, page = active.page, suffix = ' - edited' } = {}) {
   if (file !== active || busy) throw new Error('Wait for the active document before saving.');
   if (copy || !active.handle) {
-    download(bytes, active, suffix);
-    return true;
+    return download(bytes, active, suffix);
   }
   busy = true; state();
   let preloaded, adopted = false;
@@ -779,8 +790,7 @@ $('save').addEventListener('click', () => void task(async () => {
   const annotation = { ...file.selected, note: $('note').value };
   const updated = await annotatedPdf(file.bytes, annotation);
   if (!file.handle) {
-    download(updated);
-    notice('Annotated copy downloaded. The original was not changed.');
+    if (await download(updated)) notice('Annotated copy saved. The original was not changed.');
     return;
   }
   const before = file.bytes;

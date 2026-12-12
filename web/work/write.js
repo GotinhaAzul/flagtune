@@ -420,7 +420,7 @@ export function mountWrite(root, options) {
     busy = true; update();
     try {
       if (!writable || (!model.dirty && model.originalBytes)) {
-        await onSave(model.originalBytes, { copy: true });
+        if (await onSave(model.originalBytes, { copy: true }) === false) return;
         say(writable ? 'Document downloaded.' : 'Original document downloaded without changes.');
         return;
       }
@@ -428,7 +428,7 @@ export function mountWrite(root, options) {
       const bytes = await serializeDocx(model, page, snapshots);
       if (bytes.length > 20 * 1024 * 1024) throw new Error('The edited document exceeds the 20 MB limit.');
       await openDocx(bytes); // Never write something Work itself cannot read back.
-      await onSave(bytes, { copy });
+      if (await onSave(bytes, { copy }) === false) return;
       if (copy) say('Document downloaded.');
       else { model.dirty = false; say('Saved to the original document.'); }
     } finally {
