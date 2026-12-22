@@ -634,6 +634,7 @@ pub fn run(cli: Cli) -> i32 {
                 api_key: api_key(&key),
                 autoload: !no_autoload,
                 scan_dirs: scan,
+                app_secret: crate::phone_app::secret(),
                 ..Config::default()
             };
             app::run_server(cfg, &host, port, None).unwrap_or_else(|e| err(format!("ui: {e}")))

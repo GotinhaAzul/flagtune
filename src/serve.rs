@@ -75,6 +75,9 @@ pub fn build_command(
         .iter()
         .map(|s| s.to_string())
         .collect();
+        if cfg!(target_os = "android") {
+            command.extend(["-t".into(), crate::hardware::cpu_threads().to_string()]);
+        }
     }
     let rest: Vec<String> = if command.first().map(|c| c.ends_with("llama-server") || c.ends_with("llama-server.exe")).unwrap_or(false) {
         command[1..].to_vec()

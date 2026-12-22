@@ -18,8 +18,9 @@
 - **Ferramentas** para as tarefas pequenas: traduzir, corrigir um texto (vendo o que
   mudou), resumir textos longos, escrever uma resposta, explicar algo, ler uma foto.
 - **Documentos**: PDFs, Word, planilhas e designs.
-- **No celular**: leia um código com a câmera e o flagtune abre no navegador, com a IA
-  rodando no seu computador. Sem conta e sem nuvem.
+- **No celular**: o [app para Android](docs/android.md) roda a IA no próprio celular,
+  sem internet. Ou leia um código com a câmera, em qualquer celular, e o flagtune abre
+  no navegador com a IA rodando no seu computador. Sem conta e sem nuvem.
 
 O flagtune olha a sua máquina, escolhe o modelo que cabe nela, baixa, encontra os
 melhores ajustes do [llama.cpp](https://github.com/ggml-org/llama.cpp) e abre o chat.

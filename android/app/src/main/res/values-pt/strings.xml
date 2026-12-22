@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask">Perguntar ao flagtune</string>
+    <string name="channel">Trabalho em andamento</string>
+    <string name="downloading">Baixando o modelo</string>
+    <string name="measuring">Procurando os melhores ajustes</string>
+    <string name="answering">Escrevendo a resposta</string>
+    <string name="working">Trabalhando</string>
+    <string name="saved">Salvo em Downloads: %1$s</string>
+    <string name="not_saved">Não foi possível salvar o arquivo</string>
+    <string name="too_big">Esse arquivo é grande demais (no máximo 25 MB)</string>
+    <string name="cannot_open">Nenhum app daqui consegue abrir isso</string>
+    <string name="no_start">O flagtune não conseguiu iniciar</string>
+    <string name="retry">Tentar de novo</string>
+    <string name="choose">Escolha um arquivo ou tire uma foto</string>
+</resources>

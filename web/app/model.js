@@ -1,6 +1,9 @@
 // Talking to the local model: one streaming call, shared by Chat and Tools.
 
-import { tr, tx } from './i18n.js';
+import { PHONE_APP, tr, tx } from './i18n.js';
+
+// A phone writes slowly: spend it on the answer, not on a minute of thinking first.
+export const STRAIGHT = PHONE_APP ? { chat_template_kwargs: { enable_thinking: false } } : {};
 
 /** Read a text/event-stream body frame by frame; return false from onFrame to stop. */
 export async function readSSE(res, onFrame) {
@@ -42,7 +45,7 @@ export function splitThinking(text) {
 /** Stream one answer. onText(answer, reasoning) gets everything so far, at most once a frame. */
 export async function streamChat(body, { signal, onText = () => {} } = {}) {
   const res = await fetch('/api/chat/completions', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body: JSON.stringify({ ...body, stream: true }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body: JSON.stringify({ ...STRAIGHT, ...body, stream: true }),
   });
   if (!res.ok || !res.body) throw new Error(plainError(res.status, await res.text().catch(() => '')));
   let raw = '', separate = '', finish = null, pieces = 0, first = 0, failed = '', due = 0;

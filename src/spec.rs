@@ -266,12 +266,12 @@ fn time_request(port: u16, prompt: &str, max_tokens: i64) -> Result<(f64, f64, f
         "cache_prompt": false,
         "chat_template_kwargs": {"enable_thinking": false},
     });
-    let resp: Value = agent
-        .post(&format!("http://127.0.0.1:{port}/v1/chat/completions"))
-        .send_json(body)
-        .map_err(|e| format!("request failed: {e}"))?
-        .into_json()
-        .map_err(|e| format!("bad response: {e}"))?;
+    let mut call = agent.post(&format!("http://127.0.0.1:{port}/v1/chat/completions"));
+    if let Some(auth) = crate::phone_app::backend_auth() {
+        call = call.set("Authorization", &auth);
+    }
+    let resp: Value =
+        call.send_json(body).map_err(|e| format!("request failed: {e}"))?.into_json().map_err(|e| format!("bad response: {e}"))?;
     let t = resp.get("timings").ok_or("no timings in the response")?;
     let g = |k: &str| t.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
     Ok((g("predicted_per_second"), g("draft_n"), g("draft_n_accepted")))

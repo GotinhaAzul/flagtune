@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">flagtune</string>
+    <string name="ask">Ask flagtune</string>
+    <string name="channel">Work in progress</string>
+    <string name="downloading">Downloading the model</string>
+    <string name="measuring">Finding the best settings</string>
+    <string name="answering">Writing the answer</string>
+    <string name="working">Working</string>
+    <string name="saved">Saved in Downloads: %1$s</string>
+    <string name="not_saved">The file could not be saved</string>
+    <string name="too_big">That file is too big (25 MB at most)</string>
+    <string name="cannot_open">No app here can open that</string>
+    <string name="no_start">flagtune could not start</string>
+    <string name="retry">Try again</string>
+    <string name="choose">Choose a file or take a photo</string>
+</resources>

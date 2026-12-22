@@ -1074,4 +1074,7 @@ export default {
   "llama-server did not start": "o llama-server não iniciou",
   "This file is not a supported Office document.": "Este arquivo não é um documento do Office compatível.",
   "This WebView cannot open compressed Office files.": "Este navegador não consegue abrir arquivos do Office compactados.",
+  "The name of a Hugging Face repository with GGUF files.": "O nome de um repositório do Hugging Face com arquivos GGUF.",
+  "Private, and it works without internet": "Privada, e funciona sem internet",
+  "This phone": "Este celular",
 };

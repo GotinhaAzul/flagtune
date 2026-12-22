@@ -1,0 +1,51 @@
+name: android app
+
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'web/**'
+      - 'src/**'
+      - 'build.rs'
+      - 'Cargo.*'
+      - '.github/workflows/android.yml'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  apk:
+    name: apk · arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.9.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Stage offline Work assets
+        run: npm ci --prefix web/work --ignore-scripts --omit=optional
+      - name: Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+      - name: build and lint
+        run: android/build.sh debug
+      # To try a change on a phone. The key is this runner's own, so remove the
+      # previous test build before installing another.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flagtune-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14

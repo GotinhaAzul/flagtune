@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' version '9.5.3' }
+
+def cargo = new File(rootDir, '../Cargo.toml').text
+def appVersion = (cargo =~ /(?m)^version = "([^"]+)"/)[0][1]
+def (major, minor, patch) = appVersion.tokenize('.-').take(3)*.toInteger()
+
+android {
+    namespace = 'io.github.gotinhaazul.flagtune'
+    compileSdk = 36
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'io.github.gotinhaazul.flagtune'
+        minSdk = 29
+        targetSdk = 36
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = appVersion
+    }
+
+    // flagtune and llama-server are programs, not libraries: they have to be
+    // files on disk to run (android/build.sh puts them in jniLibs).
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += '**/*.so' } }
+
+    signingConfigs {
+        release {
+            // Set by whoever publishes; without it the release APK is unsigned.
+            def store = System.getenv('FLAGTUNE_KEYSTORE')
+            if (store) {
+                storeFile = file(store)
+                storePassword = System.getenv('FLAGTUNE_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('FLAGTUNE_KEY_ALIAS')
+                keyPassword = System.getenv('FLAGTUNE_KEY_PASSWORD') ?: System.getenv('FLAGTUNE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig = System.getenv('FLAGTUNE_KEYSTORE') ? signingConfigs.release : null }
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    lint { abortOnError = true }
+}

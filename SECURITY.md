@@ -35,6 +35,9 @@ Only the latest release gets fixes.
   network the computer is on; `/v1` stays closed there without a key.
 - A paired device can do what the page does: read and delete chats, install and
   remove models, pair or remove devices. It cannot use Agent mode.
+- In the Android app everything stays in the app's private storage and out of
+  cloud backups. Its server listens on the phone's `127.0.0.1`, which other apps
+  can reach, so it answers only requests that carry a secret made at each start.
 - Connections from other devices are plain HTTP. Someone on the same network
   could read them; use Tailscale outside a network you trust.
 - Chats and paired devices are plain files readable by your user, not encrypted.

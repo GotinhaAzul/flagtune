@@ -231,10 +231,44 @@ fn intel() -> Option<Hardware> {
     Some(Hardware { gpu_name: "Intel GPU".into(), backend: "xpu".into(), gpu_vendor: "intel".into(), gpu_count: 1, ..Default::default() })
 }
 
+/// How many cores to compute on when they are not alike: phones pair a few
+/// fast cores with small ones, and a model waits for the slowest thread.
+/// `power` is each core's capacity or top clock; half the best still helps.
+fn fast_cores(power: &[u64]) -> i64 {
+    let best = power.iter().copied().max().unwrap_or(0);
+    power.iter().filter(|p| **p * 2 >= best).count() as i64
+}
+
+/// Each core's relative power, on systems that say (`cpu_capacity` compares
+/// different designs; the clock alone does not).
+fn core_power() -> Vec<u64> {
+    let read = |file: &str| -> Vec<u64> {
+        (0..64)
+            .map_while(|n| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{n}/{file}")).ok())
+            .filter_map(|s| s.trim().parse().ok())
+            .collect()
+    };
+    let capacity = read("cpu_capacity");
+    if capacity.is_empty() {
+        read("cpufreq/cpuinfo_max_freq")
+    } else {
+        capacity
+    }
+}
+
 fn cpu_counts() -> (i64, i64) {
     let logical = std::thread::available_parallelism().map(|n| n.get() as i64).unwrap_or(1);
+    if cfg!(target_os = "android") {
+        let fast = fast_cores(&core_power());
+        return (if fast > 0 { fast.min(logical) } else { logical }, logical);
+    }
     let physical = sysinfo::System::physical_core_count().map(|n| n as i64).unwrap_or(logical);
     (physical.max(1), logical.max(1))
+}
+
+/// Threads for a model nobody has measured yet.
+pub fn cpu_threads() -> i64 {
+    cpu_counts().0
 }
 
 /// (total, available) RAM in MiB.
@@ -337,4 +371,15 @@ pub fn vram_free_mib() -> i64 {
         return hw.vram_free_mib;
     }
     amd().map(|hw| hw.vram_free_mib).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn small_cores_are_left_out() {
+        // One prime, four big and three little cores; then a phone with only big ones.
+        assert_eq!(super::fast_cores(&[325, 325, 325, 828, 828, 828, 828, 1024]), 5);
+        assert_eq!(super::fast_cores(&[790, 790, 790, 790, 790, 790, 1024, 1024]), 8);
+        assert_eq!(super::fast_cores(&[]), 0);
+    }
 }

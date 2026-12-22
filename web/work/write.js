@@ -2,15 +2,15 @@
 // direct children map to document blocks (see docx.js). The local model
 // helps two quiet ways: ghost text after a pause (Tab accepts), and a small
 // bar on selected text that proposes a rewrite you accept or reject.
-import { tr, tx } from '../app/i18n.js';
+import { PHONE_APP, tr, tx } from '../app/i18n.js';
 import { STYLE_LABELS, documentText, openDocx, renderBlock, serializeDocx, visibleText } from '/work/docx.js';
 import { QUICK, REWRITES, cleanContinuation, cleanReply, continuationMessages, rewriteMessages, wordDiff } from '/work/assist.js';
 import { ModelBusy } from '/work/model.js';
 
 const GHOST_DELAY = 900;
 const MAX_REWRITE = 4000;
-let autocomplete = true;
-try { autocomplete = localStorage.getItem('work.autocomplete') !== 'off'; } catch { /* storage may be blocked */ }
+let autocomplete = !PHONE_APP; // on a phone, only when asked: it costs battery
+try { autocomplete = (localStorage.getItem('work.autocomplete') ?? (PHONE_APP ? 'off' : 'on')) !== 'off'; } catch { /* storage may be blocked */ }
 
 function el(tag, attrs = {}, text) {
   const node = document.createElement(tag);

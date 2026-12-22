@@ -1,0 +1,5 @@
+<!-- icons/maskable-512.png as a vector -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <path android:strokeColor="#f1eefb" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M178,160V262M178,326V352M256,160V176M256,240V352M334,160V232M334,296V352" />
+    <path android:fillColor="#c6f25e" android:pathData="M158,294a20,20 0,1 0,40 0a20,20 0,1 0,-40 0M236,208a20,20 0,1 0,40 0a20,20 0,1 0,-40 0M314,264a20,20 0,1 0,40 0a20,20 0,1 0,-40 0" />
+</vector>

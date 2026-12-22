@@ -33,6 +33,7 @@ const STATIC: &[(&str, &str, &[u8])] = &[
 const APP_FILES: &[(&str, &str, &[u8])] = &[
     ("/app/app.css", "text/css; charset=utf-8", include_bytes!("../web/app/app.css")),
     ("/app/theme.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/theme.js")),
+    ("/app/phone-app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/phone-app.js")),
     ("/app/i18n.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/i18n.js")),
     ("/app/pt-BR.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/pt-BR.js")),
     ("/app/md.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/md.js")),
@@ -243,6 +244,9 @@ fn handle(stream: TcpStream, app: &Arc<App>, shared: bool) {
     let _ = out.set_read_timeout(None);
     let quiet = std::env::var_os("FLAGTUNE_UI_QUIET").is_some() || (req.method == "GET" && req.path.starts_with("/api/"));
     let mut resp = Resp { out: &mut out, quiet, method: req.method.clone(), path: req.path.clone() };
+    if !from_phone_app(app, &req) {
+        return resp.json(403, &json!({"error": "Only the flagtune app may connect here."}));
+    }
     match req.method.as_str() {
         "GET" | "HEAD" => get(app, &req, &mut resp),
         "POST" => post(app, &req, &mut resp),
@@ -307,6 +311,18 @@ fn this_computer(req: &Request) -> bool {
 fn paired(app: &App, req: &Request) -> bool {
     let cookies = req.header("Cookie").unwrap_or("");
     cookies.split(';').filter_map(|c| c.trim().split_once('=')).any(|(k, v)| k == crate::phone::COOKIE && app.phone.knows(v))
+}
+
+/// On a phone, 127.0.0.1 is open to every installed app; the flagtune app
+/// proves itself with the secret it started us with.
+fn from_phone_app(app: &App, req: &Request) -> bool {
+    let secret = app.cfg.app_secret.as_bytes();
+    let cookies = req.header("Cookie").unwrap_or("");
+    secret.is_empty()
+        || cookies
+            .split(';')
+            .filter_map(|c| c.trim().split_once('='))
+            .any(|(k, v)| k == crate::phone_app::COOKIE && ct_eq(v.as_bytes(), secret))
 }
 
 /// Everything but the page itself, pairing and the /v1 gateway needs this.
@@ -1027,6 +1043,7 @@ fn gateway_post(app: &App, req: &Request, r: &mut Resp, path: &str) {
 
 /// Forward to llama-server, streaming SSE through as it arrives.
 fn proxy(app: &App, req: &Request, r: &mut Resp, method: &str, path: &str, body: Vec<u8>) {
+    let _reply = app.reply_guard();
     let url = format!("http://127.0.0.1:{}{}", app.runner.port(), path);
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(600)).build();
     let mut call = agent.request(method, &url);
@@ -1034,6 +1051,9 @@ fn proxy(app: &App, req: &Request, r: &mut Resp, method: &str, path: &str, body:
         if let Some(v) = req.header(key) {
             call = call.set(key, v);
         }
+    }
+    if let Some(auth) = crate::phone_app::backend_auth().filter(|_| req.header("Authorization").is_none()) {
+        call = call.set("Authorization", &auth);
     }
     if !body.is_empty() && req.header("Content-Type").is_none() {
         call = call.set("Content-Type", "application/json");
@@ -1163,6 +1183,23 @@ mod tests {
         assert!(err["error"]["message"].as_str().unwrap().contains("no model installed"));
         assert_eq!(get(&format!("{}/lively/kit.js", s.base), &[]).0, 200);
         assert_eq!(get(&format!("{}/lively/../Cargo.toml", s.base), &[]).0, 404);
+    }
+
+    #[test]
+    fn inside_the_phone_app_only_the_app_is_answered() {
+        let s = server(|c| c.app_secret = "s3cret".into());
+        let url = |p: &str| format!("{}{p}", s.base);
+        for path in ["/", "/health", "/api/state", "/api/chats", "/v1/models", "/work"] {
+            assert_eq!(get(&url(path), &[]).0, 403, "{path}");
+            assert_eq!(get(&url(path), &[("Cookie", "flagtune_app=guess")]).0, 403, "{path}");
+        }
+        assert_eq!(post(&url("/api/chats/delete-all"), json!({}), &[]).0, 403);
+        let app = ("Cookie", "other=1; flagtune_app=s3cret");
+        let (code, state) = get(&url("/api/state"), &[app]);
+        assert_eq!((code, &state["phone_app"]), (200, &json!(true)));
+        assert_eq!(state["llama"]["can_install"], false);
+        assert_eq!(get(&url("/v1/models"), &[app]).0, 200);
+        assert!(!s.app.replying());
     }
 
     #[test]

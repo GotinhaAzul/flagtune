@@ -20,6 +20,7 @@ pub mod llama;
 pub mod local;
 pub mod paths;
 pub mod phone;
+pub mod phone_app;
 pub mod placement;
 pub mod planner;
 pub mod presets;
