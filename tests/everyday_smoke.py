@@ -265,6 +265,40 @@ def watch(page):
     return errors
 
 
+def first_run(browser, base):
+    """Nothing in the introduction leads out of it, and Work always shows the way back."""
+    context = browser.new_context(viewport={"width": 390, "height": 800}, locale="en-US")
+    page = context.new_page()
+    page.set_default_timeout(10_000)
+    errors = watch(page)
+    page.goto(base + "/")
+    expect(page.locator("#wizSteps .st.on")).to_be_visible()
+    expect(page.locator(".wiz-top a:visible, .wiz-top button:visible, #topbar:visible, #dock:visible")).to_have_count(0)
+    for view in ("chat", "models", "tools", "chat/new"):
+        page.evaluate("view => { location.hash = '#/' + view; }", view)
+        expect(page).to_have_url(re.compile("#/onboarding$"))
+        expect(page.locator("#v-onboard")).to_be_visible()
+
+    page.evaluate("""localStorage.setItem('flagtune.onboarding', '{"done":true}')""")
+    page.reload()
+    expect(page.locator("#v-chat")).to_be_visible()
+    page.goto(base + "/#/models")
+    page.locator("#reviewHome").click()
+    page.locator("#wizClose").click()
+    expect(page.locator("#v-models")).to_be_visible()
+
+    for way in ("header.top .home", "#gate-back"):
+        page.goto(base + "/work")
+        link = page.locator(way)
+        expect(link).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        link.click()
+        expect(page.locator("#v-chat")).to_be_visible()
+    expect(page.locator("#v-onboard")).to_be_hidden()
+    assert not errors, errors
+    context.close()
+
+
 def smoke(binary):
     with tempfile.TemporaryDirectory(prefix="flagtune-everyday-") as local:
         work = Path(local)
@@ -288,6 +322,7 @@ def smoke(binary):
                     page = context.new_page()
                     page.set_default_timeout(10_000)
                     errors = watch(page)
+                    first_run(browser, base)
                     chat(page, base, model)
                     tools(page, base, model)
                     settings(page, base)
@@ -298,7 +333,7 @@ def smoke(binary):
             finally:
                 proc.terminate()
                 proc.wait(10)
-    print("Everyday passed: history, editing, attachments, tools, settings, Portuguese and phone pairing.")
+    print("Everyday passed: first run, history, editing, attachments, tools, settings, Portuguese and phone pairing.")
 
 
 if __name__ == "__main__":

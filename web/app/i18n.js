@@ -20,7 +20,7 @@ export const locale = lang === 'pt-BR' ? 'pt-BR' : 'en-US';
 const dict = DICTS[lang] || null;
 
 const onPhone = text => !PHONE_APP ? text : lang === 'pt-BR'
-  ? text.replace(/\bcomputador\b/g, 'celular').replace(/\bnesta máquina\b/g, 'neste celular').replace(/\besta máquina\b/g, 'este celular').replace(/\b([Ss])ua máquina\b/g, '$1eu celular')
+  ? text.replace(/\bcomputador\b/g, 'celular').replace(/\bnesta máquina\b/g, 'neste celular').replace(/\besta máquina\b/g, 'este celular').replace(/\ba sua máquina\b/g, 'o seu celular').replace(/\b([Ss])ua máquina\b/g, '$1eu celular')
     .replace(/\bplaca de vídeo\b/g, 'GPU')
   : text.replace(/\b(this|your) (?:computer|machine)\b/gi, '$1 phone');
 const fill = (text, values) => onPhone(text).replace(/\{(\d+)\}/g, (_, i) => values[i] ?? '');

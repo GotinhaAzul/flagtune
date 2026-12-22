@@ -280,8 +280,7 @@
       <div class="wiz-top">
         <span class="brand"><span class="mark" id="brandMark2"></span></span>
         <div class="steps" id="wizSteps"></div>
-        <a class="btn ghost" href="/work">Open a PDF</a>
-        <button class="ghost" id="wizSkip">Skip</button>
+        <button class="ghost" id="wizClose" hidden>Close</button>
       </div>
       <div class="wiz-body" id="wizBody"></div>
       <div class="wiz-bar" id="wizBar"></div>
@@ -579,9 +578,12 @@ function view() {
   if (h.startsWith('#/job/')) return 'job';
   return 'chat';
 }
+// The first run comes before the rest of the app; these pages may help finish it.
+const mustOnboard = v => W && !W.done && !W.skipped && !['onboard', 'pair', 'job', 'connect', 'add', 'phone', 'settings'].includes(v);
 function route() {
   closeQuant(false);
   const v = view();
+  if (mustOnboard(v)) { location.replace('#/onboarding'); return; }
   document.body.classList.toggle('wizard', v === 'onboard' || v === 'pair');
   closePop(); hush(); document.body.classList.remove('drawer');
   $$('.view').forEach(el => { el.hidden = el.id !== 'v-' + v; });
@@ -771,7 +773,7 @@ function renderWizard() {
   if (step === 'install' || step === 'tune') step = 'setup';
   const i = stepIdx(step);
   patch('#wizSteps', STEPS.map(([, label], n) => `${n ? '<span class="sep"></span>' : ''}<span class="st ${n < i ? 'done' : n === i ? 'on' : ''}"><i></i>${label}</span>`).join(''));
-  $('#wizSkip').hidden = step === 'ready';
+  $('#wizClose').hidden = !W?.review; // only a replay can be left halfway
   const { body, bar } = ({ model: wModel, profile: wProfile, setup: wSetup, ready: wReady }[step] || wModel)();
   patch('#wizBody', body);
   patch('#wizBar', bar);
@@ -982,7 +984,8 @@ $('#v-onboard').addEventListener('click', (e) => {
     saveW(); render();
   }
 });
-$('#wizSkip').onclick = () => { W = W || {}; W.skipped = true; W.review = false; saveW(); location.hash = '#/models'; };
+const closeReview = () => { W.review = false; saveW(); location.hash = '#/models'; };
+$('#wizClose').onclick = closeReview;
 $('#reviewHome').onclick = () => { W = W || {}; W.step = 'model'; W.review = true; saveW(); location.hash = '#/onboarding'; };
 
 /* ---------- quant picker: one small "+" and a compact, anchored menu ---------- */
@@ -2161,7 +2164,7 @@ async function boot() {
   const active = (S.jobs || [])[0];
   if (!W.done && !W.skipped) {
     if (active && !active.dry_run && ['install', 'hf', 'tune'].includes(active.kind)) { W.jobId = active.id; W.step = active.stage === 'starting' ? 'ready' : 'setup'; saveW(); }
-    if (!['onboard', 'job', 'connect', 'add', 'phone', 'settings'].includes(view())) location.hash = '#/onboarding';
+    if (mustOnboard(view())) location.replace('#/onboarding');
   } else if (view() === 'onboard' && !W.review) {
     location.hash = '#/chat';
   }
@@ -2184,7 +2187,7 @@ if (PHONE_APP) {
     if (POP) closePop(); else if (SHEET) closeSheet();
     else if (QPOP) closeQuant(false);
     else if (document.body.classList.contains('drawer')) drawer(false);
-    else if (view() === 'onboard') { if (W?.step !== 'profile') return 'leave'; goStep('model'); }
+    else if (view() === 'onboard') { if (W?.step === 'profile') goStep('model'); else if (W?.review) closeReview(); else return 'leave'; }
     else return false;
     return true;
   };

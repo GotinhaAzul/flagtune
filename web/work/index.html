@@ -22,7 +22,7 @@
 <body>
 <header class="top">
   <div class="work-brand">
-    <a href="/" class="home" aria-label="Back to Flagtune"><span id="work-mark" aria-hidden="true"></span><span>flag<b>tune</b></span></a>
+    <a href="/" class="home" aria-label="Back to Flagtune" title="Back to Flagtune"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg><span id="work-mark" aria-hidden="true"></span><span>flag<b>tune</b></span></a>
     <span class="work-divider" aria-hidden="true"></span><strong>Work</strong><span class="chip work-preview">Preview</span>
   </div>
   <div class="top-actions" id="work-controls" hidden>
@@ -40,6 +40,7 @@
     <p class="muted">Work uses only the files in the folder you choose.</p>
     <div class="gate-buttons"><button id="choose-folder" class="pri" disabled>Choose folder</button><button id="choose-files" disabled>Choose files</button></div>
     <p id="folder-status" role="status" aria-live="polite"></p>
+    <a href="/" class="btn ghost" id="gate-back">Back to Flagtune</a>
   </div>
 </section>
 <input id="folder-input" type="file" webkitdirectory multiple hidden>

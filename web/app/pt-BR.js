@@ -8,8 +8,6 @@ export default {
   "Work": "Documentos",
   "Models": "Modelos",
   "Settings": "Ajustes",
-  "Open a PDF": "Abrir um PDF",
-  "Skip": "Pular",
   "Conversations": "Conversas",
   "New chat": "Nova conversa",
   "Search chats": "Buscar conversas",
