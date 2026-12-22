@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Work · Flagtune</title>
+<link rel="icon" type="image/png" href="/favicon.ico">
+<script src="/app/theme.js"></script>
 <link rel="stylesheet" href="/work/vendor/pdf.css">
 <link rel="stylesheet" href="/lively/kit.css">
 <link rel="stylesheet" href="/work/style.css">
@@ -35,11 +37,12 @@
     <div class="gate-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div>
     <h1>Choose a work folder</h1>
     <p class="muted">Work uses only the files in the folder you choose.</p>
-    <button id="choose-folder" class="pri" disabled>Choose folder</button>
+    <div class="gate-buttons"><button id="choose-folder" class="pri" disabled>Choose folder</button><button id="choose-files" disabled>Choose files</button></div>
     <p id="folder-status" role="status" aria-live="polite"></p>
   </div>
 </section>
 <input id="folder-input" type="file" webkitdirectory multiple hidden>
+<input id="files-input" type="file" accept=".pdf,.docx,.xlsx,.svg" multiple hidden>
 <main id="work-layout" data-panel="none" hidden>
   <section class="document" aria-label="Work document">
     <div class="bar">

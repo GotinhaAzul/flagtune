@@ -17,6 +17,8 @@ use crate::presets;
 
 const MAX_BODY: usize = 64 * 1024;
 const MAX_GATEWAY_BODY: usize = 64 * 1024 * 1024;
+/// A browser keeps at most 400 days of cookie.
+const DEVICE_COOKIE_AGE: u32 = 400 * 24 * 3600;
 
 const UI_HTML: &[u8] = include_bytes!("../web/ui.html");
 const STATIC: &[(&str, &str, &[u8])] = &[
@@ -25,6 +27,23 @@ const STATIC: &[(&str, &str, &[u8])] = &[
     ("sprites.js", "text/javascript; charset=utf-8", include_bytes!("../web/lively/sprites.js")),
     ("fonts/geist.woff2", "font/woff2", include_bytes!("../web/lively/fonts/geist.woff2")),
     ("fonts/geist-mono.woff2", "font/woff2", include_bytes!("../web/lively/fonts/geist-mono.woff2")),
+];
+
+/// The page's own modules, icons and manifest: nothing private, no pairing needed.
+const APP_FILES: &[(&str, &str, &[u8])] = &[
+    ("/app/app.css", "text/css; charset=utf-8", include_bytes!("../web/app/app.css")),
+    ("/app/theme.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/theme.js")),
+    ("/app/md.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/md.js")),
+    ("/app/files.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/files.js")),
+    ("/app/model.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/model.js")),
+    ("/app/tools.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/tools.js")),
+    ("/app/qr.js", "text/javascript; charset=utf-8", include_bytes!("../web/app/qr.js")),
+    ("/app/icon-128.png", "image/png", include_bytes!("../icons/128x128.png")),
+    ("/app/icon-256.png", "image/png", include_bytes!("../icons/256x256.png")),
+    ("/app/icon-512.png", "image/png", include_bytes!("../icons/512x512.png")),
+    ("/app/maskable-512.png", "image/png", include_bytes!("../icons/maskable-512.png")),
+    ("/favicon.ico", "image/png", include_bytes!("../icons/32x32.png")),
+    ("/manifest.webmanifest", "application/manifest+json", include_bytes!("../web/app/manifest.webmanifest")),
 ];
 
 const EXPORT_FILES: &[(&str, &str)] = &[
@@ -42,6 +61,8 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub local_port: u16,
+    /// Came in through the phone listener rather than the main one.
+    pub shared: bool,
 }
 
 impl Request {
@@ -107,7 +128,7 @@ fn read_request(stream: &mut BufReader<TcpStream>, local_port: u16, peer_loopbac
             (pct_decode(k), pct_decode(v))
         })
         .collect();
-    let mut req = Request { method, path: pct_decode(&path), query, headers, body: Vec::new(), local_port, peer_loopback };
+    let mut req = Request { method, path: pct_decode(&path), query, headers, body: Vec::new(), local_port, peer_loopback, shared: false };
     let len: usize = req.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     if len > MAX_GATEWAY_BODY {
         return Err("body too large".into());
@@ -139,6 +160,7 @@ fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        302 => "Found",
         409 => "Conflict",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
@@ -189,24 +211,24 @@ impl Resp<'_> {
     }
 }
 
-pub fn serve(listener: TcpListener, app: Arc<App>, stop: Arc<AtomicBool>) {
+pub fn serve(listener: TcpListener, app: Arc<App>, stop: Arc<AtomicBool>, shared: bool) {
     for conn in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
             break;
         }
         let Ok(stream) = conn else { continue };
         let app = app.clone();
-        let _ = std::thread::Builder::new().name("flagtune-conn".into()).spawn(move || handle(stream, &app));
+        let _ = std::thread::Builder::new().name("flagtune-conn".into()).spawn(move || handle(stream, &app, shared));
     }
 }
 
-fn handle(stream: TcpStream, app: &Arc<App>) {
+fn handle(stream: TcpStream, app: &Arc<App>, shared: bool) {
     let local_port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
     let peer_loopback = stream.peer_addr().is_ok_and(|a| a.ip().is_loopback());
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let Ok(mut out) = stream.try_clone() else { return };
     let mut reader = BufReader::new(stream);
-    let req = match read_request(&mut reader, local_port, peer_loopback) {
+    let mut req = match read_request(&mut reader, local_port, peer_loopback) {
         Ok(Some(r)) => r,
         Ok(None) => return,
         Err(e) => {
@@ -215,6 +237,7 @@ fn handle(stream: TcpStream, app: &Arc<App>) {
             return;
         }
     };
+    req.shared = shared;
     let _ = out.set_read_timeout(None);
     let quiet = std::env::var_os("FLAGTUNE_UI_QUIET").is_some() || (req.method == "GET" && req.path.starts_with("/api/"));
     let mut resp = Resp { out: &mut out, quiet, method: req.method.clone(), path: req.path.clone() };
@@ -237,9 +260,6 @@ fn hidden(app: &App, path: &str) -> bool {
 include!(concat!(env!("OUT_DIR"), "/work_assets.rs"));
 
 fn work_page(req: &Request, r: &mut Resp) {
-    if !local_browser_request(req) {
-        return r.json(404, &json!({"error": "not found"}));
-    }
     let security = [
         ("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".into()),
         ("Referrer-Policy", "no-referrer".into()),
@@ -271,6 +291,45 @@ fn local_browser_request(req: &Request) -> bool {
     req.peer_loopback && valid && origin
 }
 
+/// This computer's own browser or tools. The Host check keeps a web page from
+/// reaching the app through a DNS name of its own that points at 127.0.0.1.
+fn this_computer(req: &Request) -> bool {
+    let host = req.header("Host").unwrap_or("");
+    let name = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    req.peer_loopback && (name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "::1")
+}
+
+fn paired(app: &App, req: &Request) -> bool {
+    let cookies = req.header("Cookie").unwrap_or("");
+    cookies.split(';').filter_map(|c| c.trim().split_once('=')).any(|(k, v)| k == crate::phone::COOKIE && app.phone.knows(v))
+}
+
+/// Everything but the page itself, pairing and the /v1 gateway needs this.
+fn trusted(app: &App, req: &Request) -> bool {
+    this_computer(req) || paired(app, req)
+}
+
+fn needs_pairing(path: &str) -> bool {
+    (path.starts_with("/api/") && path != "/api/pair") || path == "/work" || path.starts_with("/work/")
+}
+
+fn refuse_unpaired(path: &str, r: &mut Resp) {
+    if path.starts_with("/work") {
+        r.bytes(302, b"", "text/plain", &[("Location", "/#/pair".into())]);
+    } else {
+        r.json(401, &json!({"error": "Pair this device with flagtune first.", "pair": true}));
+    }
+}
+
+/// Someone on the network, through the phone listener, asking for /v1 with no
+/// key set: the gateway was never offered to them.
+fn gateway_closed(app: &App, req: &Request) -> bool {
+    req.shared && app.cfg.api_key.is_empty() && !trusted(app, req)
+}
+
 fn base_url(req: &Request) -> String {
     format!("http://{}", req.header("Host").map(String::from).unwrap_or_else(|| format!("127.0.0.1:{}", req.local_port)))
 }
@@ -281,7 +340,7 @@ fn same_origin(req: &Request) -> bool {
     netloc == req.header("Host").unwrap_or("")
 }
 
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -301,7 +360,7 @@ fn authorized(app: &App, req: &Request) -> bool {
 
 fn json_body(req: &Request) -> Result<Map<String, Value>, String> {
     if req.body.len() > MAX_BODY {
-        return Err("corpo grande demais".into());
+        return Err("the request is too large".into());
     }
     if req.body.is_empty() {
         return Ok(Map::new());
@@ -321,15 +380,17 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
     if hidden(app, path) || (path.starts_with("/api/agent/") || path == "/api/agent") && !local_agent_request(app, req) {
         return r.json(404, &json!({"error": "not found"}));
     }
+    if needs_pairing(path) && !trusted(app, req) {
+        return refuse_unpaired(path, r);
+    }
     if path == "/work" || path.starts_with("/work/") {
         return work_page(req, r);
     }
+    if let Some((_, ct, body)) = APP_FILES.iter().find(|(p, _, _)| *p == path) {
+        return r.bytes(200, body, ct, &[("Cache-Control", "no-cache".into())]);
+    }
     match path {
         "/" | "/index.html" => return r.bytes(200, UI_HTML, "text/html; charset=utf-8", &[]),
-        "/favicon.ico" => {
-            let _ = r.head(204, &[("Cache-Control", "public, max-age=86400".into())]);
-            return;
-        }
         "/health" => {
             let st = app.runner.status();
             return r.json(200, &json!({"ok": true, "backend": st["state"], "model": st["model_id"]}));
@@ -339,7 +400,8 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
                 app.hardware(true);
             }
             let mut state = app.state();
-            state["chat_web_search"] = json!(local_agent_request(app, req));
+            state["chat_web_search"] = json!(can_search(app, req));
+            state["this_computer"] = json!(this_computer(req));
             return r.json(200, &state);
         }
         "/api/models" => {
@@ -363,6 +425,8 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
                 &json!({"ok": ok, "state": st["state"], "model": st["served_name"], "context": st["context"], "uptime_s": st["uptime_s"]}),
             );
         }
+        "/api/chats" => return r.json(200, &app.chats.list(req.q("q").unwrap_or(""))),
+        "/api/phone" => return r.json(200, &app.phone.status()),
         "/api/scan" => return r.json(200, &app.scan(req.q("refresh") == Some("1"))),
         "/api/hf" => {
             let res = normalize_repo(req.q("repo").unwrap_or("")).and_then(|repo| app.hf_choices(&repo));
@@ -398,6 +462,9 @@ fn get(app: &Arc<App>, req: &Request, r: &mut Resp) {
             Some((_, ct, body)) => r.bytes(200, body, ct, &[("Cache-Control", "no-cache".into())]),
             None => r.json(404, &json!({"error": "not found"})),
         };
+    }
+    if let Some(id) = path.strip_prefix("/api/chats/") {
+        return reply(r, app.chats.get(id));
     }
     if path.starts_with("/v1/") || path == "/v1" {
         return gateway_get(app, req, r);
@@ -449,7 +516,7 @@ fn model_cards(app: &App) -> Vec<Value> {
 }
 
 fn gateway_get(app: &App, req: &Request, r: &mut Resp) {
-    if !authorized(app, req) {
+    if gateway_closed(app, req) || !authorized(app, req) {
         return r.v1_error(401, "missing or wrong API key (Authorization: Bearer <key>)", "invalid_request_error");
     }
     let path = req.path.as_str();
@@ -566,13 +633,19 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         return r.json(404, &json!({"error": "not found"}));
     }
     if path.starts_with("/v1/") {
-        if !authorized(app, req) {
+        if gateway_closed(app, req) || !authorized(app, req) {
             return r.v1_error(401, "missing or wrong API key (Authorization: Bearer <key>)", "invalid_request_error");
         }
         return gateway_post(app, req, r, path);
     }
     if !same_origin(req) {
         return r.json(403, &json!({"error": "origin not allowed"}));
+    }
+    if needs_pairing(path) && !trusted(app, req) {
+        return refuse_unpaired(path, r);
+    }
+    if let Some(id) = path.strip_prefix("/api/chats/") {
+        return post_chat(app, id, req, r);
     }
     if path == "/api/chat/completions" {
         return gateway_post(app, req, r, "/v1/chat/completions");
@@ -592,11 +665,29 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
                 Err(e) => return r.json(400, &json!({"error": e})),
             }
             if let Some(p) = bad_preset(&opts) {
-                return r.json(400, &json!({"error": format!("preset desconhecido: {p}")}));
+                return r.json(400, &json!({"error": format!("unknown preset: {p}")}));
             }
             return job_reply(r, app.start_install(opts));
         }
         "/api/import/local" => return post_import_local(app, &bodyv, r),
+        "/api/pair" => {
+            let secret = match app.phone.pair(&bodyv.s("code"), &bodyv.s("name")) {
+                Ok(s) => s,
+                Err((code, msg)) => return r.json(code, &json!({"error": msg})),
+            };
+            // Plain HTTP on a home network, so no Secure attribute.
+            let cookie = format!("{}={secret}; Path=/; Max-Age={DEVICE_COOKIE_AGE}; HttpOnly; SameSite=Strict", crate::phone::COOKIE);
+            return r.bytes(200, b"{\"ok\": true}\n", "application/json; charset=utf-8", &[("Set-Cookie", cookie)]);
+        }
+        "/api/phone" => {
+            let done = if bodyv.b("enabled") { app.share_with_phone() } else { app.phone.disable() };
+            return reply(r, done.map(|_| app.phone.status()));
+        }
+        "/api/phone/code" => {
+            app.phone.fresh_code(false);
+            return r.json(200, &app.phone.status());
+        }
+        "/api/phone/forget" => return reply(r, app.phone.forget(&bodyv.s("id")).map(|_| app.phone.status())),
         "/api/stop" => {
             app.agent.stop();
             app.runner.stop();
@@ -639,7 +730,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             let backend = bodyv.opt("backend").filter(|b| !b.is_empty());
             if let Some(b) = &backend {
                 if !matches!(b.as_str(), "cuda" | "vulkan" | "cpu" | "metal") {
-                    return r.json(400, &json!({"error": format!("backend desconhecido: {b}")}));
+                    return r.json(400, &json!({"error": format!("unknown backend: {b}")}));
                 }
             }
             return job_reply(r, app.start_llama(json!({"backend": backend})));
@@ -651,7 +742,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
         let res = if &c[2] == "turns" {
             let prompt = bodyv.s("prompt");
             if prompt.trim().is_empty() {
-                return r.json(400, &json!({"error": "mensagem vazia"}));
+                return r.json(400, &json!({"error": "the message is empty"}));
             }
             app.agent.turn(&c[1], &prompt)
         } else {
@@ -689,7 +780,7 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
             "tune" => {
                 let preset = bodyv.opt("preset").filter(|p| !p.is_empty()).unwrap_or_else(|| app.cfg.preset.clone());
                 if !presets::exists(&preset) {
-                    return r.json(400, &json!({"error": format!("preset desconhecido: {preset}")}));
+                    return r.json(400, &json!({"error": format!("unknown preset: {preset}")}));
                 }
                 if !entry.b("complete") {
                     return r.json(409, &json!({"error": "this model's download is incomplete"}));
@@ -711,6 +802,30 @@ fn post(app: &Arc<App>, req: &Request, r: &mut Resp) {
     r.json(404, &json!({"error": "not found"}))
 }
 
+fn reply(r: &mut Resp, result: Result<Value, (u16, String)>) {
+    match result {
+        Ok(v) => r.json(200, &v),
+        Err((code, msg)) => r.json(code, &json!({"error": msg})),
+    }
+}
+
+/// `/api/chats/<id>` saves, `/api/chats/<id>/delete` and `/api/chats/delete-all` remove.
+fn post_chat(app: &App, rest: &str, req: &Request, r: &mut Resp) {
+    if rest == "delete-all" {
+        return reply(r, app.chats.delete_all());
+    }
+    if let Some(id) = rest.strip_suffix("/delete") {
+        return reply(r, app.chats.delete(id));
+    }
+    if req.body.len() > crate::chats::MAX_CHAT {
+        return r.json(413, &json!({"error": "This conversation is too large to save. Start a new one or remove photos."}));
+    }
+    match serde_json::from_slice::<Value>(&req.body) {
+        Ok(Value::Object(body)) => reply(r, app.chats.save(rest, &body)),
+        _ => r.json(400, &json!({"error": "expected a JSON object"})),
+    }
+}
+
 fn pick(body: &Value, keys: &[&str]) -> Value {
     let mut m = Map::new();
     for k in keys {
@@ -725,8 +840,12 @@ fn bad_preset(opts: &Value) -> Option<String> {
 
 // Separate from the shared completion gateway: Work, Agent and /v1 never
 // perform a lookup, even if their request body contains a similarly named field.
+fn can_search(app: &App, req: &Request) -> bool {
+    local_agent_request(app, req) || paired(app, req)
+}
+
 fn chat_web_search(app: &App, req: &Request, body: &Value, r: &mut Resp) {
-    if !local_agent_request(app, req) {
+    if !can_search(app, req) {
         return r.json(404, &json!({"error": "not found"}));
     }
     if req.header("Origin").is_none() || req.header("Sec-Fetch-Site").is_some_and(|site| site != "same-origin") {
@@ -756,7 +875,7 @@ fn job_reply(r: &mut Resp, started: Result<Arc<Job>, Busy>) {
 fn post_install(app: &Arc<App>, body: &Value, r: &mut Resp) {
     let mut opts = pick(body, &["model", "quant", "context", "dry_run", "no_tune", "start", "vision", "preset"]);
     if let Some(p) = bad_preset(&opts) {
-        return r.json(400, &json!({"error": format!("preset desconhecido: {p}")}));
+        return r.json(400, &json!({"error": format!("unknown preset: {p}")}));
     }
     if let (Some(model), Some(quant)) = (opts.opt("model").filter(|s| !s.is_empty()), opts.opt("quant").filter(|s| !s.is_empty())) {
         let preset = opts.opt("preset").filter(|p| !p.is_empty()).unwrap_or_else(|| app.cfg.preset.clone());
@@ -790,7 +909,7 @@ fn post_import_local(app: &Arc<App>, body: &Value, r: &mut Resp) {
         return job_reply(r, app.start_copy_import(opts));
     }
     if mode != "link" {
-        return r.json(400, &json!({"error": format!("modo desconhecido: {mode}")}));
+        return r.json(400, &json!({"error": format!("unknown mode: {mode}")}));
     }
     match library::register_local(&app.cfg.models_dir, &path, &name, None) {
         Ok(entry) => {
@@ -823,7 +942,7 @@ fn post_start(app: &Arc<App>, entry: &Value, body: &Value, r: &mut Resp) {
         if app.runner.status()["model_id"].as_str() == Some(&entry.s("id")) {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     r.json(202, &json!({"ok": true, "running": app.runner.status()}));
 }
@@ -991,6 +1110,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = Config {
             models_dir: dir.path().join("models"),
+            state_dir: dir.path().join("state"),
             llama_bin: Some(dir.path().join("nollama").to_string_lossy().into()),
             ..Config::default()
         };
@@ -1171,15 +1291,99 @@ mod tests {
     fn agent_routes_require_a_local_listener_host_and_origin() {
         let local = server(|_| {});
         let lan = server_bound("0.0.0.0", |_| {});
-        let restricted =
-            [(&lan, vec![]), (&local, vec![("Host", "outside.example")]), (&local, vec![("Origin", "http://outside.example")])];
-        for (server, headers) in restricted {
+        let restricted = [
+            (&lan, vec![], 403),
+            (&local, vec![("Host", "outside.example")], 401),
+            (&local, vec![("Origin", "http://outside.example")], 403),
+        ];
+        for (server, headers, settings) in restricted {
             assert_eq!(get(&format!("{}/api/agent", server.base), &headers).0, 404);
             assert_eq!(post(&format!("{}/api/agent/sessions", server.base), json!({}), &headers).0, 404);
-            assert_eq!(post(&format!("{}/api/settings", server.base), json!({"agent_dir": "/somewhere"}), &headers).0, 403);
+            assert_eq!(post(&format!("{}/api/settings", server.base), json!({"agent_dir": "/somewhere"}), &headers).0, settings);
         }
         assert_eq!(get(&format!("{}/api/agent", local.base), &[]).0, 200);
         assert_eq!(post(&format!("{}/api/agent/sessions", local.base), json!({}), &[]).0, 409);
+    }
+
+    /// What a phone sees: `Host` is the network name, and there is no cookie yet.
+    #[test]
+    fn another_device_sees_nothing_until_it_pairs() {
+        let s = server_bound("0.0.0.0", |_| {});
+        let url = |path: &str| format!("{}{path}", s.base);
+        let host = ("Host", "192.168.0.7:8190");
+        for path in ["/api/state", "/api/chats", "/api/phone", "/api/settings", "/api/chats/some-chat"] {
+            let (code, body) = get(&url(path), &[host]);
+            assert_eq!((code, &body["pair"]), (401, &json!(true)), "{path}");
+        }
+        for path in ["/api/chats/some-chat", "/api/chats/delete-all", "/api/phone", "/api/phone/code", "/api/chat/completions", "/api/stop"]
+        {
+            assert_eq!(post(&url(path), json!({}), &[host]).0, 401, "{path}");
+        }
+        // Work sends a browser to the pairing page; the page itself has to open.
+        let agent = ureq::AgentBuilder::new().redirects(0).build();
+        let work = agent.get(&url("/work")).set("Host", host.1).call().unwrap();
+        assert_eq!((work.status(), work.header("Location")), (302, Some("/#/pair")));
+        assert_eq!(ureq::get(&url("/")).set("Host", host.1).call().unwrap().status(), 200);
+
+        assert_eq!(post(&url("/api/pair"), json!({"code": "WRONG", "name": "x"}), &[host]).0, 403);
+        let code = get(&url("/api/phone"), &[]).1["code"].as_str().unwrap().to_string();
+        // Another website cannot pair on someone's behalf.
+        assert_eq!(post(&url("/api/pair"), json!({"code": code}), &[host, ("Origin", "http://evil.example")]).0, 403);
+        let paired = ureq::post(&url("/api/pair")).set("Host", host.1).send_json(json!({"code": code, "name": "Pocket"})).unwrap();
+        let cookie = paired.header("Set-Cookie").unwrap().to_string();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"), "{cookie}");
+        let cookie = ("Cookie", cookie.split(';').next().unwrap());
+
+        assert_eq!(get(&url("/api/state"), &[host, cookie]).1["this_computer"], false);
+        assert_eq!(agent.get(&url("/work")).set("Host", host.1).set(cookie.0, cookie.1).call().unwrap().status(), 200);
+        assert_eq!(post(&url("/api/pair"), json!({"code": code}), &[host]).0, 403, "a code works once");
+        // Pairing is for the app; files on this computer stay out of reach.
+        assert_eq!(get(&url("/api/agent"), &[host, cookie]).0, 404);
+        assert_eq!(post(&url("/api/settings"), json!({"agent_dir": "/"}), &[host, cookie]).0, 403);
+
+        let id = get(&url("/api/phone"), &[]).1["devices"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(post(&url("/api/phone/forget"), json!({"id": id}), &[]).0, 200);
+        assert_eq!(get(&url("/api/state"), &[host, cookie]).0, 401);
+    }
+
+    #[test]
+    fn phone_access_opens_and_closes_its_own_listener() {
+        let s = server(|_| {});
+        let url = |path: &str| format!("{}{path}", s.base);
+        let on = post(&url("/api/phone"), json!({"enabled": true}), &[]);
+        assert_eq!((on.0, &on.1["enabled"]), (200, &json!(true)));
+        let saved: Value = serde_json::from_slice(&std::fs::read(s._dir.path().join("state/devices.json")).unwrap()).unwrap();
+        let shared = format!("http://127.0.0.1:{}", saved["port"]);
+        let host = ("Host", "192.168.0.7:8190");
+        assert_eq!(get(&format!("{shared}/api/state"), &[host]).0, 401);
+        // The model gateway was never offered to the whole network.
+        assert_eq!(get(&format!("{shared}/v1/models"), &[host]).0, 401);
+        assert_eq!(post(&format!("{shared}/v1/chat/completions"), json!({}), &[host]).0, 401);
+        assert_eq!(get(&url("/v1/models"), &[]).0, 200);
+
+        assert_eq!(post(&url("/api/phone"), json!({"enabled": false}), &[]).1["enabled"], false);
+        let port = saved["port"].as_u64().unwrap() as u16;
+        let closed = (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+        });
+        assert!(closed, "the phone port still answers");
+    }
+
+    #[test]
+    fn conversations_are_kept_and_never_overwritten_by_an_older_copy() {
+        let s = server(|_| {});
+        let url = |path: &str| format!("{}/api/chats{path}", s.base);
+        let chat = json!({"title": "Trip", "rev": 0, "messages": [{"role": "user", "content": "Pack an umbrella"}]});
+        let (code, saved) = post(&url("/trip-1"), chat.clone(), &[]);
+        assert_eq!(code, 200, "{saved}");
+        assert_eq!(get(&url("/trip-1"), &[]).1["messages"][0]["content"], "Pack an umbrella");
+        assert_eq!(post(&url("/trip-1"), chat, &[]).0, 409);
+        assert_eq!(get(&url("?q=UMBRELLA"), &[]).1["chats"].as_array().unwrap().len(), 1);
+        assert_eq!(get(&url("?q=sunscreen"), &[]).1["chats"].as_array().unwrap().len(), 0);
+        assert_eq!(get(&url("/..%2Fdevices"), &[]).0 / 100, 4);
+        assert_eq!(post(&url("/trip-1/delete"), json!({}), &[]).0, 200);
+        assert_eq!(get(&url("/trip-1"), &[]).0, 404);
     }
 
     #[test]

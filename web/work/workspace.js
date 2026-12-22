@@ -77,3 +77,15 @@ export function workspaceFromFiles(files) {
   }
   return finish(name, entries, limited);
 }
+
+// Loose files instead of a folder: phones and some browsers have no folder picker.
+export function workspaceFromLooseFiles(files) {
+  const entries = [], seen = new Set();
+  for (const file of files.slice(0, MAX_PDFS)) {
+    if (!documentKind(file.name) || seen.has(file.name)) continue;
+    seen.add(file.name);
+    entries.push({ name: file.name, kind: documentKind(file.name), relativePath: file.name, handle: null, getFile: async () => file });
+  }
+  if (!entries.length) throw new Error('Work opens PDF, Word (.docx), Excel (.xlsx) and Flagtune design files.');
+  return finish('Your files', entries, files.length > MAX_PDFS);
+}

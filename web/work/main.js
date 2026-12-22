@@ -1,6 +1,6 @@
 import { annotatedPdf, digest, fileBytes, replaceIfUnchanged } from '/work/editor.js';
 import { mountDocumentChat } from '/work/chat.js';
-import { addEntry, workspaceFromFiles, workspaceFromHandle } from '/work/workspace.js';
+import { addEntry, workspaceFromFiles, workspaceFromHandle, workspaceFromLooseFiles } from '/work/workspace.js';
 import { KINDS, kindInfo } from '/work/kinds.js';
 import { createModelQueue } from '/work/model.js';
 import { MAX_XLSX_BYTES, mountSpreadsheet, openSpreadsheet, spreadsheetContext } from '/work/sheet.js';
@@ -147,6 +147,7 @@ function notice(message, bad = false) {
 
 function state() {
   $('choose-folder').disabled = !pdfjs || busy;
+  $('choose-files').disabled = !pdfjs || busy;
   $('change-folder').disabled = !pdfjs || busy;
   $('open').disabled = !pdfjs || busy || !workspace?.entries.length;
   $('prev').disabled = busy || file.page <= 1;
@@ -534,6 +535,7 @@ async function setFolder(next) {
 }
 
 function chooseFolder() {
+  if (looseFiles && folderFallback) { $('files-input').click(); return; }
   if (folderFallback) { $('folder-input').click(); return; }
   void task(async () => {
     let handle;
@@ -548,6 +550,20 @@ function chooseFolder() {
 }
 $('choose-folder').addEventListener('click', chooseFolder);
 $('change-folder').addEventListener('click', chooseFolder);
+// A phone has no folders to offer: open files is the way in there.
+if (folderFallback && matchMedia('(pointer: coarse)').matches) {
+  $('choose-folder').hidden = true;
+  $('choose-files').classList.add('pri');
+  $('workspace-gate').querySelector('h1').textContent = 'Open your documents';
+  $('workspace-gate').querySelector('.muted').textContent = 'PDF, Word and Excel files. They stay on this device; saving downloads a copy.';
+}
+let looseFiles = false;
+$('choose-files').addEventListener('click', () => $('files-input').click());
+$('files-input').addEventListener('change', () => {
+  const files = Array.from($('files-input').files);
+  $('files-input').value = '';
+  if (files.length) void task(async () => { await setFolder(workspaceFromLooseFiles(files)); looseFiles = true; });
+});
 $('folder-input').addEventListener('change', () => {
   const files = Array.from($('folder-input').files);
   $('folder-input').value = '';

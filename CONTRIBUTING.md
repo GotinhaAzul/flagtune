@@ -40,15 +40,18 @@ FLAGTUNE_STATE=/tmp/ft-state FLAGTUNE_MODELS=/tmp/ft-models \
   ./target/release/flagtune ui --host 127.0.0.1 --port 8097
 ```
 
-and open <http://127.0.0.1:8097/>. `web/ui.html` and `web/lively/` are embedded
+and open <http://127.0.0.1:8097/>. `web/ui.html`, `web/app/` and `web/lively/` are embedded
 at build time, so rebuild after editing them. `--host tailscale` serves it on
 your tailnet only.
 
 Code lives in `src/` (one module per concern: `gguf`, `planner`, `search`,
 `placement`, `catalog`, `install`, `library`, `app` for jobs and the model runner,
 `web` for HTTP, `desktop` for the Tauri window, `cli`). The page is
-`web/ui.html` plus the Lively kit in `web/lively/`, embedded into the binary at
-build time. The catalog is plain JSON in `catalog/`, also embedded;
+`web/ui.html`, its modules in `web/app/` (tools, attachments, streaming, QR) and
+the Lively kit in `web/lively/`, embedded into the binary at build time.
+`node tests/app_modules.mjs` checks the modules and
+`python tests/everyday_smoke.py target/debug/flagtune` drives the page in Chromium
+with a stand-in model. The catalog is plain JSON in `catalog/`, also embedded;
 `FLAGTUNE_CATALOG` / `FLAGTUNE_TIERS` point at a local copy while you edit it.
 
 Releases: bump `version` in `Cargo.toml`, then push a tag `vX.Y.Z`. The release

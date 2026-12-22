@@ -14,9 +14,15 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? 
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 /** Say what happened, in plain words. Springs up, fades away. */
-function toast(text, ms = 2800) {
+function toast(text, ms = 2800, action = null) {
   const t = $("#toast"); if (!t) return; t.textContent = text; t.classList.add("on");
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), ms);
+  t.style.pointerEvents = action ? "auto" : "";
+  if (action) {
+    const b = document.createElement("button"); b.textContent = action.label;
+    b.onclick = () => { t.classList.remove("on"); t.style.pointerEvents = ""; action.run(); };
+    t.append(b);
+  }
+  clearTimeout(t._h); t._h = setTimeout(() => { t.classList.remove("on"); t.style.pointerEvents = ""; }, ms);
 }
 /** A tiny buzz on a phone for actions that start something. */
 const buzz = () => { try { navigator.vibrate?.(8); } catch {} };

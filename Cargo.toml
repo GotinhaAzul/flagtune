@@ -26,6 +26,7 @@ clap = { version = "4.5", features = ["derive"] }
 dirs = "6"
 flate2 = "1"
 fs4 = "0.13"
+getrandom = "0.4"
 open = { version = "5", optional = true }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

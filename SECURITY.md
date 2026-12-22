@@ -17,6 +17,8 @@ Only the latest release gets fixes.
 - The HTTP server (`flagtune ui`, `flagtune serve`): cross-origin requests to
   `/api/*`, bypassing `--api-key` on `/v1`, path traversal through the static
   files, exports or model ids.
+- Pairing: reaching `/api/*` or Work from another device without a paired
+  device's cookie, or guessing or reusing a pairing code.
 - Downloads: a Hugging Face tree or GitHub release that makes flagtune write
   outside its folders, or accept a file that fails its SHA-256.
 - Agent mode (Pi): escaping the sandbox on Linux (bubblewrap) or macOS
@@ -25,10 +27,17 @@ Only the latest release gets fixes.
 
 ## What the defaults are
 
-- The servers bind `127.0.0.1` unless you pass `--host`. On another address
-  anyone who can reach the port can use the model and the app; set `--api-key`
-  (or `FLAGTUNE_API_KEY`) for `/v1`, and prefer `--host tailscale` to `0.0.0.0`.
-  The web app's own `/api/*` has no login: expose it only on a network you trust.
+- The servers bind `127.0.0.1` unless you pass `--host`. The app
+  (`/api/*` and Work) answers this computer and devices paired with a one-time
+  code. On `--host`, `/v1` is open to anyone who can reach the port: set
+  `--api-key` (or `FLAGTUNE_API_KEY`), and prefer `--host tailscale` to `0.0.0.0`.
+- **Use on your phone** is off until you turn it on. It opens a port on every
+  network the computer is on; `/v1` stays closed there without a key.
+- A paired device can do what the page does: read and delete chats, install and
+  remove models, pair or remove devices. It cannot use Agent mode.
+- Connections from other devices are plain HTTP. Someone on the same network
+  could read them; use Tailscale outside a network you trust.
+- Chats and paired devices are plain files readable by your user, not encrypted.
 - `/api/*` refuses cross-site POSTs (an `Origin` that is not the page's own).
 - Agent mode runs with your permissions where there is no sandbox (Windows, or
   Linux without bubblewrap); the chat says so.

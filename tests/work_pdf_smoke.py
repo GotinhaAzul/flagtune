@@ -2,6 +2,7 @@
 """End-to-end Work smoke through the compiled Flagtune server and Chromium."""
 import argparse
 import base64
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -9,8 +10,8 @@ import socket
 import subprocess
 import tempfile
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -104,12 +105,12 @@ def wait_for_server(base, proc):
             time.sleep(.1)
     else:
         raise AssertionError("Flagtune HTTP server did not start")
-    try:
-        http.open(Request(base + "/work", headers={"Host": "untrusted.example"}), timeout=2)
-    except HTTPError as err:
-        assert err.code == 404
-    else:
-        raise AssertionError("Work did not reject the wrong Host")
+    # An unknown name for this server gets the pairing page, never Work itself.
+    conn = HTTPConnection(base.removeprefix("http://"), timeout=2)
+    conn.request("GET", "/work", headers={"Host": "untrusted.example"})
+    response = conn.getresponse()
+    assert (response.status, response.getheader("Location")) == (302, "/#/pair")
+    conn.close()
 
 
 def work_smoke(binary):

@@ -1,13 +1,19 @@
-name: Work PDF smoke
+name: Web app smoke
 
 on:
   pull_request:
     paths:
       - 'web/work/**'
       - 'web/ui.html'
+      - 'web/app/**'
+      - 'web/lively/**'
       - 'src/web.rs'
+      - 'src/chats.rs'
+      - 'src/phone.rs'
       - 'build.rs'
       - 'tests/work_*'
+      - 'tests/app_modules.mjs'
+      - 'tests/everyday_smoke.py'
       - '.github/workflows/work-pdf.yml'
 
 permissions:
@@ -32,7 +38,8 @@ jobs:
       - run: npm ci --prefix web/work --ignore-scripts --omit=optional
       - run: cargo build --locked --no-default-features
       - run: node tests/work_model_queue.mjs
-      - name: Verify PDF selection, local prompt, save and undo in Chromium
+      - run: node tests/app_modules.mjs
+      - name: Drive the page and Work in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |
@@ -42,6 +49,7 @@ jobs:
           else
             python -m playwright install --with-deps chromium --only-shell
           fi
+          python tests/everyday_smoke.py target/debug/flagtune
           python tests/work_pdf_smoke.py target/debug/flagtune
           python tests/work_editors_smoke.py target/debug/flagtune
           python tests/work_home_smoke.py target/debug/flagtune

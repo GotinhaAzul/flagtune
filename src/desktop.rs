@@ -5,7 +5,7 @@
 //! Downloads folder, links to other sites open in the default browser, and
 //! closing the window stops llama-server and any running job.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::webview::DownloadEvent;
 use tauri::{RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
@@ -14,8 +14,13 @@ use crate::app::{self, Config};
 use crate::paths;
 use crate::serve;
 
-/// A file name for a download from our own server.
-fn download_name(url: &Url) -> String {
+/// A file name for a download from our own server, or for a file the page made
+/// itself: a blob address is only an id, so the webview's `suggested` name counts.
+fn download_name(url: &Url, suggested: &Path) -> String {
+    if url.scheme() == "blob" {
+        let name = suggested.file_name().map(|n| n.to_string_lossy().into_owned());
+        return name.unwrap_or_else(|| "download".into());
+    }
     let segs: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
     match segs.as_slice() {
         ["api", "models", id, "export", name] if *name != "Modelfile" => format!("{id}-{name}"),
@@ -68,7 +73,7 @@ pub fn run() -> i32 {
                     if let DownloadEvent::Requested { url, destination } = event {
                         let dir = paths::downloads_dir();
                         let _ = std::fs::create_dir_all(&dir);
-                        *destination = free_path(dir, &download_name(&url));
+                        *destination = free_path(dir, &download_name(&url, destination));
                     }
                     true
                 })
@@ -107,8 +112,11 @@ mod tests {
     #[test]
     fn names_downloads_like_the_server() {
         let u = |s: &str| -> Url { s.parse().unwrap() };
-        assert_eq!(download_name(&u("http://127.0.0.1:8090/api/models/qwen/export/run.sh")), "qwen-run.sh");
-        assert_eq!(download_name(&u("http://127.0.0.1:8090/api/models/qwen/export/Modelfile")), "Modelfile");
-        assert_eq!(download_name(&u("http://127.0.0.1:8090/api/models/qwen.tar")), "qwen.tar");
+        assert_eq!(download_name(&u("http://127.0.0.1:8090/api/models/qwen/export/run.sh"), Path::new("")), "qwen-run.sh");
+        assert_eq!(download_name(&u("http://127.0.0.1:8090/api/models/qwen/export/Modelfile"), Path::new("")), "Modelfile");
+        assert_eq!(download_name(&u("http://127.0.0.1:8090/api/models/qwen.tar"), Path::new("")), "qwen.tar");
+        let made = u("blob:http://127.0.0.1:8090/0b9e6a4c-77f0");
+        assert_eq!(download_name(&made, Path::new("/home/me/Lisbon trip.md")), "Lisbon trip.md");
+        assert_eq!(download_name(&made, Path::new("")), "download");
     }
 }

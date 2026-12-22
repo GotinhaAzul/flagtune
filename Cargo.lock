@@ -966,6 +966,7 @@ dependencies = [
  "dirs 6.0.0",
  "flate2",
  "fs4",
+ "getrandom 0.4.3",
  "libc",
  "open",
  "regex",

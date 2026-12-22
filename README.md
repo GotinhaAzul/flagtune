@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/hero.jpg" alt="flagtune's first-run screen: hardware checks and the onboarding steps — choose a model, download it, tune it, chat" width="860">
+  <img src="docs/hero.jpg" alt="flagtune on a computer and on a phone: a chat with everyday tools such as Translate, Fix my writing and Summarize" width="860">
 </p>
 
 <h1 align="center">flagtune</h1>
 
 <p align="center">
-  <b>The easiest path to a local AI on your own machine.</b><br>
-  It picks the model that fits, downloads it, tunes the llama.cpp flags, and opens a chat.
+  <b>A private AI for everyday things, on your own computer.</b><br>
+  Chat, translate, fix your writing, summarize, read photos, work on documents. On your phone too.
 </p>
 
 <p align="center">
@@ -23,6 +23,16 @@
   <a href="#web-app">Web app</a> ·
   <a href="#documentation">Docs</a>
 </p>
+
+**What you can do with it**
+
+- **Chat** with a history you can search, attach photos, PDFs, Word files and
+  text, edit a question, retry an answer or have it read aloud.
+- **Tools** for the small daily jobs: translate, fix your writing (and see what
+  changed), summarize long texts, write a reply, explain something, read a photo.
+- **Work** on PDFs, Word documents, spreadsheets and designs.
+- **Use it from your phone**: scan a code, and the phone opens flagtune in its
+  browser while the AI keeps running on your computer. No account, no cloud.
 
 flagtune takes a machine from nothing to a working local model. It reads the
 hardware, chooses the best model and quant that actually fit, downloads that one
@@ -110,7 +120,7 @@ flagtune llama                    # install the llama.cpp build for this GPU
 flagtune pick                     # what should this machine run?
 flagtune install                  # download + tune the pick
 flagtune serve                    # chat + OpenAI-compatible /v1
-flagtune ui --host 0.0.0.0        # the app in a browser, e.g. on a headless box
+flagtune ui --host 0.0.0.0        # the app in a browser; prints a pairing link for other devices
 flagtune clean --llama            # delete the downloaded llama.cpp builds (~1 GB each)
 ```
 
@@ -185,24 +195,25 @@ More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 ## Web app
 
 The desktop window and `flagtune ui` show the same local page (English,
-phone-friendly, no build step, no CDN) with two tabs, **Chat** and
+phone-friendly, no build step, no CDN) with **Chat**, **Tools**, **Work** and
 **Models**, after a four-step first run. Before any install or tune, one screen
 asks how the model should run: **Speed**, **Balanced** or **Quality**,
 with the context each one gives. The chat has an **Agent** switch: a
 [Totality](https://github.com/GotinhaAzul/Totality) agent that uses the running
 model to read and edit files in one folder, without shell commands or network
-tools. The OpenAI-compatible endpoint and harness snippets sit behind the plug
-icon. The desktop window talks to a server bound to `127.0.0.1`. With
-`flagtune ui --host` you can open chat on another device, but Agent mode stays
-off on a LAN bind.
+tools. The OpenAI-compatible endpoint and harness snippets are under
+**Use in other apps**. The desktop window talks to a server bound to
+`127.0.0.1`.
 
-<p align="center">
-  <img src="docs/hero.jpg" alt="the onboarding wizard with hardware checks" width="720">
-</p>
+**On your phone:** open **Use on your phone**, turn it on and scan the code.
+Each device pairs once and can be removed at any time. On a machine without a
+screen, `flagtune ui --host tailscale` prints a pairing link in the terminal. On
+your own network the connection is plain HTTP; use Tailscale for an encrypted
+one, also away from home. Agent mode works only on the computer itself.
 
 Onboarding, agent mode, API and the model sheet: [docs/web-ui.md](docs/web-ui.md).
 
-**Optional web search (beta):** In local plain Chat, turn on **Web search** for the next message. It uses [DuckDuckGo HTML](https://duckduckgo.com/duckduckgo-help-pages/features/non-javascript), free and without an account or API key. Only that message is sent to DuckDuckGo; chat history and local files stay local. The local model answers from short excerpts, and the toggle resets after sending. If search is blocked, you'll get a link to continue in your browser; there is no automatic fallback to another provider. Web search is not available in Agent, Work, the OpenAI-compatible API or on a LAN bind.
+**Optional web search (beta):** In local plain Chat, turn on **Web search** for the next message. It uses [DuckDuckGo HTML](https://duckduckgo.com/duckduckgo-help-pages/features/non-javascript), free and without an account or API key. Only that message is sent to DuckDuckGo; chat history and local files stay local. The local model answers from short excerpts, and the toggle resets after sending. If search is blocked, you'll get a link to continue in your browser; there is no automatic fallback to another provider. Web search is not available in Agent, Work, the OpenAI-compatible API, or on devices that are not paired.
 
 ## Work with documents
 
@@ -267,8 +278,9 @@ so those installer builds are not verified yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no
 separate draft-model tuning (n-gram and built-in MTP are tuned); the tier ladder and speed claims were measured on one
-reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); the web app's `/api` has no
-login, so expose `flagtune ui` only on a network you trust. The list lives in
+reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); phones use the computer's
+model through a browser, there is no app that runs one on the phone; the
+interface is in English only. The list lives in
 [docs/usage.md#limits](docs/usage.md#limits).
 
 ## Documentation

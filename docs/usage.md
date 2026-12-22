@@ -307,8 +307,8 @@ reload costs a few seconds.
   (RTX 5060 Ti 16 GB, Ryzen 5 5500, 32 GB RAM); the fit arithmetic is general,
   the "this model wins this budget" choices are editorial. Sizes were checked
   against Hugging Face on 2026-12-06.
-* The web app's `/api` has no login (`--api-key` guards `/v1` only); bind it to
-  `127.0.0.1` or a tailnet.
+* With `--host`, other devices pair with a code before the web app answers them,
+  but `/v1` stays open to the network unless you set `--api-key`.
 * Single GPU. `--tensor-split`, `--main-gpu` and separate draft models are not
   searched (n-gram lookup and a built-in MTP head are). Per-tensor `-ot` rules can be supplied with `--override-tensor`,
   but the tool does not invent them or vary them; the `-ncmoe` ladder is the

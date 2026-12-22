@@ -47,6 +47,8 @@ pub struct Config {
     /// A /v1 request naming an installed model loads it.
     pub autoload: bool,
     pub scan_dirs: Vec<String>,
+    /// Conversations and paired devices.
+    pub state_dir: PathBuf,
     /// Running inside the desktop window (enables desktop-only affordances).
     pub desktop: bool,
     #[cfg(test)]
@@ -69,6 +71,7 @@ impl Default for Config {
             api_only: false,
             autoload: true,
             scan_dirs: Vec::new(),
+            state_dir: paths::state_dir(),
             desktop: false,
             #[cfg(test)]
             web_search_endpoint: None,
@@ -591,6 +594,8 @@ pub struct App {
     pub cfg: Config,
     pub runner: Runner,
     pub agent: crate::agent::Agent,
+    pub chats: crate::chats::Chats,
+    pub phone: crate::phone::Phone,
     jobs: Mutex<Vec<Arc<Job>>>,
     hw: Mutex<Option<(Hardware, Instant)>>,
     load_lock: Mutex<()>,
@@ -603,6 +608,8 @@ impl App {
         Arc::new(App {
             runner: Runner::new(cfg.clone()),
             agent: crate::agent::Agent::new(cfg.api_key.clone()),
+            chats: crate::chats::Chats::new(cfg.state_dir.join("chats")),
+            phone: crate::phone::Phone::new(cfg.state_dir.join("devices.json")),
             cfg,
             jobs: Mutex::new(Vec::new()),
             hw: Mutex::new(None),
@@ -1674,6 +1681,12 @@ impl App {
     }
 
     /// Stop the model and every running job (window closed, Ctrl-C, SIGTERM).
+    /// Listen on the local network too; every device there has to pair.
+    pub fn share_with_phone(self: &Arc<Self>) -> Result<(), (u16, String)> {
+        let app = self.clone();
+        self.phone.enable(move |listener, stop| crate::web::serve(listener, app, stop, true))
+    }
+
     pub fn shutdown(&self) {
         self.agent.stop();
         self.runner.stop();
@@ -1721,8 +1734,15 @@ pub fn start_server(cfg: Config, host: &str, port: u16, scan: bool) -> Result<(A
                 let (a2, s2) = (app.clone(), stop.clone());
                 std::thread::Builder::new()
                     .name("flagtune-http".into())
-                    .spawn(move || crate::web::serve(listener, a2, s2))
+                    .spawn(move || crate::web::serve(listener, a2, s2, false))
                     .map_err(|e| e.to_string())?;
+                if !addr.ip().is_loopback() {
+                    app.phone.set_network(addr);
+                } else if app.phone.wanted() && !app.cfg.api_only {
+                    if let Err((_, e)) = app.share_with_phone() {
+                        eprintln!("flagtune: phone access is off: {e}");
+                    }
+                }
                 return Ok((app, addr, stop));
             }
             Err(e) => last_err = e.to_string(),
@@ -1741,6 +1761,12 @@ pub fn run_server(cfg: Config, host: &str, port: u16, preload: Option<Value>) ->
     let base = format!("http://{addr}");
     if !api_only {
         println!("web:      {base}/");
+        if !addr.ip().is_loopback() {
+            let code = app.phone.fresh_code(true);
+            for u in app.phone.status()["urls"].as_array().into_iter().flatten() {
+                println!("pair:     {}/#/pair/{code}  (open once on each new device)", u.s("url"));
+            }
+        }
     }
     println!("api:      {base}/v1  (OpenAI-compatible{})", if autoload { "; models load on demand" } else { "" });
     println!("key:      {}", if key_required { "required (Authorization: Bearer ...)" } else { "none; any string works" });
