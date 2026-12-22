@@ -174,8 +174,8 @@ def work_smoke(binary):
                             answer = "Resposta sem o documento."
                         route.fulfill(json={"choices": [{"message": {"content": answer}}]})
                     page.route("**/api/chat/completions", local_response)
-                    page.goto(base + "/")
-                    page.get_by_role("link", name="Open a PDF", exact=True).click()
+                    page.goto(base + "/work")
+                    expect(page.locator("#workspace-gate").get_by_role("link", name="Back to Flagtune")).to_be_visible()
                     expect(page.get_by_role("button", name="Choose folder")).to_be_enabled(timeout=15000)
                     expect(page.get_by_role("button", name="Chat", exact=True)).to_have_count(0)
                     expect(page.get_by_role("button", name="Open PDF", exact=True)).to_have_count(0)

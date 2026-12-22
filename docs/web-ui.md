@@ -39,7 +39,8 @@ presets). Every install goes through it: the wizard, the recommended model and t
 catalog (`#/profile/install/<catalog id>[?quant=Q]`), and so does measuring again from the
 model sheet (`#/profile/tune/<installed id>`; links saved as `#/perfil/...` by 0.2.x still open). Its button starts the download, or
 the tune. It resumes after a reload, shows
-only on a first run, and offers **Skip**; skipping never cancels a download.
+only on a first run, and comes before the rest of the app; **Replay the
+introduction** in Models opens it again, with a **Close** button.
 
 **Settings** has the theme, language (English or Brazilian Portuguese; it follows
 the device until you choose), text size, answer style, an *About you* note added
