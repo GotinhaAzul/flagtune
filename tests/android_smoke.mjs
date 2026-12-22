@@ -1,6 +1,7 @@
 // The Android app on a connected phone or emulator: node tests/android_smoke.mjs
-// Needs adb and a debug build installed (android/build.sh debug). No model is
-// needed. It opens the app and leaves its chats and models alone.
+// Needs adb and a debug build installed (android/build.sh debug). It works
+// without a model, but checks more with a tuned one: that a killed engine leaves
+// no second copy of it in memory. It leaves the app's chats and models alone.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
@@ -66,6 +67,16 @@ try {
     assert.ok(seen.wide <= 0, `${view} is ${seen.wide}px too wide`);
   }
 
+  // Suggestions while typing cost battery: off until someone turns them on.
+  assert.equal(await page(`const key = 'work.autocomplete', kept = localStorage.getItem(key);
+    localStorage.removeItem(key);
+    try {
+      const { mountWrite } = await import('/work/write.js?smoke=' + Date.now()), { blankDocx, openDocx } = await import('/work/docx.js');
+      const root = document.createElement('div');
+      mountWrite(root, { model: await openDocx(await blankDocx()), complete: async () => '', idle: () => true });
+      return root.querySelector('.write-ghost-toggle input').checked;
+    } finally { if (kept !== null) localStorage.setItem(key, kept); }`), false);
+
   // A file the page makes ends up in Downloads, whole.
   await page(`const a = document.createElement('a'), url = URL.createObjectURL(new Blob(['olá '.repeat(500000)], { type: 'text/plain' }));
     a.href = url; a.download = ${JSON.stringify(saved)}; a.click(); URL.revokeObjectURL(url);`);
@@ -86,14 +97,22 @@ try {
   await page('const i = document.querySelector("#input"); i.value = ""; i.dispatchEvent(new Event("input"))');
 
   // Android may stop the engine by itself; the app brings it back with the page.
+  const pids = name => adb('shell', `ps -A -o PID,NAME | grep ${name} || true`).split('\n').filter(Boolean).map(l => l.trim().split(/\s+/)[0]);
+  const engine = () => pids('libflagtune')[0];
+  const model = state.installed.filter(m => m.tuned && m.complete).sort((a, b) => a.bytes_total - b.bytes_total)[0]?.id;
+  if (model) {
+    await page(`await fetch('/api/models/${model}/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })`);
+    await until('the model', () => page('return (await (await fetch("/api/state")).json()).running.state === "running"'), 90000);
+    assert.equal(pids('libllama-server').length, 1);
+  }
   await sleep(Math.max(0, 16000 - performance.now()));
-  const engine = () => adb('shell', `ps -A -o PID,NAME | grep libflagtune.so || true`).split(/\s+/).filter(Boolean)[0];
   const before = engine();
   adb('shell', 'run-as', APP, 'kill', '-9', before);
   await until('a new engine', () => { const now = engine(); return now && now !== before; });
   await until('the page again', attach);
   assert.equal((await page('return await (await fetch("/api/state")).json()')).phone_app, true);
-  console.log('Android app passed: secret, phone wording, saving, sharing, back and recovery.');
+  assert.deepEqual(pids('libllama-server'), [], 'the old model is still in memory');
+  console.log(`Android app passed: secret, phone wording, saving, sharing, back and recovery (${model ? `with ${model} loaded` : 'without a model'}).`);
 } finally {
   ws?.close();
   try { adb('shell', `rm -f '/sdcard/Download/flagtune smoke ${process.pid}'*`); } catch {}

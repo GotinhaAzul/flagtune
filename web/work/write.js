@@ -10,7 +10,7 @@ import { ModelBusy } from '/work/model.js';
 const GHOST_DELAY = 900;
 const MAX_REWRITE = 4000;
 let autocomplete = !PHONE_APP; // on a phone, only when asked: it costs battery
-try { autocomplete = localStorage.getItem('work.autocomplete') !== 'off'; } catch { /* storage may be blocked */ }
+try { autocomplete = (localStorage.getItem('work.autocomplete') ?? (PHONE_APP ? 'off' : 'on')) !== 'off'; } catch { /* storage may be blocked */ }
 
 function el(tag, attrs = {}, text) {
   const node = document.createElement(tag);

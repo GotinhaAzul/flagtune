@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.security.SecureRandom;
@@ -68,6 +69,7 @@ final class Engine {
     void start() {
         failure = null;
         started = System.currentTimeMillis();
+        endStrays();
         String libs = context.getApplicationInfo().nativeLibraryDir;
         File home = context.getNoBackupFilesDir();
         ProcessBuilder b = new ProcessBuilder(libs + "/libflagtune.so", "ui", "--llama-bin", libs, "--max-seconds", "120");
@@ -87,6 +89,28 @@ final class Engine {
         }
         Process p = process;
         new Thread(() -> read(p), "flagtune-out").start();
+    }
+
+    /**
+     * An engine that was killed could not stop its llama-server or tune, and a
+     * second model would not fit in memory. /proc only shows this app's processes.
+     */
+    private static void endStrays() {
+        File[] all = new File("/proc").listFiles();
+        if (all == null) return;
+        for (File dir : all) {
+            if (!dir.getName().matches("[0-9]+")) continue;
+            try (BufferedReader in = new BufferedReader(new FileReader(new File(dir, "cmdline")))) {
+                String line = in.readLine();
+                if (line == null) continue;
+                String program = line.split("\0", 2)[0];
+                if (program.matches(".*/lib(flagtune|llama-server|llama-bench)\\.so")) {
+                    android.os.Process.killProcess(Integer.parseInt(dir.getName()));
+                }
+            } catch (IOException e) {
+                // it ended while we were looking, or is not ours
+            }
+        }
     }
 
     private void read(Process p) {
