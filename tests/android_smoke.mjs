@@ -63,7 +63,7 @@ try {
   for (const view of ['settings', 'tools', 'models', 'models/add']) {
     const seen = await page(`location.hash = '#/${view}'; await new Promise(r => setTimeout(r, 400));
       return { text: document.body.innerText, wide: document.documentElement.scrollWidth - innerWidth }`);
-    assert.doesNotMatch(seen.text, /computer|computador|Use in other apps|Usar em outros apps/i, view);
+    assert.doesNotMatch(seen.text, /computer|computador|\ba seu celular|Use in other apps|Usar em outros apps/i, view);
     assert.ok(seen.wide <= 0, `${view} is ${seen.wide}px too wide`);
   }
 
