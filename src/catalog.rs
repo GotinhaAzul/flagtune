@@ -170,6 +170,9 @@ fn use_phone_ladder(tiers: &mut Value) {
     if let Some(phone) = tiers.get("phone").cloned() {
         tiers["ram"] = phone;
     }
+    if let Some(reserve) = tiers["os_reserve_gb"].get("android").cloned() {
+        tiers["os_reserve_gb"] = json!({"default": reserve});
+    }
 }
 
 pub fn load_tiers(path: Option<&str>) -> Result<Value, String> {
@@ -187,9 +190,7 @@ pub fn load_tiers(path: Option<&str>) -> Result<Value, String> {
 }
 
 fn platform_key() -> &'static str {
-    if cfg!(target_os = "android") {
-        "android"
-    } else if cfg!(target_os = "linux") {
+    if cfg!(target_os = "linux") {
         "linux"
     } else if cfg!(target_os = "macos") {
         "macos"
