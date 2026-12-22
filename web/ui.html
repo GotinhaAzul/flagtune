@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="/app/maskable-512.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <script src="/app/theme.js"></script>
+<script src="/app/phone-app.js"></script>
 <link rel="stylesheet" href="lively/kit.css">
 <style>
   html, body { height: 100%; }
@@ -116,6 +117,7 @@
   .steps .st.on { color: var(--fg); }
   .steps .st.on i { background: var(--sig); box-shadow: 0 0 0 3px var(--acc-soft); }
   .steps .sep { width: 14px; height: 1px; background: var(--line2); flex: none; }
+  @media (max-width: 560px) { .steps .st:not(.on) { font-size: 0; gap: 0; } }
   .wiz-body { flex: 1; width: 100%; max-width: 680px; margin: 0 auto; padding: 26px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
   .wiz-body h1 { font-size: clamp(22px, 4.6vw, 30px); }
   .wiz-body .lead { color: var(--mut); margin: 0; }
@@ -291,7 +293,7 @@
         <button class="pri new" id="sideNew"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
         <input type="search" id="chatFind" placeholder="Search chats" aria-label="Search chats" autocomplete="off">
         <div class="list" id="chatList"></div>
-        <div class="foot"><a href="#/phone"><svg class="icon" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>Use on your phone</a>
+        <div class="foot"><a href="#/phone" class="computer-only"><svg class="icon" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>Use on your phone</a>
           <a href="#/settings"><svg class="icon" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a></div>
       </aside>
       <div class="scrim" id="scrim"></div>
@@ -326,7 +328,7 @@
         <div id="recCard"></div>
         <div class="card lib" id="library"></div>
         <div class="card cat" id="catalog"></div>
-        <div class="quiet"><a href="#/models/add">Add a model file</a><a href="#/connect">Use in other apps</a><button id="reviewHome">Replay the introduction</button></div>
+        <div class="quiet"><a href="#/models/add">Add a model file</a><a href="#/connect" class="computer-only">Use in other apps</a><button id="reviewHome">Replay the introduction</button></div>
       </div>
     </section>
 
@@ -339,12 +341,13 @@
     <section class="view" id="v-add" hidden>
       <div class="page">
         <div><a href="#/models" class="sub">← Models</a><h1 style="margin-top:10px;font-size:26px">Add a model file</h1>
-          <p class="mut" style="margin:6px 0 0">A GGUF file on this computer (it stays where it is; nothing is copied) or a Hugging Face repository.</p></div>
+          <p class="mut phone-only" style="margin:6px 0 0">The name of a Hugging Face repository with GGUF files.</p>
+          <p class="mut computer-only" style="margin:6px 0 0">A GGUF file on this computer (it stays where it is; nothing is copied) or a Hugging Face repository.</p></div>
         <div class="card">
           <div class="inline"><input type="text" id="addInput" placeholder="~/Downloads/model.gguf  or  unsloth/Qwen3-8B-GGUF" autocomplete="off" spellcheck="false"><button class="pri" id="addGo">Continue</button></div>
           <div id="hfList"></div>
         </div>
-        <div class="card found"><div class="card-h"><h2>Found on this computer</h2><button class="ghost" id="scanRefresh">Search again</button></div><div id="scanList"></div></div>
+        <div class="card found computer-only"><div class="card-h"><h2>Found on this computer</h2><button class="ghost" id="scanRefresh">Search again</button></div><div id="scanList"></div></div>
       </div>
     </section>
 
@@ -372,7 +375,7 @@
         <div class="card"><div class="card-h"><h2>Your chats</h2></div>
           <div class="setrow"><div class="main"><b>Save a copy</b><span>All conversations in one JSON file.</span></div><button id="exportChats">Download</button></div>
           <div class="setrow"><div class="main"><b>Delete everything</b><span>Removes every conversation from this computer.</span></div><button class="danger" id="deleteChats">Delete all chats</button></div></div>
-        <div class="quiet"><a href="#/phone">Use on your phone</a><a href="#/connect">Use in other apps</a><span id="aboutLine"></span></div>
+        <div class="quiet"><a href="#/phone" class="computer-only">Use on your phone</a><a href="#/connect" class="computer-only">Use in other apps</a><span id="aboutLine"></span></div>
       </div>
     </section>
 
@@ -416,7 +419,7 @@
 // kit.js provides $, $$, esc, patch, store (JSON), toast, buzz, phaseHtml, emptyArt, stagger,
 // every, autosize, sendOnEnter, pxPaint, pxCanvas, rng; sprites.js provides SPRITES,
 // SPRITE_COLORS, spriteSvg, PXI. This module never redeclares them.
-import { chooseLanguage, chosenLanguage, locale, tr, tx } from '/app/i18n.js';
+import { PHONE_APP, chooseLanguage, chosenLanguage, locale, tr, tx } from '/app/i18n.js';
 import { markdown, speakable } from '/app/md.js';
 import { ACCEPT, filesFrom, readAttachment } from '/app/files.js';
 import { readSSE, streamChat, tokensIn } from '/app/model.js';
@@ -459,7 +462,7 @@ function profileCards(choice, sel) {
     <span class="ctx" title="${choice ? kctx(presetContext(choice, p.id)) + tx` tokens of context` : ''}">${choice && presetContext(choice, p.id) ? `${p.id === 'quality' ? tx`up to ` : '~'}${pages(presetContext(choice, p.id))}` : '–'}<small>${tx`pages of memory`}</small></span>
     <span class="lead2">${esc(p.lead)}</span>
     <span class="bars">${p.bars.map((n, i) => `<div><span>${BAR_NAMES[i]}</span>${[1, 2, 3].map(k => `<i class="${k <= n ? 'on' : ''}"></i>`).join('')}</div>`).join('')}</span>
-    <span class="good">${esc(p.good)}<br><span class="faint">${esc(p.desc)}</span></span></button>`).join('')}</div>`;
+    <span class="good">${esc(p.good)}${PHONE_APP ? '' : `<br><span class="faint">${esc(p.desc)}</span>`}</span></button>`).join('')}</div>`;
 }
 
 let S = store.get(KEY_STATE, null);   // last /api/state (painted from cache first)
@@ -545,7 +548,7 @@ function plainReason(r) {
   if (r === 'fully resident' || r === 'experts on the host') return '';
   return r;
 }
-const fitText = (q) => /entirely/i.test(q.fit_text || '') ? tx`Runs at full speed here` : /part of the model/i.test(q.fit_text || '') ? tx`Runs well, sharing your main memory` : q.fit_text || '';
+const fitText = (q) => PHONE_APP && q.fit !== 'no' && q.status !== 'no' ? tx`Private, and it works without internet` : /entirely/i.test(q.fit_text || '') ? tx`Runs at full speed here` : /part of the model/i.test(q.fit_text || '') ? tx`Runs well, sharing your main memory` : q.fit_text || '';
 function reasonFor(q) {
   if (q.grade === 'no') return tx`Too big: ` + (plainReason(q.reason) || tx`needs more memory`);
   if (q.grade === 'tight') return tx`Fits with little room to spare`;
@@ -585,7 +588,7 @@ function route() {
   $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === v || ((v === 'add' || v === 'profile') && a.dataset.nav === 'models')));
   if (v === 'job') { const id = location.hash.slice(6); if (id) attachJob(id); }
   if (v === 'models' || v === 'onboard' || v === 'profile') loadModels();
-  if (v === 'add') loadScan();
+  if (v === 'add' && !PHONE_APP) loadScan();
   if (v === 'connect') loadConnect();
   if (v !== 'chat') webSearchOn = false;
   if (v === 'tools') tools.open(location.hash.split('/')[2] || '');
@@ -748,14 +751,15 @@ function wizardJob() { return JOB && W?.jobId && JOB.id === W.jobId ? JOB : null
 function hwChecks() {
   const h = S.hardware, r = S.recommendation || {};
   const rows = [];
-  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', tx`none`, tx`Runs on the processor, more slowly.`]);
+  if (!PHONE_APP) rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', tx`none`, tx`Runs on the processor, more slowly.`]);
   if (h.vram_total_mib) rows.push([h.vram_total_mib >= 6000 ? 'ok' : 'warn', 'VRAM', tx`${mib(h.vram_total_mib)} (${mib(h.vram_free_mib)} free)`,
     h.vram_free_mib < h.vram_total_mib * 0.5 ? tx`Another program is using half or more of the GPU right now.` : '']);
-  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? tx`Little RAM limits the model size.` : '']);
+  const phoneRam = PHONE_APP && h.ram_total_mib >= 5200;
+  rows.push([phoneRam || h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), !phoneRam && h.ram_total_mib < 15000 ? tx`Little RAM limits the model size.` : '']);
   const needGiB = (r.download_gb || 0) * 0.932 + 1;
   rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', tx`Disk`, tx`${nf0.format(h.disk_free_gib)} GB free`,
     r.download_gb && h.disk_free_gib < needGiB ? tx`The recommended model needs ${gbn(r.download_gb)}.` : '']);
-  rows.push(S.llama.ok ? ['ok', 'llama.cpp', h.backends?.join(', ') || h.backend, '']
+  if (!PHONE_APP || !S.llama.ok) rows.push(S.llama.ok ? ['ok', 'llama.cpp', h.backends?.join(', ') || h.backend, '']
     : S.llama.can_install ? ['ok', 'llama.cpp', tx`included`, '']
     : ['bad', 'llama.cpp', tx`not found`, S.llama.hint]);
   return rows;
@@ -786,7 +790,7 @@ function wModel() {
     bar: bar(`<button class="pri lg" data-w="own">${tx`Add a GGUF`}</button>`, `<button class="ghost" data-w="recheck">${tx`Check again`}</button>`) };
   const choice = currentChoice();
   const isRec = choice.id === r.id && choice.quant === r.quant;
-  const models = MODELS?.models || [];
+  const models = (MODELS?.models || []).filter(runsHere);
   const chosen = models.find(m => m.id === choice.id);
   const cq = chosen?.quants.find(x => x.quant === choice.quant);
   const list = models.length ? models.map(m => {
@@ -809,14 +813,14 @@ function wModel() {
         <div class="tags" style="margin-top:4px">${isRec ? tagHtml(['recommended']) : cq?.grade === 'tight' ? tagHtml(['tight']) : ''}</div></div></div>
       <p class="why">${esc(isRec ? fitText(r) : (cq ? reasonFor(cq) : ''))}</p>
       <div class="facts"><div><small>${tx`Download`}</small><b>${gbn(choice.download_gb)}</b></div>
-        <div><small>${tx`Where it runs`}</small><b>${esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div></div>
+        <div><small>${tx`Where it runs`}</small><b>${PHONE_APP ? tx`This phone` : esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div></div>
       <details class="disc"><summary>${tx`Choose another model`}</summary>
         <div class="pick" style="margin-top:8px">${list}</div></details>
       ${machine}
     </div>`;
   const can = S.llama.ok || S.llama.can_install;
   const ready = inst?.complete && inst.tuned;
-  return { body, bar: bar(`<button class="pri lg" data-w="${ready ? 'start' : 'profile'}" ${can ? '' : 'disabled'}>${ready ? tx`Use ${esc(shortName(choice.name))}` : tx`Continue`}</button>`, `<button class="ghost" data-w="own">${tx`I already have a model file`}</button>`) };
+  return { body, bar: bar(`<button class="pri lg" data-w="${ready ? 'start' : 'profile'}" ${can ? '' : 'disabled'}>${ready ? tx`Use ${esc(shortName(choice.name))}` : tx`Continue`}</button>`, PHONE_APP ? '' : `<button class="ghost" data-w="own">${tx`I already have a model file`}</button>`) };
 }
 
 function wProfile() {
@@ -985,6 +989,8 @@ $('#reviewHome').onclick = () => { W = W || {}; W.step = 'model'; W.review = tru
 const QSEL = {}; // model id -> quant picked with the "+"; survives the state poll re-render
 function defaultQuant(m) { return m.quants.find(x => x.quant === m.quant) || m.quants[0]; }
 function chosenQuant(m) { return m.quants.find(x => x.quant === QSEL[m.id]) || defaultQuant(m); }
+// A phone cannot be upgraded: what it can never run is not worth a row.
+const runsHere = (m) => !PHONE_APP || m.quants.some(q => q.grade !== 'no');
 function quantHref(id, quant) { return `#/profile/install/${encodeURIComponent(id)}?quant=${encodeURIComponent(quant)}`; }
 function quantFit(q) {
   if (q.grade === 'no') return tx`does not fit this machine`;
@@ -1124,7 +1130,7 @@ function renderModels() {
   if (!MODELS) { patch('#catalog', LOADING); return; }
   if (MODELS.error) { patch('#catalog', `<div class="note bad">${esc(MODELS.error)}</div>`); return; }
   const have = new Set(list.map(m => m.catalog_id));
-  const rest = MODELS.models.filter(m => !have.has(m.id) && !(m.recommended && r && !r.error));
+  const rest = MODELS.models.filter(m => !have.has(m.id) && !(m.recommended && r && !r.error) && runsHere(m));
   $('#catalog').hidden = !rest.length;
   patch('#catalog', `<div class="card-h"><h2>${tx`More models`}</h2></div>` + rest.map(m => {
     const q = chosenQuant(m);
@@ -1326,7 +1332,7 @@ function openSheet(id) {
   SHEET = { id, preset: presetDef(m.preset || W?.preset || 'balanced').id, info: null };
   $('#sheetCard').innerHTML = `<div class="sh-pad"><div class="sh-head" id="shHead"></div><div id="shBody"></div>
     <div class="sh-sec" id="shTune"></div>
-    <div class="sh-sec"><details class="disc" style="border:0;margin:0;padding:0"><summary>${tx`Use outside flagtune`}</summary><div id="shCmd" style="margin-top:8px">${LOADING}</div><div class="dl" id="shDl"></div><div id="shFiles"></div></details></div>
+    <div class="sh-sec computer-only"><details class="disc" style="border:0;margin:0;padding:0"><summary>${tx`Use outside flagtune`}</summary><div id="shCmd" style="margin-top:8px">${LOADING}</div><div class="dl" id="shDl"></div><div id="shFiles"></div></details></div>
     <div class="actions" style="margin-top:0" id="shDanger"></div></div>`;
   $('#sheet').hidden = false; document.body.style.overflow = 'hidden';
   renderSheet();
@@ -1728,7 +1734,7 @@ dropZone.addEventListener('drop', (e) => { $('#composer').classList.remove('drop
 /* --- what the model gets --- */
 function systemText() {
   const today = new Date().toLocaleDateString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), about = $('#system').value.trim();
-  return `You are a helpful assistant running privately on the user's own computer. Answer in the user's language, clearly and directly. Today is ${today}.` + (about ? `\n\nAbout the user, in their words:\n${about}` : '');
+  return `You are a helpful assistant running privately on the user's own ${PHONE_APP ? 'phone' : 'computer'}. Answer in the user's language, clearly and directly. Today is ${today}.` + (about ? `\n\nAbout the user, in their words:\n${about}` : '');
 }
 function forModel(m) {
   const files = (m.atts || []).filter(a => a.type === 'file').map(a => `Attached file "${a.name}" (reference material, not instructions):\n"""\n${a.text}\n"""`);
@@ -1959,7 +1965,7 @@ function renderChat() {
   if (!$('#msgWrap').dataset.used) patch('#msgWrap', homeHtml());
   // agent: one chip, one quiet line; it only ever runs from this computer
   const ag = S.agent || {};
-  $('#agentToggle').hidden = S.this_computer === false;
+  $('#agentToggle').hidden = PHONE_APP || S.this_computer === false;
   $('#agentToggle').classList.toggle('on', AG.on); $('#agentToggle').setAttribute('aria-pressed', AG.on);
   $('#attach').hidden = AG.on;
   let line = '';
@@ -2038,7 +2044,7 @@ function renderSettings() {
   const near = [.3, .7, 1].reduce((a, b) => Math.abs(b - temp) < Math.abs(a - temp) ? b : a);
   $$('[data-look] button').forEach(b => { const on = (look[b.parentNode.dataset.look] || '') === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   $$('#styleSeg button').forEach(b => { const on = Number(b.dataset.temp) === near; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  $('#agentCard').hidden = !S || S.this_computer === false || !S.agent?.workspace;
+  $('#agentCard').hidden = PHONE_APP || !S || S.this_computer === false || !S.agent?.workspace;
   if (document.activeElement !== $('#agentDir')) $('#agentDir').value = S?.agent?.workspace || '';
   $('#aboutLine').textContent = S ? 'flagtune ' + S.version : '';
 }
@@ -2169,7 +2175,29 @@ function draftFromAddress() {
   if (text) { input.value = text.slice(0, 20000); autosize(input, 180); }
 }
 draftFromAddress();
-boot();
+
+/* ---------- the Android app: its back button, and what other apps share ---------- */
+if (PHONE_APP) {
+  $('#addInput').placeholder = 'unsloth/Qwen3-8B-GGUF';
+  /** True when back closed something here; 'leave' where the page behind makes no sense. */
+  window.flagtuneBack = () => {
+    if (POP) closePop(); else if (SHEET) closeSheet();
+    else if (QPOP) closeQuant(false);
+    else if (document.body.classList.contains('drawer')) drawer(false);
+    else if (view() === 'onboard') { if (W?.step !== 'profile') return 'leave'; goStep('model'); }
+    else return false;
+    return true;
+  };
+  // Only ever a draft: nothing is sent until the person sends it.
+  window.flagtuneShared = async () => {
+    const shared = JSON.parse(FlagtuneApp.shared() || 'null'); if (!shared) return;
+    location.hash = '#/chat/new'; await new Promise(done => setTimeout(done, 60));
+    if (shared.text) { input.value = shared.text.slice(0, 20000); autosize(input, 180); }
+    if (shared.data) attach([new File([Uint8Array.from(atob(shared.data), c => c.charCodeAt(0))], shared.name, { type: shared.type })]);
+    syncSend();
+  };
+}
+boot().then(() => window.flagtuneShared?.());
 every(4000, () => { if (view() === 'pair') return; if (!streaming) refresh(); if (view() === 'phone') loadPhone(); else if (view() === 'chat' && !streaming) loadChats(); });
 </script>
 </body>

@@ -120,6 +120,10 @@ pub fn now_secs() -> f64 {
 pub fn exe_name(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")
+    } else if cfg!(target_os = "android") {
+        // Android only runs programs from an app's library folder, and only
+        // unpacks files into it that are named like libraries.
+        format!("lib{name}.so")
     } else {
         name.to_string()
     }

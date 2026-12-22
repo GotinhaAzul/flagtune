@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -51,6 +51,8 @@ pub struct Config {
     pub state_dir: PathBuf,
     /// Running inside the desktop window (enables desktop-only affordances).
     pub desktop: bool,
+    /// Inside the phone app: every request must carry this (see `phone_app`).
+    pub app_secret: String,
     #[cfg(test)]
     pub(crate) web_search_endpoint: Option<String>,
 }
@@ -73,6 +75,7 @@ impl Default for Config {
             scan_dirs: Vec::new(),
             state_dir: paths::state_dir(),
             desktop: false,
+            app_secret: String::new(),
             #[cfg(test)]
             web_search_endpoint: None,
         }
@@ -554,6 +557,10 @@ pub fn tune_command(
         cmd.extend(["--llama-bin".into(), b.into()]);
     }
     cmd.extend(tune_args.iter().cloned());
+    if cfg!(target_os = "android") && !cmd.iter().any(|a| a == "--no-spec") {
+        // Minutes of loading and writing on a phone's battery, for a small gain at best.
+        cmd.push("--no-spec".into());
+    }
     cmd
 }
 
@@ -589,6 +596,14 @@ struct Spec {
     manifest: Box<dyn Fn() -> std::io::Result<()> + Send>,
 }
 
+pub struct ReplyGuard<'a>(&'a AtomicUsize);
+
+impl Drop for ReplyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// State shared by the HTTP handlers.
 pub struct App {
     pub cfg: Config,
@@ -597,6 +612,8 @@ pub struct App {
     pub chats: crate::chats::Chats,
     pub phone: crate::phone::Phone,
     jobs: Mutex<Vec<Arc<Job>>>,
+    /// Answers being streamed right now.
+    replies: AtomicUsize,
     hw: Mutex<Option<(Hardware, Instant)>>,
     load_lock: Mutex<()>,
     scan_cache: Mutex<Option<(Instant, Value)>>,
@@ -612,11 +629,22 @@ impl App {
             phone: crate::phone::Phone::new(cfg.state_dir.join("devices.json")),
             cfg,
             jobs: Mutex::new(Vec::new()),
+            replies: AtomicUsize::new(0),
             hw: Mutex::new(None),
             load_lock: Mutex::new(()),
             scan_cache: Mutex::new(None),
             llama_plan_cache: Mutex::new(None),
         })
+    }
+
+    /// Counts one answer until the guard is dropped.
+    pub fn reply_guard(&self) -> ReplyGuard<'_> {
+        self.replies.fetch_add(1, Ordering::SeqCst);
+        ReplyGuard(&self.replies)
+    }
+
+    pub fn replying(&self) -> bool {
+        self.replies.load(Ordering::SeqCst) > 0
     }
 
     // --- hardware and recommendation
@@ -664,7 +692,7 @@ impl App {
             "hint": if ok { String::new() } else { explain("could not find llama-bench") },
             "configured": self.cfg.llama_bin.clone().or_else(crate::settings::llama_bin),
             "from_cli": self.cfg.llama_bin.is_some(),
-            "can_install": self.cfg.llama_bin.is_none(),
+            "can_install": self.cfg.llama_bin.is_none() && self.cfg.app_secret.is_empty(),
             "managed": managed,
         })
     }
@@ -810,6 +838,7 @@ impl App {
             "models_dir": self.cfg.models_dir.to_string_lossy(),
             "api": {"key_required": !self.cfg.api_key.is_empty(), "autoload": self.cfg.autoload},
             "desktop": self.cfg.desktop,
+            "phone_app": !self.cfg.app_secret.is_empty(),
             "version": crate::report::VERSION,
         })
     }
@@ -1757,8 +1786,12 @@ pub fn run_server(cfg: Config, host: &str, port: u16, preload: Option<Value>) ->
     let autoload = cfg.autoload;
     let key_required = !cfg.api_key.is_empty();
     let models_dir = cfg.models_dir.clone();
-    let (app, addr, _stop) = start_server(cfg, host, port, false)?;
+    let phone_app = !cfg.app_secret.is_empty();
+    let (app, addr, _stop) = start_server(cfg, host, port, phone_app)?;
     let base = format!("http://{addr}");
+    if phone_app {
+        crate::phone_app::attach(app.clone(), &base);
+    }
     if !api_only {
         println!("web:      {base}/");
         if !addr.ip().is_loopback() {

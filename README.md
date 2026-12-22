@@ -33,7 +33,8 @@
 - **Tools** for the small daily jobs: translate, fix your writing (and see what
   changed), summarize long texts, write a reply, explain something, read a photo.
 - **Work** on PDFs, Word documents, spreadsheets and designs.
-- **Use it from your phone**: scan a code, and the phone opens flagtune in its
+- **On your phone**: the [Android app](docs/android.md) runs the model on the
+  phone itself, offline. Or scan a code, on any phone, and flagtune opens in the
   browser while the AI keeps running on your computer. No account, no cloud.
 
 flagtune takes a machine from nothing to a working local model. It reads the
@@ -99,6 +100,7 @@ point it at.
 | Ubuntu, Debian | `flagtune_*_amd64.deb` |
 | Fedora, openSUSE | `flagtune-*.x86_64.rpm` |
 | Any Linux | `flagtune_*_amd64.AppImage` |
+| Android 10 or later, 6 GB of RAM or more | [built from source](docs/android.md) for now |
 | A Linux server without a desktop | `flagtune-cli-*-linux-*.tar.gz` |
 
 flagtune installs [llama.cpp](https://github.com/ggml-org/llama.cpp) for you during
@@ -280,13 +282,14 @@ so those installer builds are not verified yet.
 
 Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no
 separate draft-model tuning (n-gram and built-in MTP are tuned); the tier ladder and speed claims were measured on one
-reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); phones use the computer's
-model through a browser, there is no app that runs one on the phone. The list lives in
+reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); iPhones use the computer's
+model through the browser, only Android has an app that runs one. The list lives in
 [docs/usage.md#limits](docs/usage.md#limits).
 
 ## Documentation
 
 - [Usage: presets, tuning options, output, limits](docs/usage.md)
+- [The Android app: what it does, building it, limits](docs/android.md)
 - [The model library: import, export, remove](docs/library.md)
 - [Gateway: OpenAI-compatible `/v1` for harnesses](docs/gateway.md)
 - [Web app: onboarding, API, model sheets](docs/web-ui.md)

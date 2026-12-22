@@ -164,3 +164,6 @@ select { height: 36px; padding: 0 10px; }
   .composer .bar > button:not(.go-key):not(.icon-btn) { flex: 0 1 auto; min-width: 0; padding-inline: 5px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
   .composer .bar > .go-key { flex: none; }
 }
+
+/* The Android app runs the model itself: nothing about other devices, folders or commands. */
+.phone-app .computer-only, html:not(.phone-app) .phone-only { display: none !important; }

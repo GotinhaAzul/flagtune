@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 pub const OVERHEAD_MIB: f64 = 768.0;
 pub const GB_TO_MIB: f64 = 1e9 / (1024.0 * 1024.0);
 pub const OS_RESERVE_DEFAULT_GB: f64 = 3.0;
-pub const DEFAULT_BROWSE_CONTEXT: i64 = 32768;
+pub const DEFAULT_BROWSE_CONTEXT: i64 = if cfg!(target_os = "android") { 8192 } else { 32768 };
 
 pub const TIGHT_VRAM_HEADROOM_MIB: f64 = 1024.0;
 pub const TIGHT_HOST_SHARE: f64 = 0.60;
@@ -164,9 +164,20 @@ fn read_source(path: Option<&str>, env: &str, embedded: &'static str) -> Result<
     }
 }
 
+/// Phones report less RAM than they are sold with and keep more of it busy,
+/// so they climb a ladder of their own.
+fn use_phone_ladder(tiers: &mut Value) {
+    if let Some(phone) = tiers.get("phone").cloned() {
+        tiers["ram"] = phone;
+    }
+}
+
 pub fn load_tiers(path: Option<&str>) -> Result<Value, String> {
     let text = read_source(path, "FLAGTUNE_TIERS", EMBEDDED_TIERS)?;
-    let data: Value = serde_json::from_str(&text).map_err(|e| format!("tiers.json: {e}"))?;
+    let mut data: Value = serde_json::from_str(&text).map_err(|e| format!("tiers.json: {e}"))?;
+    if cfg!(target_os = "android") {
+        use_phone_ladder(&mut data);
+    }
     for key in ["ram", "vram", "combined"] {
         if data.get(key).is_none() {
             return Err(format!("tiers.json: missing {key}"));
@@ -176,7 +187,9 @@ pub fn load_tiers(path: Option<&str>) -> Result<Value, String> {
 }
 
 fn platform_key() -> &'static str {
-    if cfg!(target_os = "linux") {
+    if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "linux") {
         "linux"
     } else if cfg!(target_os = "macos") {
         "macos"
@@ -913,7 +926,7 @@ mod tests {
                 at,
             ))
         };
-        for kind in ["ram", "vram", "combined"] {
+        for kind in ["ram", "phone", "vram", "combined"] {
             for (i, rung) in tiers[kind].as_array().unwrap().iter().enumerate() {
                 add(rung, format!("{kind}[{i}]"));
             }
@@ -1027,6 +1040,19 @@ mod tests {
             assert_ne!(f.status, "no", "{vram}/{ram}");
         }
         assert!(pick_tier(&ms, 0, 2048, false, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn phones_get_a_model_that_leaves_them_usable() {
+        let ms = models();
+        let mut tiers = load_tiers(None).unwrap();
+        use_phone_ladder(&mut tiers);
+        // MemTotal as phones sold with 6, 8, 12 and 16 GB report it.
+        for (ram, id) in [(5500, "lfm3-17b"), (7350, "gemma4-e2b"), (11200, "gemma4-e2b"), (15100, "gemma4-e2b")] {
+            let (f, ..) = pick_tier(&ms, 0, ram, false, Some(&tiers)).unwrap().expect("a rung");
+            assert_eq!((f.model.id.as_str(), f.status.as_str()), (id, "cpu"), "{ram} MiB");
+        }
+        assert!(pick_tier(&ms, 0, 3700, false, Some(&tiers)).unwrap().is_none(), "4 GB is too little");
     }
 
     #[test]

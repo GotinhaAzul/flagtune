@@ -1,7 +1,7 @@
 {
  "version": 1,
  "updated": "2026-12-06",
- "note": "Quality ladder, not a fit-maximizer. Each RAM rung is total machine memory and must still leave os_reserve_gb for the OS; context is set so the model loads with headroom and a usable cache. Offload to host RAM is allowed and expected above the VRAM tiers.",
+ "note": "Quality ladder, not a fit-maximizer. Each RAM rung is total machine memory and must still leave os_reserve_gb for the OS; context is set so the model loads with headroom and a usable cache. Offload to host RAM is allowed and expected above the VRAM tiers. The phone ladder replaces the RAM one in the Android app; ram_gb there is what the phone reports, a little under what it is sold with.",
  "ram": [
   {
    "ram_gb": 6,
@@ -32,6 +32,20 @@
    "model": "qwen4-35b-a3b",
    "quant": "UD-IQ3_XXS",
    "context": 131072
+  }
+ ],
+ "phone": [
+  {
+   "ram_gb": 5.5,
+   "model": "lfm3-17b",
+   "quant": "Q4_K_M",
+   "context": 8192
+  },
+  {
+   "ram_gb": 7.5,
+   "model": "gemma4-e2b",
+   "quant": "Q4_K_M",
+   "context": 8192
   }
  ],
  "vram": [
@@ -220,6 +234,7 @@
  ],
  "os_reserve_gb": {
   "linux": 3,
+  "android": 3,
   "macos": 4,
   "windows": 4,
   "default": 3

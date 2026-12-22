@@ -54,6 +54,10 @@ the Lively kit in `web/lively/`, embedded into the binary at build time.
 with a stand-in model. The catalog is plain JSON in `catalog/`, also embedded;
 `FLAGTUNE_CATALOG` / `FLAGTUNE_TIERS` point at a local copy while you edit it.
 
+The Android app is `android/`: a WebView and a few hundred lines of Java around
+the same binary. `android/build.sh` builds it and `node tests/android_smoke.mjs`
+checks it on a connected phone or emulator; see [docs/android.md](docs/android.md).
+
 Releases: bump `version` in `Cargo.toml`, then push a tag `vX.Y.Z`. The release
 workflow builds the installers and publishes the GitHub release.
 

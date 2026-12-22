@@ -165,9 +165,68 @@ jobs:
           tar czf "$name.tar.gz" "$name"
           gh release upload "$TAG" "$name.tar.gz" --clobber
 
+  android:
+    name: android · arm64
+    needs: create-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Without the owner's key there is nothing to publish: Android only
+      # updates an app signed with the same key as before.
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - name: is there a signing key?
+        id: key
+        run: |
+          [ -n "$KEYSTORE" ] && echo "ok=1" >> "$GITHUB_OUTPUT" || echo "::notice::no ANDROID_KEYSTORE_BASE64 secret; the Android app is left out"
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok
+        with:
+          ref: ${{ env.TAG }}
+      - if: steps.key.outputs.ok
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - if: steps.key.outputs.ok
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - if: steps.key.outputs.ok
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.key.outputs.ok
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.9.4
+      - if: steps.key.outputs.ok
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Stage offline Work assets
+        if: steps.key.outputs.ok
+        run: npm ci --prefix web/work --ignore-scripts --omit=optional
+      - name: Android SDK
+        if: steps.key.outputs.ok
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+      - name: build, sign and upload
+        if: steps.key.outputs.ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLAGTUNE_KEYSTORE: ${{ runner.temp }}/flagtune.keystore
+          FLAGTUNE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FLAGTUNE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          base64 -d <<<"$KEYSTORE" > "$FLAGTUNE_KEYSTORE"
+          android/build.sh release
+          name="flagtune_${TAG#v}_android_arm64.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$name"
+          gh release upload "$TAG" "$name" --clobber
+
   publish:
     name: publish
-    needs: [create-release, desktop, cli]
+    needs: [create-release, desktop, cli, android]
     if: always() && needs.create-release.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -177,7 +236,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           assets=$(gh release view "$TAG" --json assets -q '.assets | length')
-          echo "desktop: ${{ needs.desktop.result }} · cli: ${{ needs.cli.result }} · $assets asset(s)"
+          echo "desktop: ${{ needs.desktop.result }} · cli: ${{ needs.cli.result }} · android: ${{ needs.android.result }} · $assets asset(s)"
           if [ "$assets" -eq 0 ]; then
             echo "::error::no build uploaded anything; the release stays a draft"
             exit 1

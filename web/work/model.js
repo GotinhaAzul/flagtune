@@ -3,6 +3,7 @@
 // queue, step aside as soon as you ask for something, and never show errors.
 
 import { tx } from '../app/i18n.js';
+import { STRAIGHT } from '../app/model.js';
 export class ModelBusy extends Error {
   constructor() { super(tx`The local model is busy.`); this.name = 'ModelBusy'; }
 }
@@ -22,7 +23,7 @@ export function createModelQueue({ status, onChange = () => {} }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.any(signals),
-      body: JSON.stringify({ ...params, model: chosen.model, stream: false, max_tokens: maxTokens, messages }),
+      body: JSON.stringify({ ...STRAIGHT, ...params, model: chosen.model, stream: false, max_tokens: maxTokens, messages }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error?.message || data.error || tx`The local model failed.`);

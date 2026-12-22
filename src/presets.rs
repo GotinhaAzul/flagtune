@@ -36,6 +36,27 @@ impl Preset {
 pub const NAMES: [&str; 3] = ["balanced", "fastest", "quality"];
 
 pub fn all() -> [Preset; 3] {
+    if cfg!(target_os = "android") {
+        on_a_phone(everywhere())
+    } else {
+        everywhere()
+    }
+}
+
+/// A phone's memory is shared with everything else open on it, and its
+/// processor reads a long context slowly: shorter memory at every preset.
+fn on_a_phone(mut presets: [Preset; 3]) -> [Preset; 3] {
+    for p in &mut presets {
+        p.context = Some(match p.name {
+            "fastest" => 4096,
+            "quality" => 16384,
+            _ => 8192,
+        });
+    }
+    presets
+}
+
+fn everywhere() -> [Preset; 3] {
     [
         Preset {
             name: "fastest",
@@ -78,4 +99,14 @@ pub fn get(name: &str) -> Result<Preset, String> {
 
 pub fn exists(name: &str) -> bool {
     get(name).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_phone_keeps_a_shorter_memory() {
+        let phone = super::on_a_phone(super::everywhere());
+        assert_eq!(phone.each_ref().map(|p| p.target_context(1 << 20, 1 << 17)), [4096, 8192, 16384]);
+        assert_eq!(phone.each_ref().map(|p| p.name).len(), super::NAMES.len());
+    }
 }
