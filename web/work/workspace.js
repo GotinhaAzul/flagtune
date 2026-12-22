@@ -1,5 +1,6 @@
 // The folder picker grants browser file capabilities. The index stores names
 // and handles only; PDF bytes are read after an explicit open or mention.
+import { tx } from '../app/i18n.js';
 import { documentAlias } from '/work/chat.js';
 import { kindOf, stripExtension } from '/work/kinds.js';
 
@@ -63,9 +64,9 @@ export async function workspaceFromHandle(handle) {
 }
 
 export function workspaceFromFiles(files) {
-  if (!files.length) throw new Error('Choose a folder that contains files.');
+  if (!files.length) throw new Error(tx`Choose a folder that contains files.`);
   const name = files[0].webkitRelativePath.split('/')[0];
-  if (!name || !files[0].webkitRelativePath.includes('/')) throw new Error('This browser did not grant a folder.');
+  if (!name || !files[0].webkitRelativePath.includes('/')) throw new Error(tx`This browser did not grant a folder.`);
   const entries = [];
   let limited = false;
   for (let i = 0; i < files.length; i++) {
@@ -86,6 +87,6 @@ export function workspaceFromLooseFiles(files) {
     seen.add(file.name);
     entries.push({ name: file.name, kind: documentKind(file.name), relativePath: file.name, handle: null, getFile: async () => file });
   }
-  if (!entries.length) throw new Error('Work opens PDF, Word (.docx), Excel (.xlsx) and Flagtune design files.');
-  return finish('Your files', entries, files.length > MAX_PDFS);
+  if (!entries.length) throw new Error(tx`Work opens PDF, Word (.docx), Excel (.xlsx) and Flagtune design files.`);
+  return finish(tx`Your files`, entries, files.length > MAX_PDFS);
 }

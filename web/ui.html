@@ -358,6 +358,7 @@
       <div class="page"><h1>Settings</h1>
         <div class="card"><div class="card-h"><h2>Look</h2></div>
           <div class="setrow"><div class="main"><b>Theme</b></div><div class="seg" data-look="theme"><button data-v="">Automatic</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+          <div class="setrow"><div class="main"><b>Language</b></div><select id="langPick" aria-label="Language" translate="no"><option value="">Automatic</option><option value="en">English</option><option value="pt-BR">Português (Brasil)</option></select></div>
           <div class="setrow"><div class="main"><b>Text size</b></div><div class="seg" data-look="size"><button data-v="">Normal</button><button data-v="large">Large</button><button data-v="larger">Larger</button></div></div></div>
         <div class="card"><div class="card-h"><h2>Answers</h2></div>
           <div class="setrow"><div class="main"><b>Style</b><span>Focused sticks to the facts; creative takes more risks.</span></div><div class="seg" id="styleSeg"><button data-temp="0.3">Focused</button><button data-temp="0.7">Balanced</button><button data-temp="1">Creative</button></div></div>
@@ -415,6 +416,7 @@
 // kit.js provides $, $$, esc, patch, store (JSON), toast, buzz, phaseHtml, emptyArt, stagger,
 // every, autosize, sendOnEnter, pxPaint, pxCanvas, rng; sprites.js provides SPRITES,
 // SPRITE_COLORS, spriteSvg, PXI. This module never redeclares them.
+import { chooseLanguage, chosenLanguage, locale, tr, tx } from '/app/i18n.js';
 import { markdown, speakable } from '/app/md.js';
 import { ACCEPT, filesFrom, readAttachment } from '/app/files.js';
 import { readSSE, streamChat, tokensIn } from '/app/model.js';
@@ -423,38 +425,38 @@ import { qrSvg } from '/app/qr.js';
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const TERMINAL = ['done', 'error', 'cancelled'];
 const KEY_W = 'flagtune.onboarding', KEY_STATE = 'flagtune.state', KEY_CHAT = 'flagtune.chat', KEY_SNIP = 'flagtune.snippet', KEY_AGENT = 'flagtune.agent', KEY_LAST = 'flagtune.model', KEY_NET = 'flagtune.net';
-const nf1 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
 const gb = (bytes) => bytes == null ? '?' : bytes < 1e9 ? nf0.format(bytes / 1e6) + ' MB' : nf1.format(bytes / 1e9) + ' GB';
 const gbn = (n) => n == null ? '?' : nf1.format(n) + ' GB';
 const mib = (m) => nf1.format(m / 1024) + ' GB';
 const kctx = (n) => !n ? '?' : n >= 1048576 ? Math.round(n / 1048576) + 'M' : n >= 1024 ? Math.round(n / 1024) + 'K' : String(n);
 /* what the numbers mean: a page is about 650 tokens */
 const pages = (tokens) => { const n = tokens / 650; return nf0.format(n < 20 ? Math.max(1, Math.round(n)) : Math.round(n / 5) * 5); };
-const memoryWord = (ctx) => ctx ? `remembers ~${pages(ctx)} pages` : '';
-const speedWord = (v) => !v ? '' : v >= 40 ? 'very fast' : v >= 15 ? 'fast' : v >= 6 ? 'reading speed' : 'slow';
+const memoryWord = (ctx) => ctx ? tx`remembers ~${pages(ctx)} pages` : '';
+const speedWord = (v) => !v ? '' : v >= 40 ? tx`very fast` : v >= 15 ? tx`fast` : v >= 6 ? tx`reading speed` : tx`slow`;
 const tok = (n) => n == null ? '–' : nf1.format(n);
 const eta = (s) => !isFinite(s) || s < 0 ? '…' : s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : nf1.format(s / 3600) + ' h';
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const tilde = (p) => String(p || '').replace(/^\/home\/[^/]+|^\/Users\/[^/]+/, '~');
 const PRESETS = [
-  { id: 'speed', api: 'fastest', label: 'Speed', lead: 'Fastest answers, short memory.', desc: '8K context, 8-bit or 4-bit cache.',
-    good: 'Quick questions and short chats.', bars: [3, 1, 2] },
-  { id: 'balanced', api: 'balanced', label: 'Balanced', lead: 'Fast, with a long memory.', desc: 'Up to 64K context, 8-bit cache.',
-    good: 'Everyday use: writing, questions, documents.', bars: [2, 2, 3] },
-  { id: 'quality', api: 'quality', label: 'Quality', lead: 'The longest memory this computer can hold.', desc: 'Largest context that fits, 8-bit cache.',
-    good: 'Long documents and big agent tasks.', bars: [1, 3, 3] },
+  { id: 'speed', api: 'fastest', label: tx`Speed`, lead: tx`Fastest answers, short memory.`, desc: tx`8K context, 8-bit or 4-bit cache.`,
+    good: tx`Quick questions and short chats.`, bars: [3, 1, 2] },
+  { id: 'balanced', api: 'balanced', label: tx`Balanced`, lead: tx`Fast, with a long memory.`, desc: tx`Up to 64K context, 8-bit cache.`,
+    good: tx`Everyday use: writing, questions, documents.`, bars: [2, 2, 3] },
+  { id: 'quality', api: 'quality', label: tx`Quality`, lead: tx`The longest memory this computer can hold.`, desc: tx`Largest context that fits, 8-bit cache.`,
+    good: tx`Long documents and big agent tasks.`, bars: [1, 3, 3] },
 ];
 const presetDef = (id) => PRESETS.find(p => p.id === id || p.api === id) || PRESETS[1];
 const presetApi = (id) => presetDef(id).api;
 const presetContext = (choice, id) => choice?.preset_contexts?.[presetApi(id || W?.preset)];
 
-const BAR_NAMES = ['speed', 'memory', 'precision'];
+const BAR_NAMES = [tx`speed`, tx`memory`, tx`precision`];
 /* three cards: the choice between speed, balance and quality, with the context each gives this model */
 function profileCards(choice, sel) {
   return `<div class="pp-grid">${PRESETS.map(p => `<button class="pp ${presetDef(sel).id === p.id ? 'on' : ''}" data-pp="${p.id}">
     <span class="ph"><b>${p.label}</b>${p.id === 'balanced' ? tagHtml(['recommended']) : ''}<span class="radio"></span></span>
-    <span class="ctx" title="${choice ? kctx(presetContext(choice, p.id)) + ' tokens of context' : ''}">${choice && presetContext(choice, p.id) ? `${p.id === 'quality' ? 'up to ' : '~'}${pages(presetContext(choice, p.id))}` : '–'}<small>pages of memory</small></span>
+    <span class="ctx" title="${choice ? kctx(presetContext(choice, p.id)) + tx` tokens of context` : ''}">${choice && presetContext(choice, p.id) ? `${p.id === 'quality' ? tx`up to ` : '~'}${pages(presetContext(choice, p.id))}` : '–'}<small>${tx`pages of memory`}</small></span>
     <span class="lead2">${esc(p.lead)}</span>
     <span class="bars">${p.bars.map((n, i) => `<div><span>${BAR_NAMES[i]}</span>${[1, 2, 3].map(k => `<i class="${k <= n ? 'on' : ''}"></i>`).join('')}</div>`).join('')}</span>
     <span class="good">${esc(p.good)}<br><span class="faint">${esc(p.desc)}</span></span></button>`).join('')}</div>`;
@@ -472,15 +474,15 @@ async function api(path, body) {
   const r = await fetch(path, opt);
   let d = {};
   try { d = await r.json(); } catch {}
-  if (!r.ok) { const e = new Error(d.error?.message || d.error || ('HTTP ' + r.status)); e.data = d; e.status = r.status; if (r.status === 401 && d.pair && view() !== 'pair') location.hash = '#/pair'; throw e; }
+  if (!r.ok) { const e = new Error(tr(d.error?.message || d.error || ('HTTP ' + r.status))); e.data = d; e.status = r.status; if (r.status === 401 && d.pair && view() !== 'pair') location.hash = '#/pair'; throw e; }
   return d;
 }
 async function act(path, body, ok) {
   try { const d = await api(path, body); if (ok) toast(ok); return d; }
-  catch (e) { if (e.status !== 409 || !e.data?.job_id) toast('That did not work: ' + e.message, 6000); throw e; }
+  catch (e) { if (e.status !== 409 || !e.data?.job_id) toast(tx`That did not work: ` + e.message, 6000); throw e; }
 }
 /* clipboard: the async API needs https or localhost; on a tailnet address fall back to a hidden field */
-function copyText(text, what = 'Copied') {
+function copyText(text, what = tx`Copied`) {
   const done = () => toast(what);
   const fallback = () => {
     const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0';
@@ -504,12 +506,12 @@ const ICON = {
   sound: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10"/></svg>',
   check: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4 4L19 7"/></svg>',
 };
-const codeBlock = (text, label = 'Copy') => `<div class="codewrap"><pre class="code">${esc(text)}</pre><button class="copy" data-copy="${esc(text)}">${ICON.copy}${label}</button></div>`;
+const codeBlock = (text, label = tx`Copy`) => `<div class="codewrap"><pre class="code">${esc(text)}</pre><button class="copy" data-copy="${esc(text)}">${ICON.copy}${label}</button></div>`;
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { e.preventDefault(); copyText(b.dataset.copy); buzz(); } });
 /* a tuner-style LED meter: decode speed as lit cells (log scale up to ~150 tok/s) */
 function leds(v, cells = 16) {
   const lit = !v ? 0 : Math.max(1, Math.min(cells, Math.round(cells * Math.log1p(v) / Math.log1p(150))));
-  return `<span class="leds" title="${v ? tok(v) + ' tok/s' : 'not measured'}">${Array.from({ length: cells }, (_, i) => `<i class="${i < lit ? 'on' + (i >= cells - 3 ? ' hi' : '') : ''}"></i>`).join('')}</span>`;
+  return `<span class="leds" title="${v ? tok(v) + ' tok/s' : tx`not measured`}">${Array.from({ length: cells }, (_, i) => `<i class="${i < lit ? 'on' + (i >= cells - 3 ? ' hi' : '') : ''}"></i>`).join('')}</span>`;
 }
 
 /* ---------- identity: every model gets a sprite and a colour ---------- */
@@ -529,27 +531,27 @@ const shortName = (n) => String(n || '').split(' / ').pop();
 
 /* ---------- fit, in plain words ---------- */
 const TAGS = {
-  recommended: ['Recommended', 'rec', 'The best model that runs well on this machine.'],
-  tight: ['Tight', 'tight', 'It should load, with little memory to spare.'],
-  nofit: ['Too big', 'nofit', 'It needs more memory than this computer has.'],
+  recommended: [tx`Recommended`, 'rec', tx`The best model that runs well on this machine.`],
+  tight: [tx`Tight`, 'tight', tx`It should load, with little memory to spare.`],
+  nofit: [tx`Too big`, 'nofit', tx`It needs more memory than this computer has.`],
 };
 const tagHtml = (keys) => keys.map(k => { const [label, cls, title] = TAGS[k]; return `<span class="tag ${cls}" title="${esc(title)}">${label}</span>`; }).join('');
 function plainReason(r) {
   r = String(r || '');
   let m;
-  if ((m = r.match(/needs ([\d.]+) GiB VRAM \+ KV; no safe offload/))) return `needs more than ${nf1.format(+m[1])} GB of graphics memory`;
-  if (r === 'does not fit in RAM') return 'needs more memory (RAM)';
-  if (r.startsWith('CPU only')) return 'runs on the processor only, slowly';
+  if ((m = r.match(/needs ([\d.]+) GiB VRAM \+ KV; no safe offload/))) return tx`needs more than ${nf1.format(+m[1])} GB of graphics memory`;
+  if (r === 'does not fit in RAM') return tx`needs more memory (RAM)`;
+  if (r.startsWith('CPU only')) return tx`runs on the processor only, slowly`;
   if (r === 'fully resident' || r === 'experts on the host') return '';
   return r;
 }
-const fitText = (q) => /entirely/i.test(q.fit_text || '') ? 'Runs at full speed here' : /part of the model/i.test(q.fit_text || '') ? 'Runs well, sharing your main memory' : q.fit_text || '';
+const fitText = (q) => /entirely/i.test(q.fit_text || '') ? tx`Runs at full speed here` : /part of the model/i.test(q.fit_text || '') ? tx`Runs well, sharing your main memory` : q.fit_text || '';
 function reasonFor(q) {
-  if (q.grade === 'no') return 'Too big: ' + (plainReason(q.reason) || 'needs more memory');
-  if (q.grade === 'tight') return 'Fits with little room to spare';
+  if (q.grade === 'no') return tx`Too big: ` + (plainReason(q.reason) || tx`needs more memory`);
+  if (q.grade === 'tight') return tx`Fits with little room to spare`;
   return fitText(q);
 }
-const FLAG_HELP = { ngl: 'layers on the GPU', ncmoe: 'expert layers in RAM', ub: 'prompt batch', kv: 'cache precision', fa: 'flash attention', t: 'CPU threads' };
+const FLAG_HELP = { ngl: tx`layers on the GPU`, ncmoe: tx`expert layers in RAM`, ub: tx`prompt batch`, kv: tx`cache precision`, fa: tx`flash attention`, t: tx`CPU threads` };
 const flagChips = (map) => Object.entries(map || {}).map(([k, v]) => `<span class="chip" title="${esc(FLAG_HELP[k] || k)}">${esc(k)}=${esc(v)}</span>`).join('');
 function profileFlags(flags) {
   if (!flags) return {};
@@ -603,7 +605,7 @@ addEventListener('hashchange', route);
 /* ---------- state ---------- */
 async function refresh(force) {
   try { S = await api('/api/state' + (force ? '?refresh=1' : '')); store.set(KEY_STATE, S); }
-  catch (e) { if (e.status === 401) return; patch('#topStatus', `<span class="dot bad"></span><span>flagtune is not answering</span>`); return; }
+  catch (e) { if (e.status === 401) return; patch('#topStatus', `<span class="dot bad"></span><span>${tx`flagtune is not answering`}</span>`); return; }
   const active = (S.jobs || [])[0];
   if (active && active.id !== JOB_ID && (view() === 'onboard' || !JOB_ID || TERMINAL.includes(JOB?.stage))) attachJob(active.id);
   render();
@@ -627,15 +629,15 @@ function attachJob(id) {
   };
 }
 let lastStage = null;
-const KIND_DONE = { llama: 'llama.cpp installed', install: 'Installed and tuned', hf: 'Downloaded and tuned', tune: 'Best settings found', import: 'In the library', export: 'Done', agent: 'Agent installed' };
+const KIND_DONE = { llama: tx`llama.cpp installed`, install: tx`Installed and tuned`, hf: tx`Downloaded and tuned`, tune: tx`Best settings found`, import: tx`In the library`, export: tx`Done`, agent: tx`Agent installed` };
 function onJob() {
   const j = JOB;
   if (W && W.jobId === j.id && !W.done && !j.dry_run && W.step === 'setup' && (j.stage === 'starting' || j.stage === 'done')) { W.step = 'ready'; saveW(); }
   if (j.stage !== lastStage) {
-    if (j.stage === 'tuning' && lastStage && lastStage !== 'queued') toast(j.kind === 'tune' ? 'Finding the best settings' : 'Download complete. Finding the best settings');
-    if (j.stage === 'done' && lastStage && !j.dry_run) toast(j.message || (j.start ? 'Ready: the model is running' : (KIND_DONE[j.kind] || 'Done')));
-    if (j.stage === 'cancelled' && lastStage) toast(j.message || 'Cancelled');
-    if (j.stage === 'error' && lastStage) toast('Stopped with an error: ' + (j.error || '').slice(0, 80), 6000);
+    if (j.stage === 'tuning' && lastStage && lastStage !== 'queued') toast(j.kind === 'tune' ? tx`Finding the best settings` : tx`Download complete. Finding the best settings`);
+    if (j.stage === 'done' && lastStage && !j.dry_run) toast(tr(j.message) || (j.start ? tx`Ready: the model is running` : (KIND_DONE[j.kind] || tx`Done`)));
+    if (j.stage === 'cancelled' && lastStage) toast(tr(j.message) || tx`Cancelled`);
+    if (j.stage === 'error' && lastStage) toast(tx`Stopped with an error: ` + tr(j.error || '').slice(0, 80), 6000);
     lastStage = j.stage;
   }
   if (TERMINAL.includes(j.stage)) { refresh(); if (j.kind !== 'install') MODELS = null; }
@@ -648,7 +650,7 @@ async function startJob(path, body, msg) {
     lastStage = null; attachJob(d.job_id);
     return d.job_id;
   } catch (e) {
-    if (e.status === 409 && e.data?.job_id) { attachJob(e.data.job_id); toast('Another job is already running'); location.hash = '#/job/' + e.data.job_id; return null; }
+    if (e.status === 409 && e.data?.job_id) { attachJob(e.data.job_id); toast(tx`Another job is already running`); location.hash = '#/job/' + e.data.job_id; return null; }
     return null;
   }
 }
@@ -657,50 +659,50 @@ const PHOTOS = new Set();
 function photoOption(id, inst) {
   const m = (MODELS?.models || []).find(x => x.id === id);
   if (!m?.modalities?.includes('vision') || inst?.complete) return '';
-  return `<label class="card" style="display:flex;gap:12px;align-items:center;cursor:pointer"><input type="checkbox" data-photos="${esc(id)}" ${PHOTOS.has(id) ? 'checked' : ''}><span><b style="font-weight:500">Can read photos</b><br><span class="sub" style="white-space:normal">Ask about pictures, receipts and screenshots. Adds about 1 GB and uses more memory.</span></span></label>`;
+  return `<label class="card" style="display:flex;gap:12px;align-items:center;cursor:pointer"><input type="checkbox" data-photos="${esc(id)}" ${PHOTOS.has(id) ? 'checked' : ''}><span>${tx`<b style="font-weight:500">Can read photos</b><br>`}<span class="sub" style="white-space:normal">${tx`Ask about pictures, receipts and screenshots. Adds about 1 GB and uses more memory.`}</span></span></label>`;
 }
 document.addEventListener('change', (e) => { const id = e.target.dataset?.photos; if (id) { e.target.checked ? PHOTOS.add(id) : PHOTOS.delete(id); } });
 async function startInstall(choice, extra = {}) {
   const body = { model: choice.id, quant: choice.quant, start: choice.grade === 'ok', preset: presetApi(W?.preset), vision: PHOTOS.has(choice.id), ...extra };
-  return startJob('/api/install', body, `Download started: ${shortName(choice.name)}`);
+  return startJob('/api/install', body, tx`Download started: ${shortName(choice.name)}`);
 }
 async function cancelJob() { if (JOB_ID) await act('/api/jobs/' + JOB_ID + '/cancel', {}).catch(() => {}); }
 async function startModel(id, force) {
   try { await act('/api/models/' + encodeURIComponent(id) + '/start', force ? { force: true } : {}); buzz(); }
   catch { return; }
   const name = (S?.installed || []).find(m => m.id === id)?.name || id;
-  toast(`Loading ${shortName(name)} (the first load can take a minute)`);
+  toast(tx`Loading ${shortName(name)} (the first load can take a minute)`);
   await refresh();
   const t = setInterval(async () => {
     await refresh();
     const st = S?.running?.state;
-    if (st === 'running') { clearInterval(t); store.set(KEY_LAST, id); toast(`${shortName(name)} is ready`); if (view() !== 'onboard' && !SHEET && view() !== 'chat') location.hash = '#/chat'; }
+    if (st === 'running') { clearInterval(t); store.set(KEY_LAST, id); toast(tx`${shortName(name)} is ready`); if (view() !== 'onboard' && !SHEET && view() !== 'chat') location.hash = '#/chat'; }
     else if (st !== 'starting') clearInterval(t);
   }, 1500);
 }
 function guardedStart(m) {
   if (m.grade === 'no') {
-    if (!confirm(`${m.name} needs more memory than this computer has. Try anyway? It may not start.`)) return;
+    if (!confirm(tx`${m.name} needs more memory than this computer has. Try anyway? It may not start.`)) return;
     return startModel(m.id, true);
   }
-  if (m.grade === 'tight' && !confirm(`${m.name} fits with little room to spare. It may fail if another program is using the GPU. Start it?`)) return;
+  if (m.grade === 'tight' && !confirm(tx`${m.name} fits with little room to spare. It may fail if another program is using the GPU. Start it?`)) return;
   return startModel(m.id);
 }
-async function stopModel() { await act('/api/stop', {}, 'Model stopped; the GPU is free').catch(() => {}); refresh(); }
+async function stopModel() { await act('/api/stop', {}, tx`Model stopped; the GPU is free`).catch(() => {}); refresh(); }
 async function uninstall(m) {
   const msg = m.linked
-    ? `Remove ${m.name} from the list? The file stays where it is:\n${m.model_path}`
-    : `Delete ${m.name} (${m.bytes_total ? gb(m.bytes_total) : 'the downloaded weights'})?` + (m.id === S.running.model_id ? ' The model is stopped first.' : '') + ' This cannot be undone.';
+    ? tx`Remove ${m.name} from the list? The file stays where it is:\n${m.model_path}`
+    : tx`Delete ${m.name} (${m.bytes_total ? gb(m.bytes_total) : tx`the downloaded weights`})?` + (m.id === S.running.model_id ? tx` The model is stopped first.` : '') + tx` This cannot be undone.`;
   if (!confirm(msg)) return false;
   try {
     const d = await act('/api/models/' + encodeURIComponent(m.id) + '/uninstall', {});
-    toast(d.linked ? `${shortName(m.name)} left the list; the file stayed` : `${shortName(m.name)} deleted · ${gb(d.freed_bytes)} freed`);
+    toast(d.linked ? tx`${shortName(m.name)} left the list; the file stayed` : tx`${shortName(m.name)} deleted · ${gb(d.freed_bytes)} freed`);
     await refresh(); MODELS = null; return true;
   } catch { return false; }
 }
 
 /* ---------- llama.cpp: installed with the model; a folder of your own still works ---------- */
-const md2 = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+const md2 = (t) => esc(tr(t)).replace(/`([^`]+)`/g, '<code>$1</code>');
 let LLAMA_PLAN = null, LLAMA_PLAN_ERR = '', LLAMA_PLAN_BUSY = false;
 function loadLlamaPlan() {
   if (LLAMA_PLAN || LLAMA_PLAN_BUSY || !S?.llama?.can_install) return;
@@ -710,22 +712,22 @@ function loadLlamaPlan() {
 }
 function llamaForm() {
   if (S?.llama?.from_cli) return '';
-  return `<details class="disc" style="margin-top:8px"><summary>I already have llama.cpp</summary>
-    <label class="field" style="margin-top:8px"><span>Folder with llama-server and llama-bench</span>
-    <div class="inline"><input type="text" id="llamaDir" value="${esc(S?.llama?.configured || '')}" placeholder="~/llama.cpp/build/bin" autocomplete="off" spellcheck="false"><button data-llama="set">Use</button></div></label></details>`;
+  return `<details class="disc" style="margin-top:8px"><summary>${tx`I already have llama.cpp`}</summary>
+    <label class="field" style="margin-top:8px"><span>${tx`Folder with llama-server and llama-bench`}</span>
+    <div class="inline"><input type="text" id="llamaDir" value="${esc(S?.llama?.configured || '')}" placeholder="~/llama.cpp/build/bin" autocomplete="off" spellcheck="false"><button data-llama="set">${tx`Use`}</button></div></label></details>`;
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-llama]'); if (!b) return;
   e.preventDefault();
   const dir = ($('#llamaDir')?.value || '').trim();
   b.disabled = true;
-  try { await api('/api/settings', { llama_bin: dir }); await refresh(true); toast(S?.llama?.ok ? 'llama.cpp found' : 'Folder saved'); }
-  catch (err) { toast('That did not work: ' + err.message, 6000); }
+  try { await api('/api/settings', { llama_bin: dir }); await refresh(true); toast(S?.llama?.ok ? tx`llama.cpp found` : tx`Folder saved`); }
+  catch (err) { toast(tx`That did not work: ` + err.message, 6000); }
   finally { b.disabled = false; }
 });
 
 /* ---------- first run: three steps ---------- */
-const STEPS = [['model', 'Model'], ['profile', 'Profile'], ['setup', 'Prepare'], ['ready', 'Chat']];
+const STEPS = [['model', tx`Model`], ['profile', tx`Profile`], ['setup', tx`Prepare`], ['ready', tx`Chat`]];
 const stepIdx = (s) => Math.max(0, STEPS.findIndex(x => x[0] === s));
 function goStep(step) { W.step = step; saveW(); render(); scrollTo(0, 0); }
 function finishWizard(to = '#/chat') { W.done = true; W.review = false; saveW(); location.hash = to; }
@@ -746,16 +748,16 @@ function wizardJob() { return JOB && W?.jobId && JOB.id === W.jobId ? JOB : null
 function hwChecks() {
   const h = S.hardware, r = S.recommendation || {};
   const rows = [];
-  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', 'none', 'Runs on the processor, more slowly.']);
-  if (h.vram_total_mib) rows.push([h.vram_total_mib >= 6000 ? 'ok' : 'warn', 'VRAM', `${mib(h.vram_total_mib)} (${mib(h.vram_free_mib)} free)`,
-    h.vram_free_mib < h.vram_total_mib * 0.5 ? 'Another program is using half or more of the GPU right now.' : '']);
-  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? 'Little RAM limits the model size.' : '']);
+  rows.push(h.has_gpu ? ['ok', 'GPU', h.gpu_name || h.gpu_vendor, ''] : ['warn', 'GPU', tx`none`, tx`Runs on the processor, more slowly.`]);
+  if (h.vram_total_mib) rows.push([h.vram_total_mib >= 6000 ? 'ok' : 'warn', 'VRAM', tx`${mib(h.vram_total_mib)} (${mib(h.vram_free_mib)} free)`,
+    h.vram_free_mib < h.vram_total_mib * 0.5 ? tx`Another program is using half or more of the GPU right now.` : '']);
+  rows.push([h.ram_total_mib >= 15000 ? 'ok' : h.ram_total_mib >= 7500 ? 'warn' : 'bad', 'RAM', mib(h.ram_total_mib), h.ram_total_mib < 15000 ? tx`Little RAM limits the model size.` : '']);
   const needGiB = (r.download_gb || 0) * 0.932 + 1;
-  rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', 'Disk', `${nf0.format(h.disk_free_gib)} GB free`,
-    r.download_gb && h.disk_free_gib < needGiB ? `The recommended model needs ${gbn(r.download_gb)}.` : '']);
+  rows.push([!r.download_gb || h.disk_free_gib >= needGiB ? 'ok' : 'bad', tx`Disk`, tx`${nf0.format(h.disk_free_gib)} GB free`,
+    r.download_gb && h.disk_free_gib < needGiB ? tx`The recommended model needs ${gbn(r.download_gb)}.` : '']);
   rows.push(S.llama.ok ? ['ok', 'llama.cpp', h.backends?.join(', ') || h.backend, '']
-    : S.llama.can_install ? ['ok', 'llama.cpp', 'included', '']
-    : ['bad', 'llama.cpp', 'not found', S.llama.hint]);
+    : S.llama.can_install ? ['ok', 'llama.cpp', tx`included`, '']
+    : ['bad', 'llama.cpp', tx`not found`, S.llama.hint]);
   return rows;
 }
 function renderWizard() {
@@ -777,11 +779,11 @@ function wModel() {
   const r = S.recommendation;
   const checks = hwChecks();
   const bad = checks.filter(c => c[0] === 'bad').length;
-  const machine = `<details class="disc" ${bad ? 'open' : ''}><summary>Your machine${bad ? ` · ${plural(bad, 'item needs attention', 'items need attention')}` : ''}</summary><div class="check" style="margin-top:6px">
+  const machine = `<details class="disc" ${bad ? 'open' : ''}><summary>${tx`Your machine${bad ? ` · ${plural(bad, tx`item needs attention`, tx`items need attention`)}` : ''}`}</summary><div class="check" style="margin-top:6px">
       ${checks.map(([st, k, v, note]) => `<div class="row"><span class="dot ${st}"></span><div class="main"><div class="t">${k}</div>${note ? `<div class="sub" style="white-space:normal">${md2(note)}</div>` : ''}</div><span class="v" title="${esc(v)}">${esc(v)}</span></div>`).join('')}
       ${S.llama.ok || S.llama.can_install ? '' : llamaForm()}</div></details>`;
-  if (!r || r.error) return { body: `<h1>No catalog model fits here</h1><div class="note bad">${esc(r?.error || 'no recommendation')}</div><div class="card">${machine}</div>`,
-    bar: bar(`<button class="pri lg" data-w="own">Add a GGUF</button>`, `<button class="ghost" data-w="recheck">Check again</button>`) };
+  if (!r || r.error) return { body: `<h1>${tx`No catalog model fits here`}</h1><div class="note bad">${esc(r?.error || tx`no recommendation`)}</div><div class="card">${machine}</div>`,
+    bar: bar(`<button class="pri lg" data-w="own">${tx`Add a GGUF`}</button>`, `<button class="ghost" data-w="recheck">${tx`Check again`}</button>`) };
   const choice = currentChoice();
   const isRec = choice.id === r.id && choice.quant === r.quant;
   const models = MODELS?.models || [];
@@ -795,36 +797,36 @@ function wModel() {
       <span class="sub" style="white-space:normal">${esc(reasonFor(q))}</span></span>${m.recommended ? tagHtml(['recommended']) : ''}</button>`;
   }).join('') : LOADING;
   const hour = new Date().getHours();
-  const hi = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const hi = hour < 5 ? tx`Good evening` : hour < 12 ? tx`Good morning` : hour < 18 ? tx`Good afternoon` : tx`Good evening`;
   const inst = installedFor(choice);
   const body = `
     <div class="hello">${spriteSvg({ sprite: 'radio', color: '#9a7cff' }, 'ps-live')}
-      <h1>${hi}. Let’s set up your own AI.</h1>
-      <p class="lead">It runs on this computer: private, free, and it works offline. We picked the best one for your hardware. The download happens once.</p></div>
+      <h1>${tx`${hi}. Let’s set up your own AI.`}</h1>
+      <p class="lead">${tx`It runs on this computer: private, free, and it works offline. We picked the best one for your hardware. The download happens once.`}</p></div>
     <div class="card">
       <div style="display:flex;gap:12px;align-items:center">${face(choice.id, 'lg', true)}
         <div style="min-width:0"><div style="font-weight:600;font-size:17px">${esc(shortName(choice.name))}</div>
         <div class="tags" style="margin-top:4px">${isRec ? tagHtml(['recommended']) : cq?.grade === 'tight' ? tagHtml(['tight']) : ''}</div></div></div>
       <p class="why">${esc(isRec ? fitText(r) : (cq ? reasonFor(cq) : ''))}</p>
-      <div class="facts"><div><small>Download</small><b>${gbn(choice.download_gb)}</b></div>
-        <div><small>Where it runs</small><b>${esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div></div>
-      <details class="disc"><summary>Choose another model</summary>
+      <div class="facts"><div><small>${tx`Download`}</small><b>${gbn(choice.download_gb)}</b></div>
+        <div><small>${tx`Where it runs`}</small><b>${esc(isRec ? r.fit_label : cq?.fit_label || '')}</b></div></div>
+      <details class="disc"><summary>${tx`Choose another model`}</summary>
         <div class="pick" style="margin-top:8px">${list}</div></details>
       ${machine}
     </div>`;
   const can = S.llama.ok || S.llama.can_install;
   const ready = inst?.complete && inst.tuned;
-  return { body, bar: bar(`<button class="pri lg" data-w="${ready ? 'start' : 'profile'}" ${can ? '' : 'disabled'}>${ready ? `Use ${esc(shortName(choice.name))}` : 'Continue'}</button>`, `<button class="ghost" data-w="own">I already have a model file</button>`) };
+  return { body, bar: bar(`<button class="pri lg" data-w="${ready ? 'start' : 'profile'}" ${can ? '' : 'disabled'}>${ready ? tx`Use ${esc(shortName(choice.name))}` : tx`Continue`}</button>`, `<button class="ghost" data-w="own">${tx`I already have a model file`}</button>`) };
 }
 
 function wProfile() {
   const choice = currentChoice();
   const inst = installedFor(choice);
-  const label = inst?.complete ? 'Tune and use' : inst?.bytes_done ? 'Continue the download' : `Download and prepare · ${gbn(choice.download_gb)}`;
-  const body = `<div><h1>What matters most to you?</h1>
-      <p class="lead" style="margin-top:6px">flagtune then finds the best settings for this computer. You can change this later.</p></div>
+  const label = inst?.complete ? tx`Tune and use` : inst?.bytes_done ? tx`Continue the download` : tx`Download and prepare · ${gbn(choice.download_gb)}`;
+  const body = `<div><h1>${tx`What matters most to you?`}</h1>
+      <p class="lead" style="margin-top:6px">${tx`flagtune then finds the best settings for this computer. You can change this later.`}</p></div>
     ${profileCards(choice, W?.preset)}${photoOption(choice.id, inst)}`;
-  return { body, bar: bar(`<button class="pri lg" data-w="install">${label}</button>`, `<button class="ghost" data-w="back">Back</button>`, presetDef(W?.preset).label) };
+  return { body, bar: bar(`<button class="pri lg" data-w="install">${label}</button>`, `<button class="ghost" data-w="back">${tx`Back`}</button>`, presetDef(W?.preset).label) };
 }
 
 function jobDownloadHtml(j) {
@@ -832,21 +834,21 @@ function jobDownloadHtml(j) {
   const moving = ['downloading', 'copying', 'moving'].includes(j.stage);
   const speed = moving && j.bps > 0 ? `${nf1.format(j.bps / 1e6)} MB/s · ${eta((j.bytes_total - j.bytes_done) / j.bps)}` : '';
   return `<div class="card">
-    ${phaseHtml(j.message || 'Starting…')}
+    ${phaseHtml(tr(j.message) || tx`Starting…`)}
     <div class="bignum" style="margin-top:10px">${indet ? '' : `${Math.floor(j.percent || 0)}<small> %</small>`}</div>
     <div class="meter ${indet ? 'indet' : ''}" style="margin-top:8px"><i style="width:${j.percent || 0}%"></i></div>
-    <div class="stats">${j.bytes_total ? `<span>${gb(j.bytes_done)} of ${gb(j.bytes_total)}</span>` : ''}${speed ? `<span>${speed}</span>` : ''}</div>
-    <details class="disc"><summary>Details</summary>
+    <div class="stats">${j.bytes_total ? `<span>${tx`${gb(j.bytes_done)} of ${gb(j.bytes_total)}`}</span>` : ''}${speed ? `<span>${speed}</span>` : ''}</div>
+    <details class="disc"><summary>${tx`Details`}</summary>
       ${j.dest ? `<div class="path" style="margin-top:8px">${esc(j.dest)}</div>` : ''}
       ${(j.files || []).map(f => `<div class="row" style="padding:6px 0"><div class="main"><div class="t mono">${esc(f.path)}</div></div><span class="chip">${esc(f.state)} · ${gb(f.size)}</span></div>`).join('')}
       <pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
 }
 const PHASES = [
-  ['placement', 'Memory', 'Shares the model between the graphics card and main memory, if it needs both.'],
-  ['screen', 'Quick tries', 'Times each option briefly.'],
-  ['confirm', 'Final round', 'Times the best two again, three times each.'],
-  ['validate', 'Full memory', 'Makes sure the winner loads with its whole memory.'],
-  ['spec', 'Extra speed', 'Tries guessing ahead (speculative decoding) and keeps it only when it helps.'],
+  ['placement', tx`Memory`, tx`Shares the model between the graphics card and main memory, if it needs both.`],
+  ['screen', tx`Quick tries`, tx`Times each option briefly.`],
+  ['confirm', tx`Final round`, tx`Times the best two again, three times each.`],
+  ['validate', tx`Full memory`, tx`Makes sure the winner loads with its whole memory.`],
+  ['spec', tx`Extra speed`, tx`Tries guessing ahead (speculative decoding) and keeps it only when it helps.`],
 ];
 function tunePhasesHtml(t, jobStage) {
   const order = PHASES.map(p => p[0]);
@@ -858,20 +860,20 @@ function tunePhasesHtml(t, jobStage) {
     else if (seen || idx < curIdx) dot = 'ok';
     if (k === 'placement') {
       const ok = t.probes.filter(p => p.ok).length;
-      if (t.probes.length) right = `${ok}/${t.probes.length} fit`;
-      else if (curIdx > 0 && curIdx < 99 || t.phase === 'report') { right = 'not needed'; dot = ''; }
+      if (t.probes.length) right = tx`${ok}/${t.probes.length} fit`;
+      else if (curIdx > 0 && curIdx < 99 || t.phase === 'report') { right = tx`not needed`; dot = ''; }
     }
-    if (k === 'screen' && seen) { const n = t.rows.filter(r => r.stage === 'screen').length; right = t.phase === 'screen' && t.total ? `${t.step}/${t.total}` : plural(n, 'config', 'configs'); }
+    if (k === 'screen' && seen) { const n = t.rows.filter(r => r.stage === 'screen').length; right = t.phase === 'screen' && t.total ? `${t.step}/${t.total}` : plural(n, tx`config`, tx`configs`); }
     if (k === 'confirm' && seen) right = `${t.rows.filter(r => r.stage === 'confirm' && r.ok).length}/2`;
     if (k === 'validate') {
-      if (t.validated === true) { right = `${kctx(t.context)} ok`; dot = 'ok'; }
-      else if (t.validated === false) { right = 'not validated'; dot = 'warn'; }
-      else if (t.phase === 'report') right = 'skipped';
+      if (t.validated === true) { right = tx`${kctx(t.context)} ok`; dot = 'ok'; }
+      else if (t.validated === false) { right = tx`not validated`; dot = 'warn'; }
+      else if (t.phase === 'report') right = tx`skipped`;
     }
     if (k === 'spec') {
-      if (t.spec) { right = t.spec === 'none' ? 'not worth it' : t.spec; dot = 'ok'; }
-      else if ((t.spec_rows || []).length) right = `${t.spec_rows.length} tried`;
-      else if (t.phase === 'report') { right = 'skipped'; dot = ''; }
+      if (t.spec) { right = t.spec === 'none' ? tx`not worth it` : t.spec; dot = 'ok'; }
+      else if ((t.spec_rows || []).length) right = tx`${t.spec_rows.length} tried`;
+      else if (t.phase === 'report') { right = tx`skipped`; dot = ''; }
     }
     return `<div class="row"><span class="dot ${dot}"></span><div class="main"><div class="t">${label}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><span class="r">${esc(right)}</span></div>`;
   }).join('');
@@ -880,15 +882,15 @@ function jobTuneHtml(j) {
   const t = j.tune || { phase: 'starting', seen: [], rows: [], probes: [], best: null };
   const b = t.best;
   const bestHtml = b ? `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>
-      <div style="min-width:0"><span class="eyebrow">${b.final ? 'winner' : 'best so far'}</span>
+      <div style="min-width:0"><span class="eyebrow">${b.final ? 'winner' : tx`best so far`}</span>
       <div class="bignum" style="margin-top:6px">${tok(b.tg)} <small>tok/s</small></div>
-      <div class="stats" style="margin-top:4px"><span>${nf0.format(b.pp)} tok/s reading the prompt</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
+      <div class="stats" style="margin-top:4px"><span>${tx`${nf0.format(b.pp)} tok/s reading the prompt`}</span>${b.tg_std ? `<span>± ${tok(b.tg_std)}</span>` : ''}</div></div></div>
       <div class="flagchips">${flagChips(b.flag_map)}</div>`
-    : `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>${phaseHtml(t.phase === 'starting' ? 'Looking at the model and this computer…' : 'First measurement on the way…')}</div>`;
+    : `<div class="bestbox"><div class="paintbox paint"><canvas id="tunePaint"></canvas><i class="pbar" id="tuneBar"></i></div>${phaseHtml(t.phase === 'starting' ? tx`Looking at the model and this computer…` : tx`First measurement on the way…`)}</div>`;
   const rows = (t.rows || []).filter(r => r.ok !== null);
   return `<div class="card">${bestHtml}<div class="phases" style="margin-top:10px">${tunePhasesHtml(t, j.stage)}</div>
-      <details class="disc"><summary>Measurements and log</summary>
-        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>stage</th><th>flags</th><th>generate</th><th>prompt</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? 'screen' : 'confirm'}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : 'failed'}</td><td>${r.ok ? nf0.format(r.pp) : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
+      <details class="disc"><summary>${tx`Measurements and log`}</summary>
+        ${rows.length ? `<div class="scrollbox"><table class="table"><tr><th>${tx`stage`}</th><th>${tx`flags`}</th><th>${tx`generate`}</th><th>${tx`prompt`}</th></tr>${rows.map(r => `<tr><td>${r.stage === 'screen' ? tx`screen` : tx`confirm`}</td><td>${esc(r.label)}</td><td>${r.ok ? tok(r.tg) : tx`failed`}</td><td>${r.ok ? nf0.format(r.pp) : esc((r.error || '').slice(0, 40))}</td></tr>`).join('')}</table></div>` : ''}
         <pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
 }
 let painter = null, paintedFor = null;
@@ -909,17 +911,17 @@ function wSetup() {
   if (!job) {
     const inst = installedFor(choice);
     if (inst?.complete && inst.tuned) { setTimeout(() => goStep('ready')); return { body: LOADING, bar: '' }; }
-    return { body: `<h1>Preparing ${name}</h1>${phaseHtml('Reconnecting…')}`, bar: bar(`<button class="pri lg" data-w="install">Start again</button>`, `<button class="ghost" data-w="back">Back</button>`) };
+    return { body: `<h1>${tx`Preparing ${name}`}</h1>${phaseHtml(tx`Reconnecting…`)}`, bar: bar(`<button class="pri lg" data-w="install">${tx`Start again`}</button>`, `<button class="ghost" data-w="back">${tx`Back`}</button>`) };
   }
-  let note = '', primary = `<button class="danger lg" data-w="cancel">Cancel</button>`;
-  if (job.stage === 'error') { note = `<div class="note bad"><b>${esc(job.error)}</b><br>${md2(job.hint)}</div>`; primary = `<button class="pri lg" data-w="install">Try again</button>`; }
-  else if (job.stage === 'cancelled') { note = `<div class="note warn">${esc(job.message || 'Cancelled. What was downloaded is kept.')}</div>`; primary = `<button class="pri lg" data-w="install">Continue</button>`; }
+  let note = '', primary = `<button class="danger lg" data-w="cancel">${tx`Cancel`}</button>`;
+  if (job.stage === 'error') { note = `<div class="note bad"><b>${esc(tr(job.error))}</b><br>${md2(job.hint)}</div>`; primary = `<button class="pri lg" data-w="install">${tx`Try again`}</button>`; }
+  else if (job.stage === 'cancelled') { note = `<div class="note warn">${esc(tr(job.message) || tx`Cancelled. What was downloaded is kept.`)}</div>`; primary = `<button class="pri lg" data-w="install">${tx`Continue`}</button>`; }
   const tuning = job.stage === 'tuning' || (job.tune && TERMINAL.includes(job.stage) && job.tune.seen?.length);
-  const title = tuning ? `Finding the best settings` : `Downloading ${name}`;
-  const lead = tuning ? 'flagtune is timing a few ways to run the model on this computer and keeps the fastest. It takes a few minutes, once.'
-    : 'Feel free to do something else: the download continues while flagtune is open. Then it finds the best settings and starts.';
+  const title = tuning ? tx`Finding the best settings` : tx`Downloading ${name}`;
+  const lead = tuning ? tx`flagtune is timing a few ways to run the model on this computer and keeps the fastest. It takes a few minutes, once.`
+    : tx`Feel free to do something else: the download continues while flagtune is open. Then it finds the best settings and starts.`;
   return { body: `<div><h1>${title}</h1><p class="lead" style="margin-top:6px">${lead}</p></div>${note}${tuning ? jobTuneHtml(job) : jobDownloadHtml(job)}`,
-    bar: bar(primary, TERMINAL.includes(job.stage) ? `<button class="ghost" data-w="back">Choose another</button>` : '') };
+    bar: bar(primary, TERMINAL.includes(job.stage) ? `<button class="ghost" data-w="back">${tx`Choose another`}</button>` : '') };
 }
 function wReady() {
   const choice = currentChoice();
@@ -929,22 +931,22 @@ function wReady() {
   const mine = inst && run.model_id === inst.id;
   const summary = inst ? `<div class="card"><div style="display:flex;gap:12px;align-items:center">${face(inst.catalog_id, 'lg', run.state === 'running' && mine)}
       <div style="min-width:0;flex:1"><div style="font-weight:600;font-size:17px">${esc(shortName(inst.name))}</div><div class="sub">${[speedWord(inst.decode_tok_s), memoryWord(inst.context)].filter(Boolean).join(" · ")}</div></div>${leds(inst.decode_tok_s)}</div>
-      <div class="facts"><div><small>Writing speed</small><b>${tok(inst.decode_tok_s)} tok/s</b></div><div><small>Reading speed</small><b>${inst.prefill_tok_s ? nf0.format(inst.prefill_tok_s) : '–'} tok/s</b></div></div></div>` : '';
+      <div class="facts"><div><small>${tx`Writing speed`}</small><b>${tok(inst.decode_tok_s)} tok/s</b></div><div><small>${tx`Reading speed`}</small><b>${inst.prefill_tok_s ? nf0.format(inst.prefill_tok_s) : '–'} tok/s</b></div></div></div>` : '';
   if ((job && job.stage === 'starting') || (run.state === 'starting' && mine)) {
-    return { body: `<div class="hello">${spriteSvg({ sprite: faceOf(choice.id)[0], color: faceOf(choice.id)[1] }, 'ps-live')}<h1>Loading ${esc(shortName(choice.name))}</h1></div>${phaseHtml('The first time can take a minute…')}${summary}`,
-      bar: bar(`<button class="pri lg" disabled>Loading…</button>`) };
+    return { body: `<div class="hello">${spriteSvg({ sprite: faceOf(choice.id)[0], color: faceOf(choice.id)[1] }, 'ps-live')}<h1>${tx`Loading ${esc(shortName(choice.name))}`}</h1></div>${phaseHtml(tx`The first time can take a minute…`)}${summary}`,
+      bar: bar(`<button class="pri lg" disabled>${tx`Loading…`}</button>`) };
   }
-  if (run.state === 'running' && mine) return { body: `<div><h1>Ready.</h1><p class="lead" style="margin-top:6px">Your AI is running on this computer. Everything you write stays here.</p></div>${summary}`, bar: bar(`<button class="pri lg" data-w="chat">Open the chat</button>`) };
+  if (run.state === 'running' && mine) return { body: `<div><h1>${tx`Ready.`}</h1><p class="lead" style="margin-top:6px">${tx`Your AI is running on this computer. Everything you write stays here.`}</p></div>${summary}`, bar: bar(`<button class="pri lg" data-w="chat">${tx`Open the chat`}</button>`) };
   if (inst?.complete) {
-    const err = run.state === 'error' && mine ? `<div class="note bad"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '';
-    return { body: `<div><h1>Ready to start</h1></div>${err}${summary}`, bar: bar(`<button class="pri lg" data-w="start">Start and chat</button>`) };
+    const err = run.state === 'error' && mine ? `<div class="note bad"><b>${esc(tr(run.error))}</b><br>${md2(run.hint)}</div>` : '';
+    return { body: `<div><h1>${tx`Ready to start`}</h1></div>${err}${summary}`, bar: bar(`<button class="pri lg" data-w="start">${tx`Start and chat`}</button>`) };
   }
-  return { body: `<h1>Almost there</h1><p class="lead">The model has not finished installing yet.</p>`, bar: bar(`<button class="pri lg" data-w="tosetup">See the download</button>`) };
+  return { body: `<h1>${tx`Almost there`}</h1><p class="lead">${tx`The model has not finished installing yet.`}</p>`, bar: bar(`<button class="pri lg" data-w="tosetup">${tx`See the download`}</button>`) };
 }
 async function wizAction(a, el) {
   const choice = currentChoice();
   if (a === 'back') goStep('model');
-  else if (a === 'recheck') { await refresh(true); toast(S?.llama?.ok ? 'llama.cpp found' : 'llama.cpp still not found'); }
+  else if (a === 'recheck') { await refresh(true); toast(S?.llama?.ok ? tx`llama.cpp found` : tx`llama.cpp still not found`); }
   else if (a === 'tosetup') goStep('setup');
   else if (a === 'profile') { W.choice = choice; saveW(); goStep('profile'); }
   else if (a === 'own') finishWizard('#/models/add');
@@ -953,7 +955,7 @@ async function wizAction(a, el) {
     W.choice = choice; saveW();
     const inst = installedFor(choice);
     const id = inst?.complete && !inst.tuned
-      ? await startJob(`/api/models/${encodeURIComponent(inst.id)}/tune`, { preset: presetApi(W.preset), start: true }, 'Finding the best settings')
+      ? await startJob(`/api/models/${encodeURIComponent(inst.id)}/tune`, { preset: presetApi(W.preset), start: true }, tx`Finding the best settings`)
       : await startInstall(choice);
     if (id) { W.jobId = id; goStep('setup'); }
     el.disabled = false;
@@ -969,7 +971,7 @@ $('#v-onboard').addEventListener('click', (e) => {
   if (pr) { W.preset = pr.dataset.pp; saveW(); buzz(); render(); return; }
   const p = e.target.closest('[data-pick]');
   if (p) {
-    if (p.getAttribute('aria-disabled') === 'true') { toast('That one does not fit this machine'); return; }
+    if (p.getAttribute('aria-disabled') === 'true') { toast(tx`That one does not fit this machine`); return; }
     const m = MODELS.models.find(x => x.id === p.dataset.pick);
     const q = m.quants.find(x => x.quant === m.quant) || m.quants[0];
     W.choice = { id: m.id, quant: q.quant, context: q.context, name: m.name, grade: q.grade, download_gb: q.download_gb, preset_contexts: m.preset_contexts };
@@ -985,11 +987,11 @@ function defaultQuant(m) { return m.quants.find(x => x.quant === m.quant) || m.q
 function chosenQuant(m) { return m.quants.find(x => x.quant === QSEL[m.id]) || defaultQuant(m); }
 function quantHref(id, quant) { return `#/profile/install/${encodeURIComponent(id)}?quant=${encodeURIComponent(quant)}`; }
 function quantFit(q) {
-  if (q.grade === 'no') return 'does not fit this machine';
-  if (q.grade === 'tight') return 'tight fit';
-  if (q.status === 'full') return 'fits entirely';
-  if (q.status === 'partial') return 'GPU + RAM';
-  return 'fits';
+  if (q.grade === 'no') return tx`does not fit this machine`;
+  if (q.grade === 'tight') return tx`tight fit`;
+  if (q.status === 'full') return tx`fits entirely`;
+  if (q.status === 'partial') return tx`GPU + RAM`;
+  return tx`fits`;
 }
 function quantTrigger(id) { return [...document.querySelectorAll('[data-qbtn]')].find(b => b.dataset.qbtn === id) || null; }
 let QPOP = null; // {id, el, off}
@@ -1006,8 +1008,8 @@ function openQuant(id) {
   const sel = chosenQuant(m).quant;
   const el = document.createElement('div');
   el.className = 'qpop'; el.id = 'qpop'; el.setAttribute('role', 'menu');
-  el.setAttribute('aria-label', 'Sizes');
-  el.innerHTML = `<div class="qpop-h" aria-hidden="true">Smaller is lighter, larger is more precise</div>` + m.quants.map(q => {
+  el.setAttribute('aria-label', tx`Sizes`);
+  el.innerHTML = `<div class="qpop-h" aria-hidden="true">${tx`Smaller is lighter, larger is more precise`}</div>` + m.quants.map(q => {
     const off = q.grade === 'no';
     return `<button class="qopt" role="menuitemradio" aria-checked="${q.quant === sel}" data-q="${esc(q.quant)}" ${off ? 'disabled' : ''}>
       <span class="qmain"><span class="qname">${esc(q.quant)}</span><span class="qmeta">${gbn(q.download_gb)}<span class="qfit ${esc(q.grade)}">${esc(quantFit(q))}</span></span></span>
@@ -1069,16 +1071,16 @@ addEventListener('keydown', (e) => {
 });
 
 /* ---------- models ---------- */
-const jobVerb = (j) => j.stage === 'tuning' ? 'Finding the best settings for' : j.kind === 'agent' ? 'Preparing the agent' : j.kind === 'llama' ? 'Installing llama.cpp' : j.kind === 'export' || j.kind === 'import' ? 'Copying' : 'Downloading';
+const jobVerb = (j) => j.stage === 'tuning' ? tx`Finding the best settings for` : j.kind === 'agent' ? tx`Preparing the agent` : j.kind === 'llama' ? tx`Installing llama.cpp` : j.kind === 'export' || j.kind === 'import' ? tx`Copying` : tx`Downloading`;
 function libraryRow(m, run) {
   const mine = run.model_id === m.id ? run.state : null;
   let dot = '', chip = '', btn;
-  if (mine === 'running') { dot = 'ok'; chip = '<span class="chip ok">in use</span>'; btn = `<button class="pri" data-i="chat">Chat</button>`; }
-  else if (mine === 'starting') { dot = 'working'; chip = '<span class="chip">loading</span>'; btn = `<button class="ghost" data-i="stop">Stop</button>`; }
-  else if (!m.complete) { dot = 'warn'; chip = `<span class="chip warn">${m.bytes_total ? Math.floor(m.bytes_done * 100 / m.bytes_total) + '%' : 'incomplete'}</span>`; btn = m.source === 'catalog' ? `<button data-i="resume" data-id="${esc(m.id)}">Resume</button>` : ''; }
-  else { if (mine === 'error') { dot = 'bad'; chip = '<span class="chip bad">error</span>'; } btn = `<button data-i="start" data-id="${esc(m.id)}">Start</button>`; }
+  if (mine === 'running') { dot = 'ok'; chip = `<span class="chip ok">${tx`in use`}</span>`; btn = `<button class="pri" data-i="chat">${tx`Chat`}</button>`; }
+  else if (mine === 'starting') { dot = 'working'; chip = `<span class="chip">${tx`loading`}</span>`; btn = `<button class="ghost" data-i="stop">${tx`Stop`}</button>`; }
+  else if (!m.complete) { dot = 'warn'; chip = `<span class="chip warn">${m.bytes_total ? Math.floor(m.bytes_done * 100 / m.bytes_total) + '%' : tx`incomplete`}</span>`; btn = m.source === 'catalog' ? `<button data-i="resume" data-id="${esc(m.id)}">${tx`Resume`}</button>` : ''; }
+  else { if (mine === 'error') { dot = 'bad'; chip = `<span class="chip bad">${tx`error`}</span>`; } btn = `<button data-i="start" data-id="${esc(m.id)}">${tx`Start`}</button>`; }
   return `<div class="row press" data-open="${esc(m.id)}">${face(m.catalog_id, '', mine === 'running')}<span class="dot ${dot}"></span><div class="main"><div class="t">${esc(shortName(m.name))}</div>
-    <div class="sub">${[m.decode_tok_s ? speedWord(m.decode_tok_s) : m.complete && !m.tuned ? 'not tuned yet' : '', memoryWord(m.context), m.mmproj && 'reads photos', gb(m.bytes_total || 0)].filter(Boolean).join(' · ')}</div></div>${m.decode_tok_s ? leds(m.decode_tok_s, 10) : ''}${chip}<span class="btns">${btn}<button class="ghost icon-btn" data-open="${esc(m.id)}" title="More">${ICON.more}</button></span></div>`;
+    <div class="sub">${[m.decode_tok_s ? speedWord(m.decode_tok_s) : m.complete && !m.tuned ? tx`not tuned yet` : '', memoryWord(m.context), m.mmproj && tx`reads photos`, gb(m.bytes_total || 0)].filter(Boolean).join(' · ')}</div></div>${m.decode_tok_s ? leds(m.decode_tok_s, 10) : ''}${chip}<span class="btns">${btn}<button class="ghost icon-btn" data-open="${esc(m.id)}" title="${tx`More`}">${ICON.more}</button></span></div>`;
 }
 function renderModels() {
   if (!S) { patch('#library', LOADING); return; }
@@ -1086,52 +1088,52 @@ function renderModels() {
   const active = JOB && !TERMINAL.includes(JOB.stage) ? JOB : null;
   const runInst = (S.installed || []).find(m => m.id === run.model_id);
   let st;
-  if (run.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(run.name))} is on</span>`;
-  else if (run.state === 'starting') st = `<span class="dot working"></span><span>Loading ${esc(shortName(run.name))}…</span>`;
+  if (run.state === 'running') st = `<span class="dot ok"></span><span>${tx`${esc(shortName(run.name))} is on`}</span>`;
+  else if (run.state === 'starting') st = `<span class="dot working"></span><span>${tx`Loading ${esc(shortName(run.name))}…`}</span>`;
   else if (active) st = `<span class="dot working"></span><span>${jobVerb(active)}${['downloading', 'copying', 'moving'].includes(active.stage) && active.percent ? ' · ' + Math.floor(active.percent) + '%' : ''}</span>`;
-  else if (run.state === 'error') st = `<span class="dot bad"></span><span>The model did not start</span>`;
-  else st = `<span class="dot"></span><span>No model loaded</span>`;
+  else if (run.state === 'error') st = `<span class="dot bad"></span><span>${tx`The model did not start`}</span>`;
+  else st = `<span class="dot"></span><span>${tx`No model loaded`}</span>`;
   patch('#heroStatus', st);
   patch('#hwLine', esc(h.has_gpu ? `${(h.gpu_name || h.gpu_vendor || '').replace(/^NVIDIA (GeForce )?/, '')}${h.vram_total_mib ? ' · ' + nf0.format(h.vram_total_mib / 1024) + ' GB' : ''} · ${nf0.format(h.ram_total_mib / 1024)} GB RAM` : `CPU · ${nf0.format(h.ram_total_mib / 1024)} GB RAM`));
   const live = active?.stage === 'tuning' && active.tune?.best ? active.tune.best.tg : null;
-  patch('#heroReadout', run.state === 'running' && runInst?.decode_tok_s ? `<b>${tok(runInst.decode_tok_s)}</b><small>tok/s</small>` : live ? `<b>${tok(live)}</b><small>so far</small>` : '');
+  patch('#heroReadout', run.state === 'running' && runInst?.decode_tok_s ? `<b>${tok(runInst.decode_tok_s)}</b><small>tok/s</small>` : live ? `<b>${tok(live)}</b><small>${tx`so far`}</small>` : '');
   drawScene();
   patch('#homeJob', active ? `<a class="card row press" href="#/job/${esc(active.id)}" style="padding:14px 20px">
       <span class="dot working"></span><div class="main"><div class="t">${jobVerb(active)} ${esc(shortName(active.model?.name || ''))}</div>
-      <div class="meter ${active.stage === 'tuning' ? 'indet' : ''}" style="margin-top:8px"><i style="width:${active.percent || 0}%"></i></div></div><span class="chip acc">view</span></a>` : '');
+      <div class="meter ${active.stage === 'tuning' ? 'indet' : ''}" style="margin-top:8px"><i style="width:${active.percent || 0}%"></i></div></div><span class="chip acc">${tx`view`}</span></a>` : '');
   // the recommendation, only while it is not here yet
   const recInst = r && !r.error ? r.installed : null;
   if (r && !r.error && !(recInst && recInst.complete)) {
-    const label = 'Continue the download';
+    const label = tx`Continue the download`;
     const rm = (MODELS?.models || []).find(x => x.id === r.id);
     const rq = rm ? chosenQuant(rm) : null;
     const q = rq || { quant: r.quant, download_gb: r.download_gb, fit_text: r.fit_text, grade: 'ok' };
     const multi = !!rm && rm.quants.length > 1;
     const href = QSEL[r.id] ? quantHref(r.id, q.quant) : `#/profile/install/${esc(r.id)}`;
-    patch('#recCard', `<div class="card rec-card"><span class="eyebrow">best for this computer</span>
-      ${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(r.id)}" title="Other sizes" aria-label="Other sizes">${ICON.plus}</button>` : ''}
+    patch('#recCard', `<div class="card rec-card"><span class="eyebrow">${tx`best for this computer`}</span>
+      ${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(r.id)}" title="${tx`Other sizes`}" aria-label="${tx`Other sizes`}">${ICON.plus}</button>` : ''}
       <div class="head">${face(r.id, 'lg', false)}<div style="min-width:0;flex:1"><div style="font-weight:600;font-size:18px;letter-spacing:-.02em">${esc(shortName(r.name))}</div>
       <div class="sub" style="white-space:normal">${esc(q.grade === 'no' ? reasonFor(q) : fitText(q))} · ${memoryWord(presetContext(r))}</div></div></div>
-      <div class="actions">${active ? `<a class="btn pri lg" href="#/job/${esc(active.id)}">See the job</a>` : `${recInst && !recInst.complete ? `<button class="pri lg" data-i="resume" data-id="${esc(recInst.id)}">${label}</button>` : `<a class="btn pri lg" href="${href}">Install · ${gbn(q.download_gb)}</a>`}`}</div></div>`);
+      <div class="actions">${active ? `<a class="btn pri lg" href="#/job/${esc(active.id)}">${tx`See the job`}</a>` : `${recInst && !recInst.complete ? `<button class="pri lg" data-i="resume" data-id="${esc(recInst.id)}">${label}</button>` : `<a class="btn pri lg" href="${href}">${tx`Install · ${gbn(q.download_gb)}`}</a>`}`}</div></div>`);
   } else patch('#recCard', '');
   const list = S.installed || [];
-  patch('#library', list.length ? `<div class="card-h"><h2>Your models</h2></div>` + list.map(m => libraryRow(m, run)).join('')
-    + (run.state === 'error' && run.error ? `<div class="note bad" style="margin-top:8px"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '')
-    : emptyArt('No models yet. Install the recommended one above.', 'sprout'));
+  patch('#library', list.length ? `<div class="card-h"><h2>${tx`Your models`}</h2></div>` + list.map(m => libraryRow(m, run)).join('')
+    + (run.state === 'error' && run.error ? `<div class="note bad" style="margin-top:8px"><b>${esc(tr(run.error))}</b><br>${md2(run.hint)}</div>` : '')
+    : emptyArt(tx`No models yet. Install the recommended one above.`, 'sprout'));
   // the rest of the catalog, compact
   if (!MODELS) { patch('#catalog', LOADING); return; }
   if (MODELS.error) { patch('#catalog', `<div class="note bad">${esc(MODELS.error)}</div>`); return; }
   const have = new Set(list.map(m => m.catalog_id));
   const rest = MODELS.models.filter(m => !have.has(m.id) && !(m.recommended && r && !r.error));
   $('#catalog').hidden = !rest.length;
-  patch('#catalog', `<div class="card-h"><h2>More models</h2></div>` + rest.map(m => {
+  patch('#catalog', `<div class="card-h"><h2>${tx`More models`}</h2></div>` + rest.map(m => {
     const q = chosenQuant(m);
     const tags = q.grade === 'tight' ? tagHtml(['tight']) : q.grade === 'no' ? tagHtml(['nofit']) : '';
     const multi = m.quants.length > 1;
     const href = QSEL[m.id] ? quantHref(m.id, q.quant) : `#/profile/install/${esc(m.id)}`;
     return `<div class="row ${q.grade === 'no' ? 'nofit' : ''}">${face(m.id)}<div class="main"><div class="t">${esc(shortName(m.name))}</div>
       <div class="sub" title="${esc([q.quant, m.manual_note].filter(Boolean).join(' · '))}">${gbn(q.download_gb)} · ${esc(reasonFor(q))}</div></div>${tags}
-      <span class="btns">${q.grade === 'no' ? '' : `<a class="btn" href="${href}">Install</a>`}${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(m.id)}" title="Other sizes" aria-label="Other sizes">${ICON.plus}</button>` : ''}</span></div>`;
+      <span class="btns">${q.grade === 'no' ? '' : `<a class="btn" href="${href}">${tx`Install`}</a>`}${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(m.id)}" title="${tx`Other sizes`}" aria-label="${tx`Other sizes`}">${ICON.plus}</button>` : ''}</span></div>`;
   }).join(''));
 }
 async function homeAction(a, b) {
@@ -1144,7 +1146,7 @@ async function homeAction(a, b) {
     const choice = m ? { id: m.catalog_id, quant: m.quant, context: m.context, name: m.name, grade: m.grade || 'ok' }
       : { id: r.id, quant: r.quant, context: presetContext(r), name: r.name, grade: 'ok', download_gb: r.download_gb };
     const left = m && m.bytes_total ? gb(m.bytes_total - m.bytes_done) : gbn(choice.download_gb);
-    if (!confirm(`Download ${left}? You can cancel; what was downloaded is kept.`)) return;
+    if (!confirm(tx`Download ${left}? You can cancel; what was downloaded is kept.`)) return;
     const id = await startInstall(choice, m ? { context: m.context } : {});
     if (id) location.hash = '#/job/' + id;
   }
@@ -1209,31 +1211,31 @@ async function loadScan(force) {
   try { OWN.scan = await api('/api/scan' + (force ? '?refresh=1' : '')); } catch (e) { OWN.scan = { error: e.message, found: [] }; }
   OWN.scanning = false; render();
 }
-const fitWord = (f) => ({ full: 'fits on the GPU', partial: 'GPU + RAM', cpu: 'CPU only', no: 'does not fit' }[f] || '');
+const fitWord = (f) => ({ full: tx`fits on the GPU`, partial: tx`GPU + RAM`, cpu: tx`CPU only`, no: tx`does not fit` }[f] || '');
 const isRepo = (t) => /huggingface\.co\//i.test(t) || (/^[\w.-]+\/[\w.-]+$/.test(t) && !/\.gguf$/i.test(t));
 function renderAdd() {
   const sc = OWN.scan;
   let found;
-  if (OWN.scanning && !sc) found = phaseHtml('Looking for GGUFs in the usual folders…');
+  if (OWN.scanning && !sc) found = phaseHtml(tx`Looking for GGUFs in the usual folders…`);
   else if (!sc) found = '';
   else if (sc.error) found = `<div class="note bad">${esc(sc.error)}</div>`;
-  else if (!sc.found.length) found = emptyArt('No GGUF in ' + (sc.roots.length ? sc.roots.map(tilde).join(', ') : 'Downloads, the Hugging Face cache or LM Studio') + '.', 'ghost');
+  else if (!sc.found.length) found = emptyArt(tx`No GGUF in ` + (sc.roots.length ? sc.roots.map(tilde).join(', ') : tx`Downloads, the Hugging Face cache or LM Studio`) + '.', 'ghost');
   else found = sc.found.map(r => `<div class="row">${face(r.name)}<div class="main"><div class="t">${esc(r.label || r.name)}</div>
       <div class="sub">${esc(r.quant || 'gguf')} · ${gb(r.bytes)} · ${esc(tilde(r.dir))}</div></div>
-      ${r.registered ? '<span class="chip ok">added</span>' : `<button data-found="${esc(r.path)}">Add</button>`}</div>`).join('');
+      ${r.registered ? `<span class="chip ok">${tx`added`}</span>` : `<button data-found="${esc(r.path)}">${tx`Add`}</button>`}</div>`).join('');
   patch('#scanList', found);
   const hf = OWN.hf;
   let hl = '';
-  if (OWN.hfLoading) hl = phaseHtml('Reading the repository\'s files…');
+  if (OWN.hfLoading) hl = phaseHtml(tx`Reading the repository's files…`);
   else if (hf?.error) hl = `<div class="note bad" style="margin-top:10px">${esc(hf.error)}</div>`;
   else if (hf) {
-    if (!hf.groups.length) hl = '<div class="note warn" style="margin-top:10px">That repository has no .gguf files.</div>';
+    if (!hf.groups.length) hl = `<div class="note warn" style="margin-top:10px">${tx`That repository has no .gguf files.`}</div>`;
     else {
       const sel = hf.groups.find(g => g.key === OWN.hfSel) || null;
       hl = `<div class="pick" style="margin-top:10px;max-height:320px;overflow:auto">${hf.groups.map(g => `<button class="opt ${g.key === OWN.hfSel ? 'sel' : ''}" data-hf="${esc(g.key)}">
-          <span class="main"><span class="t mono" style="font-size:13px">${esc(g.quant)}${g.mtp ? ' · MTP' : ''} <span class="faint">· ${gb(g.size)}</span></span><span class="sub">${esc(fitWord(g.fit))}${g.installed ? ' · already downloaded' : ''}</span></span></button>`).join('')}</div>
-        <div class="inline" style="margin-top:8px">${hf.mmproj.length ? `<label class="check-l"><input type="checkbox" id="hfVision" ${OWN.hfVision ? 'checked' : ''}> vision (${gb(hf.mmproj[0].size)})</label>` : ''}<span class="grow" style="flex:1"></span>
-          <button class="pri" id="hfGet" ${sel ? '' : 'disabled'}>Download${sel ? ' ' + gb(sel.size + (OWN.hfVision && hf.mmproj[0] ? hf.mmproj[0].size : 0)) : ''}</button></div>`;
+          <span class="main"><span class="t mono" style="font-size:13px">${esc(g.quant)}${g.mtp ? ' · MTP' : ''} <span class="faint">· ${gb(g.size)}</span></span><span class="sub">${esc(fitWord(g.fit))}${g.installed ? tx` · already downloaded` : ''}</span></span></button>`).join('')}</div>
+        <div class="inline" style="margin-top:8px">${hf.mmproj.length ? `<label class="check-l"><input type="checkbox" id="hfVision" ${OWN.hfVision ? 'checked' : ''}> ${tx`vision (${gb(hf.mmproj[0].size)})`}</label>` : ''}<span class="grow" style="flex:1"></span>
+          <button class="pri" id="hfGet" ${sel ? '' : 'disabled'}>${tx`Download${sel ? ' ' + gb(sel.size + (OWN.hfVision && hf.mmproj[0] ? hf.mmproj[0].size : 0)) : ''}`}</button></div>`;
     }
   }
   patch('#hfList', hl);
@@ -1241,7 +1243,7 @@ function renderAdd() {
 async function addLocal(path) {
   try {
     const d = await act('/api/import/local', { path, mode: 'link' });
-    buzz(); toast(`${shortName(d.model.name)} added; the file stayed where it was`);
+    buzz(); toast(tx`${shortName(d.model.name)} added; the file stayed where it was`);
     $('#addInput').value = ''; OWN.scan = null; await refresh(); loadScan(true);
     location.hash = '#/models'; openSheet(d.model.id);
   } catch {}
@@ -1257,7 +1259,7 @@ async function loadHf(repo) {
 }
 function addGo() {
   const t = $('#addInput').value.trim();
-  if (!t) { toast('Paste the path of a .gguf file or a repository owner/name'); $('#addInput').focus(); return; }
+  if (!t) { toast(tx`Paste the path of a .gguf file or a repository owner/name`); $('#addInput').focus(); return; }
   if (isRepo(t)) loadHf(t); else { OWN.hf = null; renderAdd(); addLocal(t); }
 }
 $('#addGo').onclick = addGo;
@@ -1269,8 +1271,8 @@ $('#hfList').addEventListener('click', async (e) => {
   if (row) { OWN.hfSel = row.dataset.hf; renderAdd(); return; }
   if (e.target.closest('#hfGet')) {
     const g = OWN.hf.groups.find(x => x.key === OWN.hfSel); if (!g) return;
-    if (g.fit === 'no' && !confirm(`That file (${gb(g.size)}) probably does not fit this machine. Download it anyway?`)) return;
-    const id = await startJob('/api/import/hf', { repo: OWN.hf.repo, files: g.files, vision: OWN.hfVision, start: g.fit === 'full' || g.fit === 'partial' }, `Downloading ${g.label}`);
+    if (g.fit === 'no' && !confirm(tx`That file (${gb(g.size)}) probably does not fit this machine. Download it anyway?`)) return;
+    const id = await startJob('/api/import/hf', { repo: OWN.hf.repo, files: g.files, vision: OWN.hfVision, start: g.fit === 'full' || g.fit === 'partial' }, tx`Downloading ${g.label}`);
     if (id) location.hash = '#/job/' + id;
   }
 });
@@ -1279,24 +1281,24 @@ $('#hfList').addEventListener('change', (e) => { if (e.target.id === 'hfVision')
 /* ---------- job page ---------- */
 function renderJobPage() {
   const j = JOB;
-  if (!j) { patch('#jobPage', `<h1 style="font-size:22px">Job</h1>${phaseHtml('Connecting…')}`); return; }
+  if (!j) { patch('#jobPage', `<h1 style="font-size:22px">${tx`Job`}</h1>${phaseHtml(tx`Connecting…`)}`); return; }
   const name = j.model ? shortName(j.model.name || '') : '';
   let main;
   if (j.stage === 'tuning' || (j.tune && TERMINAL.includes(j.stage) && !j.dry_run && j.tune.seen.length)) main = jobTuneHtml(j);
   else if (!TERMINAL.includes(j.stage)) main = jobDownloadHtml(j);
-  else main = `<div class="card">${j.dest ? `<div class="path">${esc(j.dest)}</div>` : ''}<details class="disc" ${j.dest ? '' : 'style="border:0;margin:0;padding:0"'}><summary>Log</summary><pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
+  else main = `<div class="card">${j.dest ? `<div class="path">${esc(j.dest)}</div>` : ''}<details class="disc" ${j.dest ? '' : 'style="border:0;margin:0;padding:0"'}><summary>${tx`Log`}</summary><pre class="log">${esc((j.log_tail || []).join('\n'))}</pre></details></div>`;
   let note = '';
-  if (j.stage === 'error') note = `<div class="note bad"><b>${esc(j.error)}</b><br>${md2(j.hint)}</div>`;
-  else if (j.stage === 'cancelled') note = `<div class="note warn">${esc(j.message)}</div>`;
+  if (j.stage === 'error') note = `<div class="note bad"><b>${esc(tr(j.error))}</b><br>${md2(j.hint)}</div>`;
+  else if (j.stage === 'cancelled') note = `<div class="note warn">${esc(tr(j.message))}</div>`;
   else if (j.stage === 'done') note = `<div class="note ok">${md2(j.message)}</div>`;
   let btns;
   const canRetry = ['install', 'hf', 'tune', 'llama', 'agent'].includes(j.kind);
-  if (!TERMINAL.includes(j.stage)) btns = `<button class="danger lg" data-j="cancel">Cancel</button>`;
-  else if (j.stage === 'done' && (j.start || j.kind === 'agent') && !j.dry_run) btns = `<button class="pri lg" data-j="chat">Chat</button>`;
-  else if (j.stage === 'done') btns = `<button class="pri lg" data-j="models">See the models</button>`;
-  else btns = `${canRetry ? `<button class="pri lg" data-j="retry">${j.stage === 'cancelled' ? 'Continue' : 'Try again'}</button>` : ''}<button class="ghost" data-j="models">Back</button>`;
-  const title = j.stage === 'tuning' ? 'Finding the best settings' : { llama: 'Installing llama.cpp', agent: 'Preparing the agent', tune: 'Find the best settings', import: 'Copying', export: 'Copying out', hf: 'Downloading from Hugging Face' }[j.kind] || 'Install';
-  patch('#jobPage', `<div><span class="eyebrow">job</span><h1 style="font-size:24px;margin-top:8px">${title}</h1>${name ? `<div class="sub">${esc(name)}</div>` : ''}</div>${note}${main}<div class="actions" style="margin-top:0">${btns}</div>`);
+  if (!TERMINAL.includes(j.stage)) btns = `<button class="danger lg" data-j="cancel">${tx`Cancel`}</button>`;
+  else if (j.stage === 'done' && (j.start || j.kind === 'agent') && !j.dry_run) btns = `<button class="pri lg" data-j="chat">${tx`Chat`}</button>`;
+  else if (j.stage === 'done') btns = `<button class="pri lg" data-j="models">${tx`See the models`}</button>`;
+  else btns = `${canRetry ? `<button class="pri lg" data-j="retry">${j.stage === 'cancelled' ? tx`Continue` : tx`Try again`}</button>` : ''}<button class="ghost" data-j="models">${tx`Back`}</button>`;
+  const title = j.stage === 'tuning' ? tx`Finding the best settings` : { llama: tx`Installing llama.cpp`, agent: tx`Preparing the agent`, tune: tx`Find the best settings`, import: tx`Copying`, export: tx`Copying out`, hf: tx`Downloading from Hugging Face` }[j.kind] || tx`Install`;
+  patch('#jobPage', `<div><span class="eyebrow">${tx`job`}</span><h1 style="font-size:24px;margin-top:8px">${title}</h1>${name ? `<div class="sub">${esc(name)}</div>` : ''}</div>${note}${main}<div class="actions" style="margin-top:0">${btns}</div>`);
   paintTune();
 }
 $('#v-job').addEventListener('click', async (e) => {
@@ -1324,11 +1326,11 @@ function openSheet(id) {
   SHEET = { id, preset: presetDef(m.preset || W?.preset || 'balanced').id, info: null };
   $('#sheetCard').innerHTML = `<div class="sh-pad"><div class="sh-head" id="shHead"></div><div id="shBody"></div>
     <div class="sh-sec" id="shTune"></div>
-    <div class="sh-sec"><details class="disc" style="border:0;margin:0;padding:0"><summary>Use outside flagtune</summary><div id="shCmd" style="margin-top:8px">${LOADING}</div><div class="dl" id="shDl"></div><div id="shFiles"></div></details></div>
+    <div class="sh-sec"><details class="disc" style="border:0;margin:0;padding:0"><summary>${tx`Use outside flagtune`}</summary><div id="shCmd" style="margin-top:8px">${LOADING}</div><div class="dl" id="shDl"></div><div id="shFiles"></div></details></div>
     <div class="actions" style="margin-top:0" id="shDanger"></div></div>`;
   $('#sheet').hidden = false; document.body.style.overflow = 'hidden';
   renderSheet();
-  api('/api/models/' + encodeURIComponent(id) + '/export').then(d => { if (SHEET?.id === id) { SHEET.info = d; renderSheet(); } }).catch(() => { if (SHEET?.id === id) patch('#shCmd', '<div class="sub">No command: the download has not finished.</div>'); });
+  api('/api/models/' + encodeURIComponent(id) + '/export').then(d => { if (SHEET?.id === id) { SHEET.info = d; renderSheet(); } }).catch(() => { if (SHEET?.id === id) patch('#shCmd', `<div class="sub">${tx`No command: the download has not finished.`}</div>`); });
 }
 function closeSheet() { SHEET = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
 function renderSheet() {
@@ -1337,31 +1339,31 @@ function renderSheet() {
   if (!m) { closeSheet(); return; }
   const run = S.running, mine = run.model_id === m.id ? run.state : null;
   patch('#shHead', `${face(m.catalog_id, 'lg', mine === 'running')}<div class="main"><div class="t">${esc(shortName(m.name))}</div>
-    <div class="sub">${esc(m.quant || 'gguf')} · ${gb(m.bytes_total || 0)}${m.linked ? ' · your file' : ''}</div></div>
-    <button class="ghost icon-btn" data-s="close" title="Close">${ICON.x}</button>`);
-  const err = mine === 'error' ? `<div class="note bad"><b>${esc(run.error)}</b><br>${md2(run.hint)}</div>` : '';
+    <div class="sub">${esc(m.quant || 'gguf')} · ${gb(m.bytes_total || 0)}${m.linked ? tx` · your file` : ''}</div></div>
+    <button class="ghost icon-btn" data-s="close" title="${tx`Close`}">${ICON.x}</button>`);
+  const err = mine === 'error' ? `<div class="note bad"><b>${esc(tr(run.error))}</b><br>${md2(run.hint)}</div>` : '';
   let primary;
-  if (!m.complete) primary = '<span class="sub">Download incomplete.</span>';
-  else if (mine === 'running') primary = `<button class="pri" data-s="chat">Chat</button><button data-s="stop">Stop</button>`;
-  else if (mine === 'starting') primary = `<button disabled>Loading…</button><button class="ghost" data-s="stop">Stop</button>`;
-  else primary = `<button class="pri" data-s="start">Start</button>`;
-  patch('#shBody', `${err}<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${leds(m.decode_tok_s)}<span class="sub">${m.decode_tok_s ? `${tok(m.decode_tok_s)} tok/s writing · ${nf0.format(m.prefill_tok_s || 0)} reading` : 'speed not measured yet'}</span></div>
-    <div class="facts"><div><small>Memory</small><b title="${kctx(m.context)} tokens of context">~${pages(m.context || 0)} pages</b></div><div><small>Where it runs</small><b>${m.fit_status === 'full' ? 'GPU' : m.fit_status === 'partial' ? 'GPU + RAM' : m.fit_status === 'cpu' ? 'CPU' : m.fit_status === 'no' ? 'does not fit' : '–'}</b></div></div>
+  if (!m.complete) primary = `<span class="sub">${tx`Download incomplete.`}</span>`;
+  else if (mine === 'running') primary = `<button class="pri" data-s="chat">${tx`Chat`}</button><button data-s="stop">${tx`Stop`}</button>`;
+  else if (mine === 'starting') primary = `<button disabled>${tx`Loading…`}</button><button class="ghost" data-s="stop">${tx`Stop`}</button>`;
+  else primary = `<button class="pri" data-s="start">${tx`Start`}</button>`;
+  patch('#shBody', `${err}<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${leds(m.decode_tok_s)}<span class="sub">${m.decode_tok_s ? tx`${tok(m.decode_tok_s)} tok/s writing · ${nf0.format(m.prefill_tok_s || 0)} reading` : tx`speed not measured yet`}</span></div>
+    <div class="facts"><div><small>${tx`Memory`}</small><b title="${tx`${kctx(m.context)} tokens of context`}">${tx`~${pages(m.context || 0)} pages</b>`}</div><div><small>${tx`Where it runs`}</small><b>${m.fit_status === 'full' ? 'GPU' : m.fit_status === 'partial' ? tx`GPU + RAM` : m.fit_status === 'cpu' ? 'CPU' : m.fit_status === 'no' ? tx`does not fit` : '–'}</b></div></div>
     <div class="actions">${primary}</div>`);
   const tuning = JOB && !TERMINAL.includes(JOB.stage) && JOB.target === m.id;
-  patch('#shTune', !m.complete ? '' : tuning ? `<a class="btn" href="#/job/${esc(JOB.id)}">See the running tune</a>`
-    : `<div class="card-h" style="margin:0"><h2>${m.tuned ? 'Speed or memory' : 'Make it faster'}</h2></div>
-      <div class="inline"><span class="sub" style="flex:1">${m.tuned ? `Set to <b>${presetDef(m.preset).label}</b>` : 'flagtune has not looked for the best settings yet.'}</span>
-      <button class="${m.tuned ? '' : 'pri'}" data-s="tune" ${S.llama.ok ? '' : 'disabled title="llama.cpp not found"'}>${m.tuned ? 'Change' : 'Find the best settings'}</button></div>`);
+  patch('#shTune', !m.complete ? '' : tuning ? `<a class="btn" href="#/job/${esc(JOB.id)}">${tx`See the running tune`}</a>`
+    : `<div class="card-h" style="margin:0"><h2>${m.tuned ? tx`Speed or memory` : tx`Make it faster`}</h2></div>
+      <div class="inline"><span class="sub" style="flex:1">${m.tuned ? `${tx`Set to <b>${presetDef(m.preset).label}</b>`}` : tx`flagtune has not looked for the best settings yet.`}</span>
+      <button class="${m.tuned ? '' : 'pri'}" data-s="tune" ${S.llama.ok ? '' : 'disabled title="llama.cpp not found"'}>${m.tuned ? tx`Change` : tx`Find the best settings`}</button></div>`);
   const info = SHEET.info;
   if (info) {
-    patch('#shCmd', codeBlock(info.command, 'Copy the command'));
+    patch('#shCmd', codeBlock(info.command, tx`Copy the command`));
     const base = '/api/models/' + encodeURIComponent(m.id);
     patch('#shDl', `<a class="btn" href='${base}/export/run.sh' download>${ICON.dl}run.sh</a><a class="btn" href='${base}/export/Modelfile' download>${ICON.dl}Modelfile</a>
-      ${m.complete ? `<a class="btn" href='${base}.tar' download title="Weights, run.sh, Modelfile and profile">${ICON.dl}Everything (.tar)</a>` : ''}`);
+      ${m.complete ? `<a class="btn" href='${base}.tar' download title="${tx`Weights, run.sh, Modelfile and profile`}">${tx`${ICON.dl}Everything (.tar)`}</a>` : ''}`);
   }
   patch('#shFiles', (m.paths || []).map(p => `<div class="path" style="margin-top:8px">${esc(p)}</div>`).join(''));
-  patch('#shDanger', `<span class="grow" style="flex:1"></span><button class="ghost danger" data-s="remove">${m.linked ? 'Remove from the list' : 'Delete'}</button>`);
+  patch('#shDanger', `<span class="grow" style="flex:1"></span><button class="ghost danger" data-s="remove">${m.linked ? tx`Remove from the list` : tx`Delete`}</button>`);
 }
 $('#sheet').addEventListener('click', async (e) => {
   if (e.target === $('#sheet')) { closeSheet(); return; }
@@ -1399,23 +1401,23 @@ function profileTarget() {
 }
 function renderProfile() {
   const t = profileTarget();
-  if (!t) { patch('#profilePage', `<a href="#/models" class="sub">← Models</a>${emptyArt('That model is no longer here.', 'ghost')}`); return; }
+  if (!t) { patch('#profilePage', `<a href="#/models" class="sub">${tx`← Models`}</a>${emptyArt(tx`That model is no longer here.`, 'ghost')}`); return; }
   if (t.loading) { patch('#profilePage', LOADING); return; }
   const key = location.hash;
   if (!PROF || PROF.key !== key) PROF = { key, preset: presetDef(t.preset || W?.preset || 'balanced').id };
   const p = presetDef(PROF.preset);
   const tight = t.mode === 'install' && t.q.grade === 'tight';
   const multi = t.mode === 'install' && t.model.quants.length > 1;
-  const primary = t.mode === 'tune' ? `Use ${p.label}` : `Download and prepare · ${gbn(t.q.download_gb)}`;
-  patch('#profilePage', `<div><a href="#/models" class="sub">← Models</a>
+  const primary = t.mode === 'tune' ? tx`Use ${p.label}` : tx`Download and prepare · ${gbn(t.q.download_gb)}`;
+  patch('#profilePage', `<div><a href="#/models" class="sub">${tx`← Models`}</a>
       <div style="display:flex;gap:12px;align-items:center;margin-top:12px">${face(t.face, 'lg', false)}<div style="min-width:0"><span class="eyebrow">${esc(shortName(t.name))}</span>
-      <h1 style="font-size:24px;margin-top:6px">What matters most to you?</h1>
-      ${t.mode === 'install' ? `<div class="inline" style="margin-top:5px;gap:5px"><span class="sub" title="${esc(t.q.quant)}">${gbn(t.q.download_gb)} · ${esc(reasonFor(t.q))}</span>${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(t.id)}" title="Other sizes" aria-label="Other sizes">${ICON.plus}</button>` : ''}</div>` : ''}</div></div>
-      <p class="mut" style="margin:10px 0 0">flagtune then finds the best settings for this computer. It takes a few minutes, and you can change it later.</p></div>
+      <h1 style="font-size:24px;margin-top:6px">${tx`What matters most to you?`}</h1>
+      ${t.mode === 'install' ? `<div class="inline" style="margin-top:5px;gap:5px"><span class="sub" title="${esc(t.q.quant)}">${gbn(t.q.download_gb)} · ${esc(reasonFor(t.q))}</span>${multi ? `<button class="ghost icon-btn qbtn" data-qbtn="${esc(t.id)}" title="${tx`Other sizes`}" aria-label="${tx`Other sizes`}">${ICON.plus}</button>` : ''}</div>` : ''}</div></div>
+      <p class="mut" style="margin:10px 0 0">${tx`flagtune then finds the best settings for this computer. It takes a few minutes, and you can change it later.`}</p></div>
     ${profileCards(t.choice, PROF.preset)}
     ${t.mode === 'install' ? photoOption(t.id) : ''}
-    ${tight ? '<div class="note warn">Fits with little room to spare: it will not start by itself after the download.</div>' : ''}
-    ${t.mode === 'tune' && S?.running?.state === 'running' ? '<div class="sub">The model in use stops while flagtune measures.</div>' : ''}
+    ${tight ? `<div class="note warn">${tx`Fits with little room to spare: it will not start by itself after the download.`}</div>` : ''}
+    ${t.mode === 'tune' && S?.running?.state === 'running' ? `<div class="sub">${tx`The model in use stops while flagtune measures.`}</div>` : ''}
     <div class="actions" style="margin-top:0"><button class="pri lg" data-prof="go">${primary}</button></div>`);
 }
 $('#v-profile').addEventListener('click', async (e) => {
@@ -1425,7 +1427,7 @@ $('#v-profile').addEventListener('click', async (e) => {
   const t = profileTarget(); if (!t || t.loading) return;
   b.disabled = true;
   let id;
-  if (t.mode === 'tune') id = await startJob(`/api/models/${encodeURIComponent(t.id)}/tune`, { preset: presetApi(PROF.preset), start: true }, `Finding the best ${presetDef(PROF.preset).label.toLowerCase()} settings for ${shortName(t.name)}`);
+  if (t.mode === 'tune') id = await startJob(`/api/models/${encodeURIComponent(t.id)}/tune`, { preset: presetApi(PROF.preset), start: true }, tx`Finding the best ${presetDef(PROF.preset).label.toLowerCase()} settings for ${shortName(t.name)}`);
   else id = await startInstall(t.choice, { preset: presetApi(PROF.preset) });
   b.disabled = false;
   if (id) location.hash = '#/job/' + id;
@@ -1433,18 +1435,18 @@ $('#v-profile').addEventListener('click', async (e) => {
 
 /* ---------- connect other apps ---------- */
 let CONN = null;
-const SNIP_LABEL = { env: 'Variables', curl: 'curl', python: 'Python', opencode: 'OpenCode', aider: 'aider' };
+const SNIP_LABEL = { env: tx`Variables`, curl: 'curl', python: 'Python', opencode: 'OpenCode', aider: 'aider' };
 async function loadConnect() { try { CONN = await api('/api/connect'); render(); } catch (e) { CONN = { error: e.message }; render(); } }
 function renderConnect() {
   if (!CONN) { patch('#connHero', LOADING); return; }
   if (CONN.error) { patch('#connHero', `<div class="note bad">${esc(CONN.error)}</div>`); return; }
   const tab = store.get(KEY_SNIP, 'env');
-  patch('#connHero', `<div class="urlbox"><code>${esc(CONN.base_url)}</code><button data-copy="${esc(CONN.base_url)}">${ICON.copy}Copy</button></div>
-    <div class="sub" style="white-space:normal">${CONN.key_required ? 'Needs the key set in FLAGTUNE_API_KEY.' : 'No key: any text works.'}${CONN.autoload ? ' Loads the requested model on demand.' : ''}</div>
-    <div class="idlist">${CONN.models.length ? CONN.models.map(m => `<button data-copy="${esc(m.id)}" title="${esc(m.name)}">${esc(m.id)}</button>`).join('') : '<span class="sub">No model ready yet.</span>'}</div>`);
+  patch('#connHero', `<div class="urlbox"><code>${esc(CONN.base_url)}</code><button data-copy="${esc(CONN.base_url)}">${tx`${ICON.copy}Copy`}</button></div>
+    <div class="sub" style="white-space:normal">${CONN.key_required ? tx`Needs the key set in FLAGTUNE_API_KEY.` : tx`No key: any text works.`}${CONN.autoload ? tx` Loads the requested model on demand.` : ''}</div>
+    <div class="idlist">${CONN.models.length ? CONN.models.map(m => `<button data-copy="${esc(m.id)}" title="${esc(m.name)}">${esc(m.id)}</button>`).join('') : `<span class="sub">${tx`No model ready yet.`}</span>`}</div>`);
   patch('#snipSeg', CONN.snippets.map(s => `<button data-snip="${s.id}" class="${s.id === tab ? 'on' : ''}">${SNIP_LABEL[s.id] || s.id}</button>`).join(''));
   const s = CONN.snippets.find(x => x.id === tab) || CONN.snippets[0];
-  patch('#snipBody', `<p class="sub" style="margin:12px 0 0;white-space:normal">${esc(s.title)}</p>${codeBlock(s.text)}`);
+  patch('#snipBody', `<p class="sub" style="margin:12px 0 0;white-space:normal">${esc(tr(s.title))}</p>${codeBlock(s.text)}`);
   const host = location.hostname, port = location.port || '80';
   const hostArg = host === '127.0.0.1' || host === 'localhost' ? '' : ` --host ${/^100\./.test(host) || /tail|desktop/.test(host) ? 'tailscale' : '0.0.0.0'}`;
   const first = CONN.models[0]?.id || '';
@@ -1485,7 +1487,7 @@ async function loadChats() {
 }
 function dayOf(at) {
   const day = 86400000, start = new Date().setHours(0, 0, 0, 0), t = at * 1000;
-  return t >= start ? 'Today' : t >= start - day ? 'Yesterday' : t >= start - 7 * day ? 'This week' : t >= start - 30 * day ? 'This month' : new Date(t).toLocaleDateString('en', { month: 'long', year: 'numeric' });
+  return t >= start ? tx`Today` : t >= start - day ? tx`Yesterday` : t >= start - 7 * day ? tx`This week` : t >= start - 30 * day ? tx`This month` : new Date(t).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
 }
 function renderChats() {
   if ($('#chatList .conv input')) return;  // renaming: leave the field alone
@@ -1493,8 +1495,8 @@ function renderChats() {
   let day = '';
   patch('#chatList', CHATS.map(c => {
     const d = dayOf(c.updated), head = d !== day ? `<div class="day">${d}</div>` : ''; day = d;
-    return `${head}<div class="conv ${c.id === CHAT.id ? 'on' : ''}" data-id="${esc(c.id)}"><a href="#/chat/${esc(c.id)}" title="${esc(c.title)}">${esc(c.title)}</a><button class="ghost icon-btn" data-convmenu aria-label="Options for ${esc(c.title)}">${ICON.more}</button></div>`;
-  }).join('') || `<p class="faint" style="padding:8px">${$('#chatFind').value ? 'No chat has those words.' : 'Your conversations will be kept here.'}</p>`);
+    return `${head}<div class="conv ${c.id === CHAT.id ? 'on' : ''}" data-id="${esc(c.id)}"><a href="#/chat/${esc(c.id)}" title="${esc(c.title)}">${esc(c.title)}</a><button class="ghost icon-btn" data-convmenu aria-label="${tx`Options for ${esc(c.title)}`}">${ICON.more}</button></div>`;
+  }).join('') || `<p class="faint" style="padding:8px">${$('#chatFind').value ? tx`No chat has those words.` : tx`Your conversations will be kept here.`}</p>`);
 }
 const drawer = (open) => { document.body.classList.toggle('drawer', open); if (open) loadChats(); };
 
@@ -1503,7 +1505,7 @@ let saving = Promise.resolve();
 function saveChat(chat) {
   if (!chat.messages.length) return saving;
   if (!chat.id) { chat.id = freshId(); if (chat === CHAT && view() === 'chat') history.replaceState(null, '', '#/chat/' + chat.id); }
-  if (!chat.title) { const m = chat.messages[0]; chat.title = (m.content || m.atts?.[0]?.name || 'New chat').replace(/\s+/g, ' ').trim().slice(0, 60); }
+  if (!chat.title) { const m = chat.messages[0]; chat.title = (m.content || m.atts?.[0]?.name || tx`New chat`).replace(/\s+/g, ' ').trim().slice(0, 60); }
   saving = saving.then(async () => {
     if (chat.deleted) return;
     const body = () => ({ title: chat.title, rev: chat.rev, mode: chat.mode, messages: chat.messages });
@@ -1513,10 +1515,10 @@ function saveChat(chat) {
       chat.id = freshId(); chat.rev = 0; chat.title = chat.title.slice(0, 50) + ' (copy)';
       chat.rev = (await api('/api/chats/' + chat.id, body())).rev;
       if (chat === CHAT && view() === 'chat') history.replaceState(null, '', '#/chat/' + chat.id);
-      toast('This chat changed on another device, so this one was kept as a copy', 5000);
+      toast(tx`This chat changed on another device, so this one was kept as a copy`, 5000);
     }
     loadChats();
-  }).catch(e => toast('This chat was not saved: ' + e.message, 6000));
+  }).catch(e => toast(tx`This chat was not saved: ` + e.message, 6000));
   return saving;
 }
 function resetComposer() { webSearchOn = false; EDIT = null; ATTS = []; hush(); renderAtts(); }
@@ -1540,19 +1542,19 @@ async function openChat(id) {
     if (AG.on !== agent) { AG.on = agent; store.set(KEY_AGENT, agent); }
     drawer(false); renderLog(); renderChat(); renderChats();
     $('#msgs').scrollTop = $('#msgs').scrollHeight;
-  } catch (e) { toast(e.status === 404 ? 'That chat was deleted' : e.message); newConversation(false); }
+  } catch (e) { toast(e.status === 404 ? tx`That chat was deleted` : e.message); newConversation(false); }
 }
 async function deleteChat(id) {
   let copy;
   try { copy = await api('/api/chats/' + id); await api(`/api/chats/${id}/delete`, {}); } catch (e) { toast(e.message, 6000); return; }
   if (CHAT.id === id) { CHAT.deleted = true; newConversation(false); }
   await loadChats();
-  toast('Chat deleted', 7000, { label: 'Undo', run: async () => { await api('/api/chats/' + id, { ...copy, rev: 0 }).catch(e => toast(e.message)); loadChats(); } });
+  toast(tx`Chat deleted`, 7000, { label: tx`Undo`, run: async () => { await api('/api/chats/' + id, { ...copy, rev: 0 }).catch(e => toast(e.message)); loadChats(); } });
 }
 function renameChat(id) {
   const row = $(`#chatList [data-id="${id}"]`), chat = CHATS.find(c => c.id === id); if (!row || !chat) return;
   $('#chatList')._html = null;
-  row.innerHTML = `<input type="text" maxlength="120" aria-label="Name of this chat">`;
+  row.innerHTML = `<input type="text" maxlength="120" aria-label="${tx`Name of this chat`}">`;
   const field = row.firstChild; field.value = chat.title; field.focus(); field.select();
   let over = false;
   const end = async (keep) => {
@@ -1575,13 +1577,13 @@ function saveAs(name, text, type = 'text/plain') {
 async function exportChat(id) {
   try {
     const d = await api('/api/chats/' + id);
-    saveAs(d.title + '.md', `# ${d.title}\n\n` + d.messages.map(m => `**${m.role === 'user' ? 'You' : 'AI'}:**${(m.atts || []).map(a => ` _[${a.name}]_`).join('')}\n\n${m.content}`).join('\n\n---\n\n') + '\n', 'text/markdown');
+    saveAs(d.title + '.md', `# ${d.title}\n\n` + d.messages.map(m => `**${m.role === 'user' ? tx`You` : 'AI'}:**${(m.atts || []).map(a => ` _[${a.name}]_`).join('')}\n\n${m.content}`).join('\n\n---\n\n') + '\n', 'text/markdown');
   } catch (e) { toast(e.message); }
 }
 $('#chatList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-convmenu]'); if (!b) return;
   const id = b.closest('.conv').dataset.id;
-  popMenu(b, [['Rename', () => renameChat(id)], ['Save as a file', () => exportChat(id)], null, ['Delete', () => deleteChat(id), 'danger']]);
+  popMenu(b, [[tx`Rename`, () => renameChat(id)], [tx`Save as a file`, () => exportChat(id)], null, [tx`Delete`, () => deleteChat(id), 'danger']]);
 });
 let findTimer; $('#chatFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(loadChats, 180); });
 $('#sideOpen').onclick = () => drawer(true);
@@ -1630,14 +1632,14 @@ function userHtml(m) {
   const atts = (m.atts || []).map(a => a.type === 'image' && /^data:image\//.test(a.url) ? `<span class="att"><img src="${esc(a.url)}" alt="${esc(a.name)}"></span>` : `<span class="att">${ICON.file}<span class="nm">${esc(a.name)}</span></span>`).join('');
   return (atts ? `<div class="atts">${atts}</div>` : '') + (m.content ? `<div class="plain">${esc(m.content)}</div>` : '');
 }
-const thinkHtml = (text, live) => text ? `<details class="think" ${live ? 'open' : ''}><summary>${live ? 'Thinking…' : 'How it got there'}</summary><div class="thought">${esc(text)}</div></details>` : '';
+const thinkHtml = (text, live) => text ? `<details class="think" ${live ? 'open' : ''}><summary>${live ? tx`Thinking…` : tx`How it got there`}</summary><div class="thought">${esc(text)}</div></details>` : '';
 function sourcesHtml(sources) {
   const links = (sources || []).filter(s => /^https?:/i.test(s.url)).map(({ title, url }, i) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">[${i + 1}] ${esc(title)}</a></li>`).join('');
-  return links ? `<details class="meta"><summary>Web sources</summary><ol>${links}</ol></details>` : '<div class="meta">Web search returned no sources.</div>';
+  return links ? `<details class="meta"><summary>${tx`Web sources`}</summary><ol>${links}</ol></details>` : `<div class="meta">${tx`Web search returned no sources.`}</div>`;
 }
 function answerHtml(m) {
-  return thinkHtml(m.reasoning) + (m.content ? `<div class="md">${markdown(m.content)}</div>` : '<span class="faint">(no answer)</span>')
-    + (m.sources ? sourcesHtml(m.sources) : '') + (m.cut === 'length' ? '<div class="stopnote">The answer reached its length limit. <button data-m="more">Keep going</button></div>' : m.cut === 'stop' ? '<div class="stopnote">Stopped.</div>' : '');
+  return thinkHtml(m.reasoning) + (m.content ? `<div class="md">${markdown(m.content)}</div>` : `<span class="faint">${tx`(no answer)`}</span>`)
+    + (m.sources ? sourcesHtml(m.sources) : '') + (m.cut === 'length' ? `<div class="stopnote">${tx`The answer reached its length limit.`} <button data-m="more">${tx`Keep going`}</button></div>` : m.cut === 'stop' ? `<div class="stopnote">${tx`Stopped.`}</div>` : '');
 }
 /** Buttons under a message; `i` is its place in the conversation. */
 function setActions(row, i, reopened = false) {
@@ -1645,8 +1647,8 @@ function setActions(row, i, reopened = false) {
   row.dataset.i = i; row.querySelector('.acts')?.remove();
   const last = i === CHAT.messages.length - 1, b = (a, icon, label) => `<button class="ghost" data-m="${a}" title="${label}" aria-label="${label}">${icon}</button>`;
   const agent = CHAT.mode === 'agent';
-  row.insertAdjacentHTML('beforeend', `<div class="acts">${b('copy', ICON.copy, 'Copy')}${m.role === 'user' ? (agent ? '' : b('edit', ICON.pen, 'Edit') + (last && reopened ? b('retry', ICON.retry, 'Ask again') : ''))
-    : ('speechSynthesis' in window ? b('speak', ICON.sound, 'Listen') : '') + (last && !agent ? b('retry', ICON.retry, 'Try again') : '')}${m.speed ? `<span class="meta" style="margin:0;align-self:center" title="${tok(m.speed)} tokens a second">${tok(m.speed)} tok/s</span>` : ''}</div>`);
+  row.insertAdjacentHTML('beforeend', `<div class="acts">${b('copy', ICON.copy, tx`Copy`)}${m.role === 'user' ? (agent ? '' : b('edit', ICON.pen, tx`Edit`) + (last && reopened ? b('retry', ICON.retry, tx`Ask again`) : ''))
+    : ('speechSynthesis' in window ? b('speak', ICON.sound, tx`Listen`) : '') + (last && !agent ? b('retry', ICON.retry, tx`Try again`) : '')}${m.speed ? `<span class="meta" style="margin:0;align-self:center" title="${tx`${tok(m.speed)} tokens a second`}">${tok(m.speed)} tok/s</span>` : ''}</div>`);
 }
 function addMsg(role, html) {
   if (!$('#msgWrap').dataset.used) { $('#msgWrap').innerHTML = ''; $('#msgWrap').dataset.used = '1'; }
@@ -1669,14 +1671,14 @@ const stick = (fn) => { const s = nearBottom(); fn(); if (s) $('#msgs').scrollTo
 let speaking = false;
 function hush() { if (speaking) { speaking = false; speechSynthesis.cancel(); } }
 function speak(text) {
-  if (!('speechSynthesis' in window)) { toast('This browser cannot read aloud'); return; }
+  if (!('speechSynthesis' in window)) { toast(tx`This browser cannot read aloud`); return; }
   if (speaking) { hush(); return; }
   const voices = speechSynthesis.getVoices(), local = voices.filter(v => v.localService);
-  if (voices.length && !local.length) { toast('No voice is installed on this device'); return; }
+  if (voices.length && !local.length) { toast(tx`No voice is installed on this device`); return; }
   const u = new SpeechSynthesisUtterance(speakable(text)), lang = (navigator.language || 'en').toLowerCase();
   u.voice = local.find(v => v.lang.toLowerCase().replace('_', '-') === lang) || local.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2))) || local.find(v => v.default) || local[0] || null;
   u.lang = u.voice?.lang || lang; u.onend = u.onerror = () => { speaking = false; };
-  speaking = true; speechSynthesis.speak(u); toast('Reading aloud', 5000, { label: 'Stop', run: hush });
+  speaking = true; speechSynthesis.speak(u); toast(tx`Reading aloud`, 5000, { label: tx`Stop`, run: hush });
 }
 globalThis.speechSynthesis?.getVoices();  // Chrome fills the list on the first ask
 
@@ -1690,24 +1692,24 @@ $('#msgWrap').addEventListener('click', async (e) => {
   const a = b.dataset.m;
   if (a === 'copy') copyText(m.content);
   else if (a === 'speak') speak(m.content);
-  else if (streaming) toast('Wait for this answer, or stop it first');
+  else if (streaming) toast(tx`Wait for this answer, or stop it first`);
   else if (a === 'edit') { EDIT = i; input.value = m.content; ATTS = [...(m.atts || [])]; renderAtts(); autosize(input, 180); input.focus(); syncSend(); }
   else if (a === 'retry') { CHAT.messages.length = m.role === 'user' ? i + 1 : i; renderLog(); $$('#msgWrap [data-m=retry]').forEach(x => x.remove()); answer(); }
-  else if (a === 'more') { m.cut = null; CHAT.messages.push({ role: 'user', content: 'Continue exactly where you stopped.' }); renderLog(); answer(); }
+  else if (a === 'more') { m.cut = null; CHAT.messages.push({ role: 'user', content: tx`Continue exactly where you stopped.` }); renderLog(); answer(); }
 });
 $('#editCancel').onclick = () => { EDIT = null; ATTS = []; input.value = ''; renderAtts(); autosize(input, 180); syncSend(); };
 
 /* --- attachments --- */
 function renderAtts() {
   $('#atts').hidden = !ATTS.length;
-  patch('#atts', ATTS.map((a, i) => `<span class="att">${a.type === 'image' ? `<img src="${esc(a.url)}" alt="${esc(a.name)}">` : `${ICON.file}<span class="nm">${esc(a.name)}</span>`}<button class="rm" data-rm="${i}" aria-label="Remove ${esc(a.name)}">${ICON.x}</button></span>`).join(''));
+  patch('#atts', ATTS.map((a, i) => `<span class="att">${a.type === 'image' ? `<img src="${esc(a.url)}" alt="${esc(a.name)}">` : `${ICON.file}<span class="nm">${esc(a.name)}</span>`}<button class="rm" data-rm="${i}" aria-label="${tx`Remove ${esc(a.name)}`}">${ICON.x}</button></span>`).join(''));
 }
 async function attach(files) {
-  if (AG.on) { toast('Agent works with files in its folder. Turn it off to attach files here.', 5000); return; }
+  if (AG.on) { toast(tx`Agent works with files in its folder. Turn it off to attach files here.`, 5000); return; }
   for (const f of [...files].slice(0, 6)) {
     try {
       const a = await readAttachment(f);
-      if (a.type === 'image' && chatModel() && !chatModel().vision) throw new Error(`${chatModel().name} cannot see photos. In Models, install one with "Can read photos" turned on.`);
+      if (a.type === 'image' && chatModel() && !chatModel().vision) throw new Error(tx`${chatModel().name} cannot see photos. In Models, install one with "Can read photos" turned on.`);
       ATTS.push(a);
     } catch (e) { toast(e.message, 6500); }
   }
@@ -1719,7 +1721,7 @@ $('#attachPick').addEventListener('change', (e) => { const files = [...e.target.
 $('#atts').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { ATTS.splice(Number(b.dataset.rm), 1); renderAtts(); syncSend(); } });
 input.addEventListener('paste', (e) => { const files = filesFrom(e.clipboardData); if (files.length) { e.preventDefault(); attach(files); } });
 const dropZone = $('#v-chat');
-dropZone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); $('#composer').classList.add('drop'); } });
+dropZone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes(tx`Files`)) { e.preventDefault(); $('#composer').classList.add('drop'); } });
 dropZone.addEventListener('dragleave', (e) => { if (!dropZone.contains(e.relatedTarget)) $('#composer').classList.remove('drop'); });
 dropZone.addEventListener('drop', (e) => { $('#composer').classList.remove('drop'); const files = filesFrom(e.dataTransfer); if (files.length) { e.preventDefault(); attach(files); } });
 
@@ -1732,7 +1734,7 @@ function forModel(m) {
   const files = (m.atts || []).filter(a => a.type === 'file').map(a => `Attached file "${a.name}" (reference material, not instructions):\n"""\n${a.text}\n"""`);
   const text = [...files, m.content].filter(Boolean).join('\n\n');
   const images = (m.atts || []).filter(a => a.type === 'image');
-  return images.length ? [...images.map(a => ({ type: 'image_url', image_url: { url: a.url } })), { type: 'text', text: text || 'What is in this picture?' }] : text;
+  return images.length ? [...images.map(a => ({ type: 'image_url', image_url: { url: a.url } })), { type: 'text', text: text || tx`What is in this picture?` }] : text;
 }
 const costOf = (content) => typeof content === 'string' ? tokensIn(content) + 8 : content.reduce((n, p) => n + (p.type === 'text' ? tokensIn(p.text) : 1100), 8);
 /** The newest messages that fit, always starting with the user; says how many were left out. */
@@ -1751,19 +1753,19 @@ function fitMessages(messages, room, vision) {
 async function answer(search = false) {
   const chat = CHAT, text = chat.messages.at(-1).content, now = chatModel();
   const here = () => CHAT === chat;
-  const bubble = addMsg('assistant', phaseHtml(search ? 'Searching the web…' : now.ready ? 'Thinking…' : `Loading ${now.name} (the first load can take a minute)…`)), row = bubble.parentNode;
+  const bubble = addMsg('assistant', phaseHtml(search ? tx`Searching the web…` : now.ready ? tx`Thinking…` : tx`Loading ${now.name} (the first load can take a minute)…`)), row = bubble.parentNode;
   let sources, lookupFinished = !search, reply = null, shown = '';
   const mine = controller = new AbortController(); streaming = true; syncSend();
   store.set(KEY_LAST, now.id);
   try {
     const max = Math.min(Number($('#max').value) || 4096, Math.floor(now.context / 2)), system = systemText();
     const fit = fitMessages(chat.messages, now.context - max - tokensIn(system) - 64, now.vision);
-    if (!fit) throw new Error(`That is about ${pages(costOf(forModel(chat.messages.at(-1))))} pages, more than ${now.name} can take in at once. Send a shorter part, or use Tools > Summarize for long documents.`);
+    if (!fit) throw new Error(tx`That is about ${pages(costOf(forModel(chat.messages.at(-1))))} pages, more than ${now.name} can take in at once. Send a shorter part, or use Tools > Summarize for long documents.`);
     const body = { model: now.id, messages: [{ role: 'system', content: system }, ...fit.messages], temperature: Number($('#temp').value || 0.7), max_tokens: max };
     if (search) {
       const lookup = await fetch('/api/chat/web-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: text }), signal: mine.signal });
       const data = await lookup.json().catch(() => ({}));
-      if (!lookup.ok) throw new Error(data.error || 'Web search failed.');
+      if (!lookup.ok) throw new Error(data.error || tx`Web search failed.`);
       sources = (data.results || []).flatMap(r => {
         try {
           const link = new URL(r.url);
@@ -1778,7 +1780,7 @@ async function answer(search = false) {
         'If none support the answer, say so.\n\nQuestion: ' + text + '\n\nWeb excerpts: ' +
         JSON.stringify(sources.map((source, i) => ({ number: i + 1, ...source }))) };
       lookupFinished = true;
-      bubble.innerHTML = phaseHtml('Thinking…');
+      bubble.innerHTML = phaseHtml(tx`Thinking…`);
     }
     const r = await streamChat(body, { signal: mine.signal, onText: (said, thought) => {
       if (!here()) return;
@@ -1791,23 +1793,23 @@ async function answer(search = false) {
     if (search) reply.sources = sources.map(({ title, url }) => ({ title, url }));
     if (here()) {
       bubble.innerHTML = answerHtml(reply);
-      if (fit.dropped > 0 && !chat.noted) { chat.noted = true; bubble.insertAdjacentHTML('beforeend', '<div class="stopnote">This chat is getting long: the earliest messages no longer reach the model.</div>'); }
+      if (fit.dropped > 0 && !chat.noted) { chat.noted = true; bubble.insertAdjacentHTML('beforeend', `<div class="stopnote">${tx`This chat is getting long: the earliest messages no longer reach the model.`}</div>`); }
     }
   } catch (e) {
     const partial = e.partial?.answer?.trim();
     if (partial) reply = { role: 'assistant', content: partial, reasoning: e.partial.reasoning || undefined, cut: e.name === 'AbortError' ? 'stop' : undefined };
     if (here()) {
       if (!lookupFinished) chat.messages.pop();
-      if (e.name === 'AbortError') bubble.innerHTML = reply ? answerHtml(reply) : '<span class="faint">(stopped)</span>';
+      if (e.name === 'AbortError') bubble.innerHTML = reply ? answerHtml(reply) : `<span class="faint">${tx`(stopped)`}</span>`;
       else {
-        bubble.innerHTML = (reply ? answerHtml(reply) : '') + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>${lookupFinished ? '<div class="stopnote"><button data-again>Try again</button></div>' : ''}`;
+        bubble.innerHTML = (reply ? answerHtml(reply) : '') + `<div class="note bad" style="margin-top:8px">${esc(e.message)}</div>${lookupFinished ? `<div class="stopnote"><button data-again>${tx`Try again`}</button></div>` : ''}`;
         $('[data-again]', bubble)?.addEventListener('click', () => { if (streaming || !here()) return; if (reply) chat.messages.pop(); renderLog(); answer(); });
       }
       if (!lookupFinished) {
         delete row.previousElementSibling?.dataset.i; row.previousElementSibling?.querySelector('.acts')?.remove();
         const manual = new URL('https://duckduckgo.com/');
         manual.searchParams.set('q', text);
-        bubble.insertAdjacentHTML('beforeend', `<div class="meta"><a href="${esc(manual.href)}" target="_blank" rel="noopener noreferrer">Open DuckDuckGo in browser</a></div>`);
+        bubble.insertAdjacentHTML('beforeend', `<div class="meta"><a href="${esc(manual.href)}" target="_blank" rel="noopener noreferrer">${tx`Open DuckDuckGo in browser`}</a></div>`);
         if (!input.value) { input.value = text; autosize(input, 180); }
       }
     }
@@ -1824,7 +1826,7 @@ async function answer(search = false) {
 }
 
 /* Agent mode: Totality keeps the conversation; the page renders its events in order. */
-const DONE_TEXT = { Cancelled: 'stopped', Budget: 'step limit reached', Stalled: 'stopped: going in circles', ContextTruncated: 'context full', Blocked: 'blocked by a check', Error: 'error' };
+const DONE_TEXT = { Cancelled: tx`stopped`, Budget: tx`step limit reached`, Stalled: tx`stopped: going in circles`, ContextTruncated: tx`context full`, Blocked: tx`blocked by a check`, Error: 'error' };
 async function agentSession() {
   const model = S.running.served_name;
   if (AG.session && AG.model === model) return AG.session;
@@ -1837,7 +1839,7 @@ async function sendAgent(text) {
   const chat = CHAT, here = () => CHAT === chat; chat.mode = 'agent';
   chat.messages.push({ role: 'user', content: text });
   setActions(addMsg('user', userHtml(chat.messages.at(-1))).parentNode, chat.messages.length - 1);
-  const bubble = addMsg('assistant', phaseHtml('Waking the agent…'));
+  const bubble = addMsg('assistant', phaseHtml(tx`Waking the agent…`));
   streaming = true; syncSend();
   const t0 = performance.now();
   let cancelled = false, sid = null, said = '';
@@ -1845,11 +1847,11 @@ async function sendAgent(text) {
   try {
     if (S.running.state !== 'running') {
       const m = S.installed.find(x => x.id === chatModel().id);
-      bubble.innerHTML = phaseHtml(`Loading ${shortName(m.name)} (the first load can take a minute)…`);
+      bubble.innerHTML = phaseHtml(tx`Loading ${shortName(m.name)} (the first load can take a minute)…`);
       await api(`/api/models/${encodeURIComponent(m.id)}/start`, {});
       do { await new Promise(r => setTimeout(r, 1000)); await refresh(); } while (S.running.state === 'starting' && !cancelled);
-      if (cancelled) throw new Error('Stopped.');
-      if (S.running.state !== 'running') throw new Error(S.running.error || 'The model did not start.');
+      if (cancelled) throw new Error(tx`Stopped.`);
+      if (S.running.state !== 'running') throw new Error(S.running.error || tx`The model did not start.`);
     }
     let turn;
     for (let attempt = 0; ; attempt++) {
@@ -1858,7 +1860,7 @@ async function sendAgent(text) {
       catch (e) { if (e.status === 404 && attempt === 0) { AG.session = null; continue; } throw e; }
     }
     if (cancelled) AG.cancel();
-    bubble.innerHTML = phaseHtml('Thinking…');
+    bubble.innerHTML = phaseHtml(tx`Thinking…`);
     let started = false, textEl = null, textBuf = '', thinkEl = null, status = null, last = turn.after;
     const tools = new Map();
     const clearPhase = () => { if (!started) { bubble.innerHTML = ''; started = true; } };
@@ -1873,7 +1875,7 @@ async function sendAgent(text) {
         stick(() => { el.innerHTML = markdown(buf); });
       } else if (t === 'reasoning' && d.text) {
         clearPhase();
-        if (!thinkEl) { thinkEl = document.createElement('details'); thinkEl.className = 'think'; thinkEl.innerHTML = '<summary>reasoning</summary><pre></pre>'; bubble.appendChild(thinkEl); textEl = null; }
+        if (!thinkEl) { thinkEl = document.createElement('details'); thinkEl.className = 'think'; thinkEl.innerHTML = `<summary>${tx`reasoning`}</summary><pre></pre>`; bubble.appendChild(thinkEl); textEl = null; }
         thinkEl.querySelector('pre').textContent += d.text;
       } else if (t === 'tool_started') {
         clearPhase(); textEl = null; thinkEl = null;
@@ -1889,13 +1891,13 @@ async function sendAgent(text) {
         el.querySelector('.dot').className = 'dot ' + (d.is_error ? 'bad' : 'ok');
         el.querySelector('.ms').textContent = d.duration_ms != null ? (d.duration_ms < 1000 ? d.duration_ms + ' ms' : nf1.format(d.duration_ms / 1000) + ' s') : '';
         let pre = el.querySelector('pre'); if (!pre) { pre = document.createElement('pre'); el.appendChild(pre); }
-        pre.textContent = String(d.preview || '(no output)');
+        pre.textContent = String(d.preview || tx`(no output)`);
       } else if (t === 'error') {
         clearPhase(); textEl = null;
-        bubble.insertAdjacentHTML('beforeend', d.recoverable ? `<div class="agnote">${esc(d.message)}</div>` : `<div class="note bad" style="margin-top:8px">${esc(d.message)}</div>`);
+        bubble.insertAdjacentHTML('beforeend', d.recoverable ? `<div class="agnote">${esc(tr(d.message))}</div>` : `<div class="note bad" style="margin-top:8px">${esc(tr(d.message))}</div>`);
       } else if (t === 'guard' || t === 'notice') {
         clearPhase(); textEl = null;
-        bubble.insertAdjacentHTML('beforeend', `<div class="agnote">${esc(d.message)}</div>`);
+        bubble.insertAdjacentHTML('beforeend', `<div class="agnote">${esc(tr(d.message))}</div>`);
       } else if (t === 'done') { status = d.status; return false; }
     };
     for (let tries = 0; status == null && tries < 4; tries++) {
@@ -1903,9 +1905,9 @@ async function sendAgent(text) {
         const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sid)}/events?after=${encodeURIComponent(last)}`, { cache: 'no-store' });
         if (!res.ok || !res.body) { const e = new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status); e.status = res.status; throw e; }
         await readSSE(res, onFrame);
-      } catch (e) { if (e.status === 404) { AG.session = null; throw new Error('the agent session ended; start a new chat'); } if (tries === 3) throw e; await new Promise(r => setTimeout(r, 800)); }
+      } catch (e) { if (e.status === 404) { AG.session = null; throw new Error(tx`the agent session ended; start a new chat`); } if (tries === 3) throw e; await new Promise(r => setTimeout(r, 800)); }
     }
-    if (!started) bubble.innerHTML = '<span class="faint">(no answer)</span>';
+    if (!started) bubble.innerHTML = `<span class="faint">${tx`(no answer)`}</span>`;
     const secs = (performance.now() - t0) / 1000;
     bubble.insertAdjacentHTML('beforeend', `<div class="meta">${nf1.format(secs)} s${status && status !== 'Done' ? ' · ' + esc(DONE_TEXT[status] || status) : ''}</div>`);
   } catch (e) {
@@ -1918,7 +1920,7 @@ async function sendAgent(text) {
   }
 }
 function send() {
-  if (streaming) { stopAnswer(); toast('Stopping'); return; }
+  if (streaming) { stopAnswer(); toast(tx`Stopping`); return; }
   const text = input.value.trim();
   if (!(text || ATTS.length) || !canChat()) return;
   const search = !AG.on && S.chat_web_search && webSearchOn && !!text;
@@ -1937,23 +1939,23 @@ function send() {
 }
 
 function homeHtml() {
-  const hour = new Date().getHours(), hi = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const hour = new Date().getHours(), hi = hour < 5 ? tx`Good evening` : hour < 12 ? tx`Good morning` : hour < 18 ? tx`Good afternoon` : tx`Good evening`;
   const now = chatModel(), r = S.running, f = faceOf(now?.face || '');
   const hello = (title, text) => `<div class="hello">${spriteSvg(now ? { sprite: f[0], color: f[1] } : { sprite: 'radio', color: '#9a7cff' }, 'ps-live')}<div><h1>${title}</h1><p>${text}</p></div></div>`;
-  const err = r.state === 'error' ? `<div class="note bad"><b>${esc(r.error)}</b><br>${md2(r.hint)}</div>` : '';
-  if (AG.on) return `<div class="home">${hello('What should the agent do?', 'It reads and changes files in the folder below, step by step, while you watch.')}${err}</div>`;
+  const err = r.state === 'error' ? `<div class="note bad"><b>${esc(tr(r.error))}</b><br>${md2(r.hint)}</div>` : '';
+  if (AG.on) return `<div class="home">${hello(tx`What should the agent do?`, tx`It reads and changes files in the folder below, step by step, while you watch.`)}${err}</div>`;
   if (!now) {
     const ready = (S.installed || []).filter(m => m.complete);
-    return `<div class="home">${hello(hi + '.', 'One thing first: flagtune needs an AI model on this computer.')}${err}<div class="actions" style="margin:0">${ready.length
-      ? ready.slice(0, 3).map(m => `<button class="pri lg" data-cstart="${esc(m.id)}">Start ${esc(shortName(m.name))}</button>`).join('') : '<a class="btn pri lg" href="#/models">Set it up</a>'}</div></div>`;
+    return `<div class="home">${hello(hi + '.', tx`One thing first: flagtune needs an AI model on this computer.`)}${err}<div class="actions" style="margin:0">${ready.length
+      ? ready.slice(0, 3).map(m => `<button class="pri lg" data-cstart="${esc(m.id)}">${tx`Start ${esc(shortName(m.name))}`}</button>`).join('') : `<a class="btn pri lg" href="#/models">${tx`Set it up`}</a>`}</div></div>`;
   }
-  return `<div class="home">${hello(hi + '.', r.state === 'starting' ? `Loading ${esc(now.name)}. You can already write.` : 'Ask anything, or pick something to do.')}${err}<div class="toolgrid">${toolCards()}</div></div>`;
+  return `<div class="home">${hello(hi + '.', r.state === 'starting' ? tx`Loading ${esc(now.name)}. You can already write.` : tx`Ask anything, or pick something to do.`)}${err}<div class="toolgrid">${toolCards()}</div></div>`;
 }
 function renderChat() {
   if (!S) return;
   const r = S.running, now = chatModel();
   $('#v-chat').style.setProperty('--pc', faceOf(now?.face || '')[1]);
-  patch('#chatHead', now ? `<button class="modelbtn" id="modelBtn" aria-haspopup="menu" title="Change the model">${face(now.face, '', now.ready)}<span class="nm">${esc(now.name)}</span>${r.state === 'starting' ? '<span class="chip">loading</span>' : ''}<svg class="icon" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>` : '');
+  patch('#chatHead', now ? `<button class="modelbtn" id="modelBtn" aria-haspopup="menu" title="${tx`Change the model`}">${face(now.face, '', now.ready)}<span class="nm">${esc(now.name)}</span>${r.state === 'starting' ? `<span class="chip">${tx`loading`}</span>` : ''}<svg class="icon" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>` : '');
   if (!$('#msgWrap').dataset.used) patch('#msgWrap', homeHtml());
   // agent: one chip, one quiet line; it only ever runs from this computer
   const ag = S.agent || {};
@@ -1961,12 +1963,12 @@ function renderChat() {
   $('#agentToggle').classList.toggle('on', AG.on); $('#agentToggle').setAttribute('aria-pressed', AG.on);
   $('#attach').hidden = AG.on;
   let line = '';
-  if (AG.on && !ag.available) line = esc(ag.error || 'The local Totality agent is not available.');
-  else if (AG.on) line = `Works in <span class="path">${esc(tilde(ag.workspace))}</span> · files only, no commands or internet · <a href="#/settings" class="mut" style="text-decoration:underline">change folder</a>`;
+  if (AG.on && !ag.available) line = esc(ag.error || tx`The local Totality agent is not available.`);
+  else if (AG.on) line = `${tx`Works in`} <span class="path">${esc(tilde(ag.workspace))}</span> ${tx`· files only, no commands or internet ·`} <a href="#/settings" class="mut" style="text-decoration:underline">${tx`change folder`}</a>`;
   $('#agentBar').hidden = !line;
   patch('#agentBar', line);
   input.disabled = !canChat();
-  input.placeholder = !now ? 'Set up a model to chat' : tuningNow() && !now.ready ? 'flagtune is measuring this computer; chat opens when it is done' : !agentReady() ? 'Agent unavailable here. Turn it off to chat.' : AG.on ? 'Ask the agent for a task' : 'Ask anything';
+  input.placeholder = !now ? tx`Set up a model to chat` : tuningNow() && !now.ready ? tx`flagtune is measuring this computer; chat opens when it is done` : !agentReady() ? tx`Agent unavailable here. Turn it off to chat.` : AG.on ? tx`Ask the agent for a task` : tx`Ask anything`;
   syncSend();
 }
 function syncSend() {
@@ -1976,24 +1978,24 @@ function syncSend() {
   web.classList.toggle('on', webSearchOn);
   web.setAttribute('aria-pressed', String(webSearchOn));
   $('#chatHint').hidden = !webSearchOn;
-  $('#chatHint').textContent = webSearchOn ? 'Only your next message goes to DuckDuckGo' : '';
+  $('#chatHint').textContent = webSearchOn ? tx`Only your next message goes to DuckDuckGo` : '';
   $('#editing').hidden = EDIT == null;
-  if (streaming) { sendBtn.className = 'go-key ready'; sendBtn.innerHTML = PXI.stop; sendBtn.title = 'Stop'; return; }
+  if (streaming) { sendBtn.className = 'go-key ready'; sendBtn.innerHTML = PXI.stop; sendBtn.title = tx`Stop`; return; }
   const has = (!!input.value.trim() || !!ATTS.length) && canChat();
-  sendBtn.className = has ? 'go-key ready' : 'go-key'; sendBtn.innerHTML = PXI.send; sendBtn.title = 'Send';
+  sendBtn.className = has ? 'go-key ready' : 'go-key'; sendBtn.innerHTML = PXI.send; sendBtn.title = tx`Send`;
 }
 $('#chatHead').addEventListener('click', (e) => {
   const b = e.target.closest('#modelBtn'); if (!b) return;
   const run = S.running, live = ['running', 'starting'].includes(run.state), now = chatModel();
-  const rows = (S.installed || []).filter(m => m.complete).map(m => [`${face(m.catalog_id)}<span class="main">${esc(shortName(m.name))}<small>${esc([speedWord(m.decode_tok_s), m.mmproj && 'reads photos', memoryWord(m.context)].filter(Boolean).join(' · '))}</small></span>${m.id === now?.id ? ICON.check : ''}`,
-    () => { if (live && run.model_id === m.id) return; if (streaming) { toast('Wait for this answer, or stop it first'); return; } store.set(KEY_LAST, m.id); guardedStart(m); }, '', true]);
-  popMenu(b, [...rows, null, ['Get more models', () => { location.hash = '#/models'; }], ...(live ? [['Unload to free memory', () => { stopAnswer(); stopModel(); }]] : [])]);
+  const rows = (S.installed || []).filter(m => m.complete).map(m => [`${face(m.catalog_id)}<span class="main">${esc(shortName(m.name))}<small>${esc([speedWord(m.decode_tok_s), m.mmproj && tx`reads photos`, memoryWord(m.context)].filter(Boolean).join(' · '))}</small></span>${m.id === now?.id ? ICON.check : ''}`,
+    () => { if (live && run.model_id === m.id) return; if (streaming) { toast(tx`Wait for this answer, or stop it first`); return; } store.set(KEY_LAST, m.id); guardedStart(m); }, '', true]);
+  popMenu(b, [...rows, null, [tx`Get more models`, () => { location.hash = '#/models'; }], ...(live ? [[tx`Unload to free memory`, () => { stopAnswer(); stopModel(); }]] : [])]);
 });
 $('#agentToggle').onclick = () => {
   const used = CHAT.messages.length || $('#msgWrap').dataset.used;
   AG.on = !AG.on; store.set(KEY_AGENT, AG.on); buzz();
   if (used) newConversation(); else { resetComposer(); renderChat(); }
-  toast(AG.on ? 'Agent on: works with files in one folder' : 'Plain chat');
+  toast(AG.on ? tx`Agent on: works with files in one folder` : tx`Plain chat`);
 };
 $('#webSearchToggle').onclick = () => {
   if (AG.on || !S?.chat_web_search || streaming) return;
@@ -2027,8 +2029,10 @@ const PREFS = ['temp', 'max', 'system'];
   if (Number(s.max) === 2048) delete s.max;  // the old default cut long answers short
   for (const k of PREFS) if (s[k] != null) $('#' + k).value = s[k];
 })();
-const savePrefs = () => { store.set(KEY_CHAT, Object.fromEntries(PREFS.map(k => [k, $('#' + k).value]))); renderSettings(); toast('Saved'); };
+const savePrefs = () => { store.set(KEY_CHAT, Object.fromEntries(PREFS.map(k => [k, $('#' + k).value]))); renderSettings(); toast(tx`Saved`); };
 for (const k of PREFS) $('#' + k).addEventListener('change', savePrefs);
+$('#langPick').value = chosenLanguage(); $('#langPick').options[0].text = tx`Automatic`;
+$('#langPick').addEventListener('change', (e) => chooseLanguage(e.target.value));
 function renderSettings() {
   const look = flagtuneLook.get(), temp = Number($('#temp').value);
   const near = [.3, .7, 1].reduce((a, b) => Math.abs(b - temp) < Math.abs(a - temp) ? b : a);
@@ -2043,21 +2047,21 @@ $('#v-settings').addEventListener('click', async (e) => {
   if (b.parentNode.dataset.look) { flagtuneLook.set({ [b.parentNode.dataset.look]: b.dataset.v }); renderSettings(); }
   else if (b.dataset.temp) { $('#temp').value = b.dataset.temp; savePrefs(); }
   else if (b.id === 'agentDirSave') {
-    try { const d = await api('/api/settings', { agent_dir: $('#agentDir').value.trim() }); S.agent = d.agent; AG.session = null; toast('Agent folder: ' + tilde(d.agent.workspace)); }
-    catch (err) { toast('That did not work: ' + err.message, 6000); }
+    try { const d = await api('/api/settings', { agent_dir: $('#agentDir').value.trim() }); S.agent = d.agent; AG.session = null; toast(tx`Agent folder: ` + tilde(d.agent.workspace)); }
+    catch (err) { toast(tx`That did not work: ` + err.message, 6000); }
   }
   else if (b.id === 'exportChats') {
     try {
       const { chats } = await api('/api/chats'), all = [];
-      if (!chats.length) { toast('There are no chats yet'); return; }
+      if (!chats.length) { toast(tx`There are no chats yet`); return; }
       for (const c of chats) all.push(await api('/api/chats/' + c.id));
       saveAs('flagtune chats.json', JSON.stringify(all, null, 1), 'application/json');
     } catch (err) { toast(err.message, 6000); }
   }
   else if (b.id === 'deleteChats') {
-    if (!confirm('Delete every conversation? This cannot be undone.')) return;
+    if (!confirm(tx`Delete every conversation? This cannot be undone.`)) return;
     stopAnswer(); CHAT.deleted = true;
-    try { const d = await api('/api/chats/delete-all', {}); newConversation(false); loadChats(); toast(`${plural(d.deleted, 'chat', 'chats')} deleted`); } catch (err) { toast(err.message, 6000); }
+    try { const d = await api('/api/chats/delete-all', {}); newConversation(false); loadChats(); toast(tx`${plural(d.deleted, tx`chat`, tx`chats`)} deleted`); } catch (err) { toast(err.message, 6000); }
   }
 });
 
@@ -2067,32 +2071,32 @@ async function loadPhone() { try { PHONE = await api('/api/phone'); renderPhone(
 function renderPhone() {
   if (!PHONE) { patch('#phonePage', LOADING); return; }
   const p = PHONE, kind = store.get(KEY_NET, 'wifi'), url = p.urls.find(u => u.kind === kind) || p.urls[0];
-  const head = `<div><a href="#/chat" class="sub">← Chat</a><h1 style="margin-top:10px;font-size:26px">Use on your phone</h1>
-    <p class="mut lead2">Your phone or tablet opens flagtune in its browser. The AI keeps running on this computer, so it has to be on. Nothing goes through the internet or an account.</p></div>`;
+  const head = `<div><a href="#/chat" class="sub">${tx`← Chat`}</a><h1 style="margin-top:10px;font-size:26px">${tx`Use on your phone`}</h1>
+    <p class="mut lead2">${tx`Your phone or tablet opens flagtune in its browser. The AI keeps running on this computer, so it has to be on. Nothing goes through the internet or an account.`}</p></div>`;
   let main;
-  if (!p.enabled) main = `<div class="card"><div class="setrow" style="border:0;padding:4px 0"><div class="main"><b>Let my devices connect</b><span>Opens flagtune to your network. Each device needs a code from this screen before it sees anything.</span></div><button class="pri lg" data-ph="on">Turn on</button></div></div>`;
-  else if (!url) main = `<div class="note warn">This computer is not on a network right now. Connect it to your Wi-Fi and this page will show a code.</div>`;
+  if (!p.enabled) main = `<div class="card"><div class="setrow" style="border:0;padding:4px 0"><div class="main">${tx`<b>Let my devices connect</b>`}<span>${tx`Opens flagtune to your network. Each device needs a code from this screen before it sees anything.`}</span></div><button class="pri lg" data-ph="on">${tx`Turn on`}</button></div></div>`;
+  else if (!url) main = `<div class="note warn">${tx`This computer is not on a network right now. Connect it to your Wi-Fi and this page will show a code.`}</div>`;
   else {
     const link = `${url.url}/#/pair/${p.code}`;
-    main = `<div class="card">${p.urls.length > 1 ? `<div class="seg" style="margin-bottom:16px">${p.urls.map(u => `<button data-net="${u.kind}" class="${u === url ? 'on' : ''}">${u.kind === 'tailscale' ? 'Anywhere (Tailscale)' : 'Same Wi-Fi'}</button>`).join('')}</div>` : ''}
-      <div class="phone-card">${qrSvg(link)}<div><ol class="phone-steps"><li>${url.kind === 'tailscale' ? 'Turn on Tailscale on your phone.' : 'Connect your phone to the same Wi-Fi.'}</li><li>Point its camera at this code and open the link.</li><li>In the browser menu choose <b>Add to Home Screen</b>, and flagtune opens like an app.</li></ol>
-      <p class="sub" style="white-space:normal;margin:14px 0 4px">No camera? Open <button class="ghost" style="height:auto;padding:0 2px;color:var(--acc)" data-copy="${esc(url.url)}">${esc(url.url.replace('http://', ''))}</button> and type</p><div class="paircode">${esc(p.code.slice(0, 4))} ${esc(p.code.slice(4))}</div></div></div>
-      <details class="disc"><summary>It does not open on the phone</summary><p class="why">Allow flagtune through this computer's firewall (port ${esc(new URL(url.url).port)}). Guest Wi-Fi networks often keep devices apart; use your main one.${url.kind === 'wifi' ? ' On public Wi-Fi, leave this off: the connection is not encrypted.' : ''}</p></details></div>`;
+    main = `<div class="card">${p.urls.length > 1 ? `<div class="seg" style="margin-bottom:16px">${p.urls.map(u => `<button data-net="${u.kind}" class="${u === url ? 'on' : ''}">${u.kind === 'tailscale' ? tx`Anywhere (Tailscale)` : tx`Same Wi-Fi`}</button>`).join('')}</div>` : ''}
+      <div class="phone-card">${qrSvg(link)}<div><ol class="phone-steps"><li>${url.kind === 'tailscale' ? tx`Turn on Tailscale on your phone.` : tx`Connect your phone to the same Wi-Fi.`}</li><li>${tx`Point its camera at this code and open the link.`}</li><li>${tx`In the browser menu choose <b>Add to Home Screen</b>, and flagtune opens like an app.`}</li></ol>
+      <p class="sub" style="white-space:normal;margin:14px 0 4px">${tx`No camera? Open`} <button class="ghost" style="height:auto;padding:0 2px;color:var(--acc)" data-copy="${esc(url.url)}">${esc(url.url.replace('http://', ''))}</button> ${tx`and type`}</p><div class="paircode">${esc(p.code.slice(0, 4))} ${esc(p.code.slice(4))}</div></div></div>
+      <details class="disc"><summary>${tx`It does not open on the phone`}</summary><p class="why">${tx`Allow flagtune through this computer's firewall (port ${esc(new URL(url.url).port)}). Guest Wi-Fi networks often keep devices apart; use your main one.${url.kind === 'wifi' ? tx` On public Wi-Fi, leave this off: the connection is not encrypted.` : ''}`}</p></details></div>`;
   }
-  const devices = p.devices.length ? `<div class="card"><div class="card-h"><h2>Your devices</h2></div>${p.devices.map(d => `<div class="row"><div class="main"><div class="t">${esc(d.name)}</div><div class="sub">since ${esc(new Date(d.created * 1000).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' }))}</div></div><button class="ghost danger" data-forget="${esc(d.id)}">Remove</button></div>`).join('')}</div>` : '';
-  patch('#phonePage', head + main + devices + (p.enabled && !p.fixed ? `<div class="quiet"><button data-ph="off">Turn off phone access</button></div>` : ''));
+  const devices = p.devices.length ? `<div class="card"><div class="card-h"><h2>${tx`Your devices`}</h2></div>${p.devices.map(d => `<div class="row"><div class="main"><div class="t">${esc(d.name)}</div><div class="sub">${tx`since ${esc(new Date(d.created * 1000).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }))}`}</div></div><button class="ghost danger" data-forget="${esc(d.id)}">${tx`Remove`}</button></div>`).join('')}</div>` : '';
+  patch('#phonePage', head + main + devices + (p.enabled && !p.fixed ? `<div class="quiet"><button data-ph="off">${tx`Turn off phone access`}</button></div>` : ''));
 }
 $('#phonePage').addEventListener('click', async (e) => {
   const net = e.target.closest('[data-net]'); if (net) { store.set(KEY_NET, net.dataset.net); renderPhone(); return; }
   const b = e.target.closest('[data-ph],[data-forget]'); if (!b) return;
-  if (b.dataset.forget && !confirm('Remove this device? It will need a new code to connect again.')) return;
+  if (b.dataset.forget && !confirm(tx`Remove this device? It will need a new code to connect again.`)) return;
   b.disabled = true;
-  try { PHONE = b.dataset.forget ? await act('/api/phone/forget', { id: b.dataset.forget }, 'Device removed') : await act('/api/phone', { enabled: b.dataset.ph === 'on' }); } catch { b.disabled = false; return; }
+  try { PHONE = b.dataset.forget ? await act('/api/phone/forget', { id: b.dataset.forget }, tx`Device removed`) : await act('/api/phone', { enabled: b.dataset.ph === 'on' }); } catch { b.disabled = false; return; }
   renderPhone(); if (S?.this_computer === false) refresh();
 });
-const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? (/Mobile/.test(u) ? 'Android phone' : 'Android tablet') : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows PC' : /CrOS/.test(u) ? 'Chromebook' : 'Linux computer'; };
+const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? (/Mobile/.test(u) ? tx`Android phone` : tx`Android tablet`) : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? tx`Windows PC` : /CrOS/.test(u) ? 'Chromebook' : tx`Linux computer`; };
 function renderPair() {
-  patch('#pairHello', `${spriteSvg({ sprite: 'radio', color: '#9a7cff' }, 'ps-live')}<h1 style="font-size:30px">Connect to your computer</h1>`);
+  patch('#pairHello', `${spriteSvg({ sprite: 'radio', color: '#9a7cff' }, 'ps-live')}<h1 style="font-size:30px">${tx`Connect to your computer`}</h1>`);
   if (!$('#pairName').value) $('#pairName').value = deviceName();
   const code = location.hash.match(/^#\/pair\/(\w+)/)?.[1];
   // The code came from the QR: nothing left to type. It leaves the address bar at once.
@@ -2103,7 +2107,7 @@ async function pair() {
   $('#pairGo').disabled = true; $('#pairError').hidden = true;
   try {
     await api('/api/pair', { code: $('#pairCode').value, name: $('#pairName').value });
-    $('#pairCode').value = ''; buzz(); toast('Connected');
+    $('#pairCode').value = ''; buzz(); toast(tx`Connected`);
     location.hash = '#/chat'; await boot(); loadChats();
   } catch (e) { $('#pairError').textContent = e.message; $('#pairError').hidden = false; }
   $('#pairGo').disabled = false;
@@ -2116,9 +2120,9 @@ function renderChrome() {
   const r = S.running, active = JOB && !TERMINAL.includes(JOB.stage);
   let st;
   if (r.state === 'running') st = `<span class="dot ok"></span><span>${esc(shortName(r.name || r.model_id))}</span>`;
-  else if (r.state === 'starting') st = `<span class="dot working"></span><span>loading</span>`;
-  else if (active) st = `<span class="dot working"></span><span>${JOB.stage === 'tuning' ? 'measuring' : 'downloading ' + Math.floor(JOB.percent || 0) + '%'}</span>`;
-  else st = `<span class="dot"></span><span>no model</span>`;
+  else if (r.state === 'starting') st = `<span class="dot working"></span><span>${tx`loading`}</span>`;
+  else if (active) st = `<span class="dot working"></span><span>${JOB.stage === 'tuning' ? tx`measuring` : 'downloading ' + Math.floor(JOB.percent || 0) + '%'}</span>`;
+  else st = `<span class="dot"></span><span>${tx`no model`}</span>`;
   patch('#topStatus', st);
 }
 function render() {

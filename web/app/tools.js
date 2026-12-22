@@ -1,5 +1,6 @@
 // Everyday tools: one job each, no prompt to write. Text goes in on the left,
 // the result comes out on the right. Nothing here is saved.
+import { tr, tx } from './i18n.js';
 import { ACCEPT, filesFrom, readAttachment } from '/app/files.js';
 import { markdown } from '/app/md.js';
 import { split, streamChat, tokensIn } from '/app/model.js';
@@ -19,50 +20,50 @@ function homeLanguage() {
 
 // each: a long text is worked on part by part. join: the parts are summarized once more.
 export const TOOLS = [
-  { id: 'translate', name: 'Translate', blurb: 'Any text, any language', color: '#4fb3e8', go: 'Translate', long: 'each',
+  { id: 'translate', name: tx`Translate`, blurb: tx`Any text, any language`, color: '#4fb3e8', go: tx`Translate`, long: 'each',
     icon: '<path d="M4 6h9M8.5 4v2M11 6c-.8 4-3.2 7-6.5 8.5M6 9.5c1.2 2 3 3.6 5.2 4.5M12.5 20l4-9.5 4 9.5M14 17h5"/>',
-    placeholder: 'Type or paste text in any language', language: true,
+    placeholder: tx`Type or paste text in any language`, language: true,
     system: o => `Translate the text into ${o.language}. Keep the meaning, tone, names, numbers and line breaks, and write the way a native speaker would. ${DATA} ${ONLY}` },
-  { id: 'write', name: 'Fix my writing', blurb: 'Spelling, grammar and tone', color: '#6cc070', go: 'Fix it', long: 'each', diff: true,
+  { id: 'write', name: tx`Fix my writing`, blurb: tx`Spelling, grammar and tone`, color: '#6cc070', go: tx`Fix it`, long: 'each', diff: true,
     icon: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4M14 20h6"/>',
-    placeholder: 'Paste an email, a message, an essay…',
+    placeholder: tx`Paste an email, a message, an essay…`,
     modes: [
-      ['fix', 'Fix mistakes', 'Correct the spelling, grammar and punctuation of the text. Change nothing else.'],
-      ['improve', 'Improve', 'Rewrite the text so it reads clearly and naturally. Keep the meaning, facts and names.'],
-      ['shorter', 'Shorter', 'Rewrite the text in about half the length. Keep the key points.'],
-      ['friendly', 'Friendlier', 'Rewrite the text in a warm, friendly tone. Keep the meaning and facts.'],
-      ['formal', 'More formal', 'Rewrite the text in a polite, professional tone. Keep the meaning and facts.'],
+      ['fix', tx`Fix mistakes`, 'Correct the spelling, grammar and punctuation of the text. Change nothing else.'],
+      ['improve', tx`Improve`, 'Rewrite the text so it reads clearly and naturally. Keep the meaning, facts and names.'],
+      ['shorter', tx`Shorter`, 'Rewrite the text in about half the length. Keep the key points.'],
+      ['friendly', tx`Friendlier`, 'Rewrite the text in a warm, friendly tone. Keep the meaning and facts.'],
+      ['formal', tx`More formal`, 'Rewrite the text in a polite, professional tone. Keep the meaning and facts.'],
     ],
     system: o => `${o.mode[2]} Keep the text in its own language. ${DATA} ${ONLY}` },
-  { id: 'summarize', name: 'Summarize', blurb: 'Articles, PDFs and long emails', color: '#f2c14e', go: 'Summarize', long: 'join', files: true,
+  { id: 'summarize', name: tx`Summarize`, blurb: tx`Articles, PDFs and long emails`, color: '#f2c14e', go: tx`Summarize`, long: 'join', files: true,
     icon: '<path d="M5 5h14M5 10h14M5 15h8M5 20h5"/>',
-    placeholder: 'Paste a long text, or attach a PDF, Word or text file',
+    placeholder: tx`Paste a long text, or attach a PDF, Word or text file`,
     modes: [
-      ['short', 'Short', 'Summarize the text in two or three sentences.'],
-      ['points', 'Key points', 'List the key points of the text as short bullets, most important first.'],
+      ['short', tx`Short`, 'Summarize the text in two or three sentences.'],
+      ['points', tx`Key points`, 'List the key points of the text as short bullets, most important first.'],
       ['todo', 'To-dos', 'List what someone has to do according to the text as a checklist, with names and dates where the text gives them. If there is nothing to do, say so.'],
-      ['full', 'Detailed', 'Summarize the text section by section under short headings.'],
+      ['full', tx`Detailed`, 'Summarize the text section by section under short headings.'],
     ],
     system: o => `${o.mode[2]} Use only what the text says. Write in the language of the text. ${DATA} Reply with only the summary.` },
-  { id: 'reply', name: 'Write a reply', blurb: 'Answer emails and messages', color: '#ff7aa8', go: 'Write the reply', long: 'cut',
+  { id: 'reply', name: tx`Write a reply`, blurb: tx`Answer emails and messages`, color: '#ff7aa8', go: tx`Write the reply`, long: 'cut',
     icon: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6v1"/>',
-    placeholder: 'Paste the message you received',
-    ask: ['What do you want to say?', 'For example: yes to Friday, but after 3 pm'],
-    modes: [['friendly', 'Friendly', 'warm and friendly'], ['pro', 'Professional', 'polite and professional'], ['short', 'Very short', 'very short, one or two sentences']],
+    placeholder: tx`Paste the message you received`,
+    ask: [tx`What do you want to say?`, tx`For example: yes to Friday, but after 3 pm`],
+    modes: [['friendly', tx`Friendly`, 'warm and friendly'], ['pro', tx`Professional`, 'polite and professional'], ['short', tx`Very short`, 'very short, one or two sentences']],
     system: o => `Write the user's reply to the message they received. The tone is ${o.mode[2]}. Reply in the language of the message. Use only facts from the message and from what the user wants to say; leave a [blank] for anything missing. ${DATA} ${ONLY}`,
     wrap: (text, o) => `What I want to say: ${o.ask || 'a suitable answer'}\n\nMessage I received:\n${text}` },
-  { id: 'explain', name: 'Explain', blurb: 'Make anything easy to understand', color: '#c08cff', go: 'Explain', long: 'cut', files: true,
+  { id: 'explain', name: tx`Explain`, blurb: tx`Make anything easy to understand`, color: '#c08cff', go: tx`Explain`, long: 'cut', files: true,
     icon: '<path d="M9.5 18h5M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
-    placeholder: 'A word, a contract clause, a medical result, an error message…',
-    modes: [['simple', 'Simply', 'in plain everyday words, briefly'], ['detail', 'In detail', 'step by step, with the background needed to follow it'], ['example', 'With an example', 'briefly, then with one concrete everyday example']],
+    placeholder: tx`A word, a contract clause, a medical result, an error message…`,
+    modes: [['simple', tx`Simply`, 'in plain everyday words, briefly'], ['detail', tx`In detail`, 'step by step, with the background needed to follow it'], ['example', tx`With an example`, 'briefly, then with one concrete everyday example']],
     system: o => `Explain what the user gives you ${o.mode[2]}. Say so when you are not sure. Answer in the language of the text. ${DATA}` },
-  { id: 'photo', name: 'Read a photo', blurb: 'Signs, receipts and screenshots', color: '#e8925a', go: 'Read it', photo: true,
+  { id: 'photo', name: tx`Read a photo`, blurb: tx`Signs, receipts and screenshots`, color: '#e8925a', go: tx`Read it`, photo: true,
     icon: '<path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
     placeholder: '',
-    ask: ['Ask something about it (optional)', 'For example: how much was the total?'],
-    modes: [['text', 'Copy the text', 'Write out all the text in the picture exactly as it appears, keeping the line breaks. Use a table where the picture has one. If there is no text, say so.'],
-      ['describe', 'Describe', 'Describe the picture in a few sentences.'],
-      ['translate', 'Translate', null]],
+    ask: [tx`Ask something about it (optional)`, tx`For example: how much was the total?`],
+    modes: [['text', tx`Copy the text`, 'Write out all the text in the picture exactly as it appears, keeping the line breaks. Use a table where the picture has one. If there is no text, say so.'],
+      ['describe', tx`Describe`, 'Describe the picture in a few sentences.'],
+      ['translate', tx`Translate`, null]],
     language: 'translate',
     system: o => o.ask ? 'Answer the question about the picture, in the language of the question. Say so when the picture does not show it.'
       : o.mode[0] === 'translate' ? `Translate all the text in the picture into ${o.language}. Reply with only the translation.` : o.mode[2] },
@@ -87,27 +88,27 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
     if (next === tool && root.firstChild) return sync();
     job?.abort(); tool = next;
     if (!tool) {
-      root.innerHTML = `<div class="page tools-home"><div><h1>Tools</h1><p class="mut lead2">Quick help with everyday things. Everything stays on your computer.</p></div>
-        <div class="toolgrid">${toolCards()}<a class="toolcard" href="/work">${toolIcon({ color: '#7aa7ff', icon: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/>' })}<span class="main"><b>Documents</b><span>Edit PDFs, Word, sheets and designs</span></span></a></div></div>`;
+      root.innerHTML = `<div class="page tools-home"><div><h1>${tx`Tools`}</h1><p class="mut lead2">${tx`Quick help with everyday things. Everything stays on your computer.`}</p></div>
+        <div class="toolgrid">${toolCards()}<a class="toolcard" href="/work">${toolIcon({ color: '#7aa7ff', icon: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/>' })}<span class="main">${tx`<b>Documents</b>`}<span>${tx`Edit PDFs, Word, sheets and designs`}</span></span></a></div></div>`;
       return;
     }
     const m = mem();
     root.innerHTML = `<div class="page toolpage">
-      <div class="tool-head"><a class="btn ghost icon-btn" href="#/tools" aria-label="All tools"><svg class="icon" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg></a>${toolIcon(tool)}<div><h1>${tool.name}</h1><span class="sub">${tool.blurb}</span></div></div>
+      <div class="tool-head"><a class="btn ghost icon-btn" href="#/tools" aria-label="${tx`All tools`}"><svg class="icon" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg></a>${toolIcon(tool)}<div><h1>${tool.name}</h1><span class="sub">${tool.blurb}</span></div></div>
       <div class="tool-opts">
-        ${tool.modes ? `<div class="seg" role="group" aria-label="How">${tool.modes.map(x => `<button data-mode="${x[0]}">${x[1]}</button>`).join('')}</div>` : ''}
-        ${tool.language ? `<label class="tool-lang">Into <select id="toolLang">${LANGUAGES.map(l => `<option>${l}</option>`).join('')}</select></label>` : ''}
+        ${tool.modes ? `<div class="seg" role="group" aria-label="${tx`How`}">${tool.modes.map(x => `<button data-mode="${x[0]}">${x[1]}</button>`).join('')}</div>` : ''}
+        ${tool.language ? `<label class="tool-lang">${tx`Into`} <select id="toolLang">${LANGUAGES.map(l => `<option value="${l}">${tr(l)}</option>`).join('')}</select></label>` : ''}
       </div>
       <div class="note warn" id="toolWarn" hidden></div>
       <div class="tool-panes">
         <div class="card tool-in">
-          ${tool.photo ? `<button class="photo-drop" id="toolPhoto"></button>` : `<textarea id="toolText" aria-label="Your text" placeholder="${esc(tool.placeholder)}"></textarea>`}
+          ${tool.photo ? `<button class="photo-drop" id="toolPhoto"></button>` : `<textarea id="toolText" aria-label="${tx`Your text`}" placeholder="${esc(tool.placeholder)}"></textarea>`}
           ${tool.ask ? `<label class="field"><span>${tool.ask[0]}</span><input type="text" id="toolAsk" placeholder="${esc(tool.ask[1])}" autocomplete="off"></label>` : ''}
-          <div class="tool-bar">${tool.files ? `<button class="ghost" id="toolFile">Attach a file</button>` : ''}<button class="ghost" id="toolClear">Clear</button><span class="grow"></span><button class="pri lg" id="toolGo"></button></div>
+          <div class="tool-bar">${tool.files ? `<button class="ghost" id="toolFile">${tx`Attach a file`}</button>` : ''}<button class="ghost" id="toolClear">${tx`Clear`}</button><span class="grow"></span><button class="pri lg" id="toolGo"></button></div>
           <input type="file" id="toolPick" accept="${tool.photo ? 'image/*' : ACCEPT.replace('image/*,', '')}" hidden>
         </div>
         <div class="card tool-out" aria-live="polite"><div id="toolResult" class="md"></div>
-          <div class="tool-bar" id="toolActs" hidden><button data-act="copy">Copy</button>${tool.diff ? '<button class="ghost" data-act="diff" aria-pressed="false">Show changes</button>' : ''}<button class="ghost" data-act="speak">Listen</button><button class="ghost" data-act="chat">Continue in chat</button></div></div>
+          <div class="tool-bar" id="toolActs" hidden><button data-act="copy">${tx`Copy`}</button>${tool.diff ? `<button class="ghost" data-act="diff" aria-pressed="false">${tx`Show changes`}</button>` : ''}<button class="ghost" data-act="speak">${tx`Listen`}</button><button class="ghost" data-act="chat">${tx`Continue in chat`}</button></div></div>
       </div></div>`;
     if ($('#toolText')) $('#toolText').value = m.text;
     if ($('#toolAsk')) $('#toolAsk').value = m.ask;
@@ -119,7 +120,7 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
   function paintPhoto() {
     const box = $('#toolPhoto'); if (!box) return;
     const { image } = mem();
-    box.innerHTML = image ? `<img src="${image.url}" alt="${esc(image.name)}">` : `${toolIcon(tool)}<b>Choose a photo</b><span class="sub">or paste or drop one here</span>`;
+    box.innerHTML = image ? `<img src="${image.url}" alt="${esc(image.name)}">` : `${toolIcon(tool)}<b>${tx`Choose a photo`}</b><span class="sub">${tx`or paste or drop one here`}</span>`;
   }
 
   /** Keep buttons and warnings in step with the model and the text. */
@@ -128,19 +129,19 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
     const m = mem(), now = model();
     root.querySelectorAll('[data-mode]').forEach(b => { const on = b.dataset.mode === mode()[0]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     if ($('.tool-lang')) $('.tool-lang').hidden = !wantsLanguage();
-    const problem = !now ? 'Set up a model first: open <a href="#/models">Models</a> and install the recommended one.'
-      : tool.photo && !now.vision ? `${esc(now.name)} cannot see photos. In <a href="#/models">Models</a>, install one with <b>Can read photos</b> turned on.` : '';
+    const problem = !now ? `${tx`Set up a model first: open`} <a href="#/models">${tx`Models`}</a> ${tx`and install the recommended one.`}`
+      : tool.photo && !now.vision ? `${tx`${esc(now.name)} cannot see photos. In`} <a href="#/models">${tx`Models`}</a>${tx`, install one with <b>Can read photos</b> turned on.`}` : '';
     $('#toolWarn').hidden = !problem;
     if ($('#toolWarn').innerHTML !== problem) $('#toolWarn').innerHTML = problem;
     const go = $('#toolGo');
-    go.textContent = job ? 'Stop' : tool.go;
+    go.textContent = job ? tx`Stop` : tool.go;
     go.classList.toggle('pri', !job);
     go.disabled = !job && (!!problem || !(tool.photo ? m.image : m.text.trim()));
   }
 
   function show(text, streaming = false) {
     const m = mem(), box = $('#toolResult');
-    if (!text) { box.innerHTML = `<p class="faint tool-empty">${tool.photo ? 'What it says will appear here.' : 'The result will appear here.'}</p>`; $('#toolActs').hidden = true; return; }
+    if (!text) { box.innerHTML = `<p class="faint tool-empty">${tool.photo ? tx`What it says will appear here.` : tx`The result will appear here.`}</p>`; $('#toolActs').hidden = true; return; }
     if (tool.diff && m.changes && !streaming) {
       import('/work/assist.js').then(({ wordDiff }) => {
         if (tool?.diff && m === mem() && m.changes) box.innerHTML = `<p class="diff">${wordDiff(m.source, m.result).map(p => p.op === '=' ? esc(p.text) : p.op === '-' ? `<del>${esc(p.text)}</del>` : `<ins>${esc(p.text)}</ins>`).join('')}</p>`;
@@ -149,7 +150,7 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
     else box.innerHTML = markdown(text);
     $('#toolActs').hidden = streaming;
     const d = $('[data-act=diff]');
-    if (d) { d.setAttribute('aria-pressed', m.changes); d.textContent = m.changes ? 'Hide changes' : 'Show changes'; }
+    if (d) { d.setAttribute('aria-pressed', m.changes); d.textContent = m.changes ? tx`Hide changes` : tx`Show changes`; }
   }
 
   async function run() {
@@ -160,7 +161,7 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
     const mine = job = new AbortController();
     const here = () => tool === at && job === mine;
     m.result = ''; m.changes = false; m.source = m.text.trim();
-    $('#toolResult').innerHTML = phase(now.ready ? 'Working on it…' : `Loading ${now.name}. The first time takes a minute…`);
+    $('#toolResult').innerHTML = phase(now.ready ? tx`Working on it…` : tx`Loading ${now.name}. The first time takes a minute…`);
     $('#toolActs').hidden = true; sync();
     if (innerWidth < 860) $('.tool-out').scrollIntoView({ behavior: 'smooth', block: 'start' });
     const ask = (content, system, done, max) => streamChat({
@@ -177,7 +178,7 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
         // Rewriting needs room for an answer as long as the text; a summary needs less.
         const share = at.long === 'each' ? .4 : .65, limit = Math.floor((room - 400) * share);
         let parts = split(m.source, limit);
-        if (at.long === 'cut' && parts.length > 1) throw new Error('That is too long for this model. Try a shorter part, or Summarize it first.');
+        if (at.long === 'cut' && parts.length > 1) throw new Error(tx`That is too long for this model. Try a shorter part, or Summarize it first.`);
         const answerMax = Math.max(256, room - limit - 400);
         const wrap = text => at.wrap ? at.wrap(text, o) : text;
         if (at.long === 'join') {
@@ -185,14 +186,14 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
           for (let round = 0; parts.length > 1 && round < 4; round++) {
             const notes = [];
             for (const [i, part] of parts.entries()) {
-              if (here()) $('#toolResult').innerHTML = phase(`Reading part ${i + 1} of ${parts.length}…`);
+              if (here()) $('#toolResult').innerHTML = phase(tx`Reading part ${i + 1} of ${parts.length}…`);
               const r = await streamChat({ model: now.id, temperature: .2, max_tokens: Math.min(answerMax, Math.max(200, Math.floor(limit / 5))), chat_template_kwargs: { enable_thinking: false },
                 messages: [{ role: 'system', content: `Write compact notes with every important fact, name, number and date in this part of a longer text. Write in the language of the text. ${DATA}` }, { role: 'user', content: part }] }, { signal: mine.signal });
               notes.push(r.answer.trim());
             }
             parts = split(notes.join('\n\n'), limit);
           }
-          if (here()) $('#toolResult').innerHTML = phase('Putting it together…');
+          if (here()) $('#toolResult').innerHTML = phase(tx`Putting it together…`);
           out = (await ask(wrap(parts.join('\n\n')), system, '', answerMax)).answer;
         } else for (const [i, part] of parts.entries()) {
           const r = await ask(wrap(part), system, out, answerMax);
@@ -200,7 +201,7 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
         }
       }
       m.result = out.trim();
-      if (here() && !m.result) throw new Error('The model gave no answer. Try again.');
+      if (here() && !m.result) throw new Error(tx`The model gave no answer. Try again.`);
     } catch (e) {
       if (e.partial?.answer && !m.result) m.result = e.partial.answer.trim();
       if (here() && e.name !== 'AbortError') { show(m.result); $('#toolResult').insertAdjacentHTML('beforeend', `<div class="note bad">${esc(e.message)}</div>`); job = null; sync(); return; }
@@ -213,8 +214,8 @@ export function mountTools(root, { model, toast, copy, speak, toChat, esc, phase
     const at = tool, m = mem();
     try {
       const a = await readAttachment(file);
-      if (at.photo) { if (a.type !== 'image') throw new Error('Choose a photo or a screenshot.'); m.image = a; m.result = ''; }
-      else { if (a.type !== 'file') throw new Error('For photos, use Read a photo.'); m.text = a.text; toast(`${a.name} · about ${Math.max(1, Math.round(tokensIn(a.text) / 650))} pages`); }
+      if (at.photo) { if (a.type !== 'image') throw new Error(tx`Choose a photo or a screenshot.`); m.image = a; m.result = ''; }
+      else { if (a.type !== 'file') throw new Error(tx`For photos, use Read a photo.`); m.text = a.text; toast(tx`${a.name} · about ${Math.max(1, Math.round(tokensIn(a.text) / 650))} pages`); }
       if (tool === at) { if ($('#toolText')) $('#toolText').value = m.text; paintPhoto(); show(m.result); sync(); }
     } catch (e) { toast(e.message, 6000); }
   }

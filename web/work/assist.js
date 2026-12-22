@@ -1,14 +1,16 @@
 // Prompts and clean-up tuned for small local models (around 1-2B parameters):
 // one short instruction, plain text in and out, and no JSON to get wrong.
 // Thinking is switched off where the server supports it; it only costs time here.
+
+import { tx } from '../app/i18n.js';
 export const QUICK = {
   params: { temperature: 0.3, chat_template_kwargs: { enable_thinking: false } },
 };
 
 export const REWRITES = {
-  improve: { label: 'Improve', system: 'Rewrite the text so it reads clearly and naturally. Keep the meaning, facts, names, numbers and language. Reply with only the rewritten text.' },
-  shorter: { label: 'Shorter', system: 'Rewrite the text shorter. Keep the key points and the language. Reply with only the shorter text.' },
-  fix: { label: 'Fix spelling', system: 'Correct the spelling, grammar and punctuation of the text. Change nothing else. Reply with only the corrected text.' },
+  improve: { label: tx`Improve`, system: 'Rewrite the text so it reads clearly and naturally. Keep the meaning, facts, names, numbers and language. Reply with only the rewritten text.' },
+  shorter: { label: tx`Shorter`, system: 'Rewrite the text shorter. Keep the key points and the language. Reply with only the shorter text.' },
+  fix: { label: tx`Fix spelling`, system: 'Correct the spelling, grammar and punctuation of the text. Change nothing else. Reply with only the corrected text.' },
 };
 
 export function rewriteMessages(kind, text, instruction = '') {

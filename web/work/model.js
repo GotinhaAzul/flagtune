@@ -1,8 +1,10 @@
 // One local model serves every Work request, one at a time. What you ask for
 // waits its turn; background helpers (autocomplete, quiet suggestions) never
 // queue, step aside as soon as you ask for something, and never show errors.
+
+import { tx } from '../app/i18n.js';
 export class ModelBusy extends Error {
-  constructor() { super('The local model is busy.'); this.name = 'ModelBusy'; }
+  constructor() { super(tx`The local model is busy.`); this.name = 'ModelBusy'; }
 }
 
 export function createModelQueue({ status, onChange = () => {} }) {
@@ -13,7 +15,7 @@ export function createModelQueue({ status, onChange = () => {} }) {
 
   async function request(job, messages, { maxTokens, active, params }) {
     const chosen = active || await status();
-    if (!chosen.ok || !chosen.model) throw new Error('Start a model in Flagtune, then return to Work.');
+    if (!chosen.ok || !chosen.model) throw new Error(tx`Start a model in Flagtune, then return to Work.`);
     const signals = [job.controller.signal, AbortSignal.timeout(job.background ? 30000 : 120000)];
     if (job.signal) signals.push(job.signal);
     const res = await fetch('/api/chat/completions', {
@@ -23,9 +25,9 @@ export function createModelQueue({ status, onChange = () => {} }) {
       body: JSON.stringify({ ...params, model: chosen.model, stream: false, max_tokens: maxTokens, messages }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error?.message || data.error || 'The local model failed.');
+    if (!res.ok) throw new Error(data.error?.message || data.error || tx`The local model failed.`);
     const answer = data.choices?.[0]?.message?.content;
-    if (typeof answer !== 'string' || !answer.trim()) throw new Error('The local model returned no text. Try again.');
+    if (typeof answer !== 'string' || !answer.trim()) throw new Error(tx`The local model returned no text. Try again.`);
     // Small reasoning models sometimes leak their scratchpad into content.
     return answer.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
   }

@@ -2,6 +2,8 @@
 // editor can show. Work keeps its editable scene as JSON in the SVG metadata
 // and never renders SVG markup from a file: it validates the scene and draws
 // it again. Images live once, as data URLs on their <image> elements.
+
+import { tx } from '../app/i18n.js';
 export const MAX_DESIGN_BYTES = 30 * 1024 * 1024;
 export const DESIGN_MIME = 'image/svg+xml';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -18,11 +20,11 @@ export const FONTS = {
 };
 
 export const SIZES = [
-  { id: 'post', label: 'Square post', width: 1080, height: 1080 },
-  { id: 'portrait', label: 'Portrait post', width: 1080, height: 1350 },
-  { id: 'story', label: 'Story', width: 1080, height: 1920 },
-  { id: 'slide', label: 'Slide 16:9', width: 1920, height: 1080 },
-  { id: 'a4', label: 'A4 page', width: 794, height: 1123 },
+  { id: 'post', label: tx`Square post`, width: 1080, height: 1080 },
+  { id: 'portrait', label: tx`Portrait post`, width: 1080, height: 1350 },
+  { id: 'story', label: tx`Story`, width: 1080, height: 1920 },
+  { id: 'slide', label: tx`Slide 16:9`, width: 1920, height: 1080 },
+  { id: 'a4', label: tx`A4 page`, width: 794, height: 1123 },
 ];
 
 // Each palette names roles; elements paint with a role, so one click re-themes.
@@ -55,11 +57,11 @@ const pick = (v, options, fallback) => options.includes(v) ? v : fallback;
 const color = (v, fallback) => typeof v === 'string' && COLOR.test(v) ? v.toLowerCase() : fallback;
 
 export function normalizeScene(raw, assets = {}) {
-  if (!raw || typeof raw !== 'object') throw new Error('This design has no scene Work can read.');
+  if (!raw || typeof raw !== 'object') throw new Error(tx`This design has no scene Work can read.`);
   const width = Math.round(num(raw.width, 16, 8000, 1080)), height = Math.round(num(raw.height, 16, 8000, 1080));
   const base = PALETTES[0];
   const palette = {
-    name: str(raw.palette?.name, 40, 'Custom'),
+    name: str(raw.palette?.name, 40, tx`Custom`),
     bg: color(raw.palette?.bg, base.bg), ink: color(raw.palette?.ink, base.ink),
     accent: color(raw.palette?.accent, base.accent), soft: color(raw.palette?.soft, base.soft),
   };
@@ -78,7 +80,7 @@ export function normalizeScene(raw, assets = {}) {
     };
     if (type === 'text') {
       Object.assign(out, {
-        text: str(e.text, MAX_TEXT, 'Text'), fontSize: num(e.fontSize, 4, 1000, 48), fontWeight: num(e.fontWeight, 100, 900, 400),
+        text: str(e.text, MAX_TEXT, tx`Text`), fontSize: num(e.fontSize, 4, 1000, 48), fontWeight: num(e.fontWeight, 100, 900, 400),
         font: pick(e.font, Object.keys(FONTS), 'sans'), align: pick(e.align, ['left', 'center', 'right'], 'left'),
         lineHeight: num(e.lineHeight, 0.7, 3, 1.2), letterSpacing: num(e.letterSpacing, -20, 100, 0),
         italic: e.italic === true, upper: e.upper === true, role: pick(e.role, Object.keys(ROLES), ''),
@@ -178,15 +180,15 @@ export function sceneSvg(scene, assets, { metadata = true, fontFaces = '' } = {}
 }
 
 export function parseDesign(bytes) {
-  if (bytes.length > MAX_DESIGN_BYTES) throw new Error('This preview supports designs up to 30 MB.');
+  if (bytes.length > MAX_DESIGN_BYTES) throw new Error(tx`This preview supports designs up to 30 MB.`);
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-  if (doc.getElementsByTagName('parsererror').length || doc.documentElement.localName !== 'svg') throw new Error('This file is not a valid SVG.');
+  if (doc.getElementsByTagName('parsererror').length || doc.documentElement.localName !== 'svg') throw new Error(tx`This file is not a valid SVG.`);
   const meta = doc.getElementsByTagNameNS(META, 'design')[0];
-  if (!meta) throw new Error('This SVG was not made in Work, so it cannot be edited as a design.');
+  if (!meta) throw new Error(tx`This SVG was not made in Work, so it cannot be edited as a design.`);
   let raw;
   try { raw = JSON.parse(decodeURIComponent(escape(atob(meta.textContent.trim())))); }
-  catch { throw new Error('The design data in this SVG is damaged.'); }
+  catch { throw new Error(tx`The design data in this SVG is damaged.`); }
   const assets = {};
   for (const image of doc.getElementsByTagNameNS(SVG, 'image')) {
     const id = image.getAttribute('data-asset'), href = image.getAttribute('href') || '';
@@ -197,48 +199,48 @@ export function parseDesign(bytes) {
 
 // ---- Templates -------------------------------------------------------------------
 function text(role, props) {
-  return { id: newId(), type: 'text', role, name: role ? role[0].toUpperCase() + role.slice(1) : 'Text', fillRole: 'ink', fontWeight: 400, lineHeight: 1.2, font: 'sans', align: 'left', ...props };
+  return { id: newId(), type: 'text', role, name: role ? role[0].toUpperCase() + role.slice(1) : tx`Text`, fillRole: 'ink', fontWeight: 400, lineHeight: 1.2, font: 'sans', align: 'left', ...props };
 }
 function shape(type, props) {
-  return { id: newId(), type, name: type === 'ellipse' ? 'Circle' : type === 'line' ? 'Line' : 'Shape', fillRole: 'accent', ...props };
+  return { id: newId(), type, name: type === 'ellipse' ? 'Circle' : type === 'line' ? tx`Line` : 'Shape', fillRole: 'accent', ...props };
 }
 
 export const TEMPLATES = {
   poster: {
-    label: 'Event poster', size: 'portrait',
+    label: tx`Event poster`, size: 'portrait',
     build: (W, H) => [
       shape('ellipse', { x: W * 0.52, y: -H * 0.08, w: W * 0.62, h: W * 0.62, name: 'Sun' }),
       shape('rect', { x: W * 0.08, y: H * 0.08, w: W * 0.16, h: 14, radius: 7, name: 'Accent bar' }),
-      text('headline', { x: W * 0.08, y: H * 0.34, w: W * 0.84, text: 'Big summer market', fontSize: W * 0.12, fontWeight: 800, lineHeight: 1.02, letterSpacing: -2 }),
-      text('subhead', { x: W * 0.08, y: H * 0.62, w: W * 0.78, text: 'Local food, music and makers all afternoon', fontSize: W * 0.042, fontWeight: 500, lineHeight: 1.25 }),
-      text('body', { x: W * 0.08, y: H * 0.74, w: W * 0.6, text: 'Saturday 14 June · 12–6 pm\nRiverside Park', fontSize: W * 0.032, lineHeight: 1.45 }),
-      shape('rect', { x: W * 0.08, y: H * 0.86, w: W * 0.34, h: H * 0.065, radius: H * 0.0325, name: 'Button' }),
-      text('cta', { x: W * 0.08, y: H * 0.86 + H * 0.0325 - W * 0.018, w: W * 0.34, text: 'Free entry', fontSize: W * 0.03, fontWeight: 700, align: 'center', fillRole: 'bg' }),
+      text('headline', { x: W * 0.08, y: H * 0.34, w: W * 0.84, text: tx`Big summer market`, fontSize: W * 0.12, fontWeight: 800, lineHeight: 1.02, letterSpacing: -2 }),
+      text('subhead', { x: W * 0.08, y: H * 0.62, w: W * 0.78, text: tx`Local food, music and makers all afternoon`, fontSize: W * 0.042, fontWeight: 500, lineHeight: 1.25 }),
+      text('body', { x: W * 0.08, y: H * 0.74, w: W * 0.6, text: tx`Saturday 14 June · 12–6 pm\nRiverside Park`, fontSize: W * 0.032, lineHeight: 1.45 }),
+      shape('rect', { x: W * 0.08, y: H * 0.86, w: W * 0.34, h: H * 0.065, radius: H * 0.0325, name: tx`Button` }),
+      text('cta', { x: W * 0.08, y: H * 0.86 + H * 0.0325 - W * 0.018, w: W * 0.34, text: tx`Free entry`, fontSize: W * 0.03, fontWeight: 700, align: 'center', fillRole: 'bg' }),
       text('footer', { x: W * 0.5, y: H * 0.875, w: W * 0.42, text: 'riverside.example', fontSize: W * 0.024, align: 'right', font: 'mono' }),
     ],
   },
   post: {
-    label: 'Social post', size: 'post',
+    label: tx`Social post`, size: 'post',
     build: (W, H) => [
       shape('rect', { x: W * 0.06, y: H * 0.06, w: W * 0.88, h: H * 0.88, radius: W * 0.05, fillRole: 'soft', name: 'Card' }),
       shape('ellipse', { x: W * 0.12, y: H * 0.13, w: W * 0.09, h: W * 0.09, name: 'Dot' }),
-      text('headline', { x: W * 0.12, y: H * 0.3, w: W * 0.76, text: 'We just launched something new', fontSize: W * 0.085, fontWeight: 800, lineHeight: 1.05, letterSpacing: -1.5 }),
-      text('body', { x: W * 0.12, y: H * 0.62, w: W * 0.7, text: 'A faster way to plan your week, made by a tiny team that loves calm software.', fontSize: W * 0.036, lineHeight: 1.4 }),
+      text('headline', { x: W * 0.12, y: H * 0.3, w: W * 0.76, text: tx`We just launched something new`, fontSize: W * 0.085, fontWeight: 800, lineHeight: 1.05, letterSpacing: -1.5 }),
+      text('body', { x: W * 0.12, y: H * 0.62, w: W * 0.7, text: tx`A faster way to plan your week, made by a tiny team that loves calm software.`, fontSize: W * 0.036, lineHeight: 1.4 }),
       text('footer', { x: W * 0.12, y: H * 0.84, w: W * 0.76, text: '@yourname', fontSize: W * 0.03, font: 'mono', fillRole: 'accent', fontWeight: 600 }),
     ],
   },
   slide: {
-    label: 'Title slide', size: 'slide',
+    label: tx`Title slide`, size: 'slide',
     build: (W, H) => [
       shape('rect', { x: 0, y: 0, w: W * 0.035, h: H, name: 'Edge' }),
-      text('subhead', { x: W * 0.1, y: H * 0.22, w: W * 0.7, text: 'Quarterly review', fontSize: H * 0.045, fontWeight: 600, upper: true, letterSpacing: 4, fillRole: 'accent' }),
-      text('headline', { x: W * 0.1, y: H * 0.32, w: W * 0.72, text: 'What we shipped and what comes next', fontSize: H * 0.1, fontWeight: 800, lineHeight: 1.06, letterSpacing: -2 }),
-      text('body', { x: W * 0.1, y: H * 0.66, w: W * 0.55, text: 'Three wins, two lessons and one plan for the next quarter.', fontSize: H * 0.04, lineHeight: 1.4 }),
+      text('subhead', { x: W * 0.1, y: H * 0.22, w: W * 0.7, text: tx`Quarterly review`, fontSize: H * 0.045, fontWeight: 600, upper: true, letterSpacing: 4, fillRole: 'accent' }),
+      text('headline', { x: W * 0.1, y: H * 0.32, w: W * 0.72, text: tx`What we shipped and what comes next`, fontSize: H * 0.1, fontWeight: 800, lineHeight: 1.06, letterSpacing: -2 }),
+      text('body', { x: W * 0.1, y: H * 0.66, w: W * 0.55, text: tx`Three wins, two lessons and one plan for the next quarter.`, fontSize: H * 0.04, lineHeight: 1.4 }),
       shape('line', { x: W * 0.1, y: H * 0.86, w: W * 0.8, h: 4, strokeRole: 'soft', strokeWidth: 3, name: 'Rule' }),
-      text('footer', { x: W * 0.1, y: H * 0.89, w: W * 0.8, text: 'Team name · December 2026', fontSize: H * 0.026, font: 'mono' }),
+      text('footer', { x: W * 0.1, y: H * 0.89, w: W * 0.8, text: tx`Team name · December 2026`, fontSize: H * 0.026, font: 'mono' }),
     ],
   },
-  blank: { label: 'Blank', size: 'post', build: () => [] },
+  blank: { label: tx`Blank`, size: 'post', build: () => [] },
 };
 
 export function templateScene(id, paletteIndex = 0, sizeId) {

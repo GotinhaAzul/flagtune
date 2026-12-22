@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 from socket import socket
 import subprocess
 import tempfile
@@ -58,7 +59,7 @@ def send(page, text, turn):
     page.locator("#input").fill(text)
     page.locator("#send").click()
     expect(page.locator(".msg.assistant .md")).to_have_count(turn)
-    expect(page.locator("#send")).to_have_attribute("title", "Send")
+    expect(page.locator("#send")).to_have_attribute("title", re.compile("Send|Enviar"))
 
 
 def chat(page, base, model):
@@ -175,6 +176,36 @@ def settings(page, base):
     page.locator("#system").blur()
 
 
+def portuguese(browser, base, model):
+    """A browser in Portuguese gets the page in Portuguese; the choice in Settings wins."""
+    context = browser.new_context(viewport={"width": 360, "height": 760}, is_mobile=True, has_touch=True, locale="pt-BR")
+    model.attach(context)
+    page = context.new_page()
+    errors = watch(page)
+    page.goto(base + "/")
+    expect(page.locator("#msgWrap .toolcard").first).to_contain_text("Traduzir")
+    model.reply = lambda text: "Tools and Settings"
+    send(page, "Chat", 1)
+    # What people and the model write is never translated.
+    expect(page.locator(".msg.assistant .md")).to_have_text("Tools and Settings")
+    page.goto(base + "/#/tools/translate")
+    expect(page.locator("#toolLang")).to_have_value("Portuguese (Brazil)")
+    # The server's own messages too.
+    assert page.evaluate("import('/app/i18n.js').then(m => m.tr('model not installed'))") == "modelo não instalado"
+    for route in ["#/chat", "#/tools", "#/tools/photo", "#/models", "#/settings", "#/phone"]:
+        page.goto(f"{base}/{route}")
+        page.wait_for_timeout(150)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), route
+    page.goto(base + "/work")
+    expect(page.get_by_role("button", name="Escolher arquivos")).to_be_visible()
+    page.goto(base + "/#/settings")
+    page.locator("#langPick").select_option("en")
+    expect(page.locator("#v-settings h1")).to_have_text("Settings")
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+    assert not errors, errors
+    context.close()
+
+
 def phone(desk, base, model, browser):
     desk.goto(base + "/#/phone")
     desk.get_by_role("button", name="Turn on").click()
@@ -260,13 +291,14 @@ def smoke(binary):
                     chat(page, base, model)
                     tools(page, base, model)
                     settings(page, base)
+                    portuguese(browser, base, model)
                     phone(page, base, model, browser)
                     assert not errors, errors
                     browser.close()
             finally:
                 proc.terminate()
                 proc.wait(10)
-    print("Everyday passed: history, editing, attachments, tools, settings and phone pairing.")
+    print("Everyday passed: history, editing, attachments, tools, settings, Portuguese and phone pairing.")
 
 
 if __name__ == "__main__":

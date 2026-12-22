@@ -103,7 +103,11 @@ which budget the rung is for and why that model wins it. Paste
 
 - Few dependencies, all pure Rust where possible (rustls, not OpenSSL). No new
   dependency without a discussion first.
-- User-facing text (CLI, web app, job messages, errors) is English. Keep errors
+- User-facing text (CLI, web app, job messages, errors) is English in the source.
+  On the page, wrap it as ``tx`Loading ${name}…` `` and add the Portuguese to
+  `web/app/pt-BR.js` under the key `Loading {0}…`; `node tests/i18n.mjs` lists what
+  is missing. The server's messages stay English and go through `tr()` on the page.
+  Prompts for the model are not translated. Keep errors
   one sentence and actionable, with the flag that fixes them, and make job
   messages say what actually happened (kept, removed, resumed, cancelled).
 - The HTTP API and CLI are public: do not rename flags, routes or JSON keys.

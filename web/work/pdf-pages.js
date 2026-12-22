@@ -1,3 +1,4 @@
+import { tr, tx } from '../app/i18n.js';
 import { MAX_PDF_BYTES } from './editor.js';
 
 const rotate = angle => ((angle % 360) + 360) % 360;
@@ -8,10 +9,10 @@ const isUnchanged = (plan, pages) =>
 function refuseSignatures(pdf, lib) {
   const { PDFDict, PDFArray, PDFName } = lib;
   const name = PDFName.of;
-  const readOnly = 'Signed, certified or password-protected PDFs are read-only in Work.';
+  const readOnly = tx`Signed, certified or password-protected PDFs are read-only in Work.`;
   if (pdf.isEncrypted || pdf.catalog.has(name('Perms'))) throw new Error(readOnly);
   const acroForm = pdf.catalog.lookupMaybe(name('AcroForm'), PDFDict);
-  if (acroForm?.has(name('XFA'))) throw new Error('XFA forms are read-only in Work.');
+  if (acroForm?.has(name('XFA'))) throw new Error(tx`XFA forms are read-only in Work.`);
   if (acroForm?.has(name('SigFlags'))) {
     const flags = acroForm.lookup(name('SigFlags'));
     if ((flags?.asNumber?.() ?? 0) & 3) throw new Error(readOnly);
@@ -42,7 +43,7 @@ function refuseSignatures(pdf, lib) {
  */
 export async function editPdfPages(bytes, plan, lib = globalThis.PDFLib) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_PDF_BYTES) {
-    throw new Error('Work can edit PDFs up to 25 MB.');
+    throw new Error(tx`Work can edit PDFs up to 25 MB.`);
   }
   let pdf;
   try {
@@ -50,7 +51,7 @@ export async function editPdfPages(bytes, plan, lib = globalThis.PDFLib) {
   } catch (error) {
     if ((lib.EncryptedPDFError && error instanceof lib.EncryptedPDFError) ||
         error?.message?.startsWith('Input document to `PDFDocument.load` is encrypted.')) {
-      throw new Error('Password-protected PDFs are read-only in Work.');
+      throw new Error(tx`Password-protected PDFs are read-only in Work.`);
     }
     throw error;
   }
@@ -67,7 +68,7 @@ export async function editPdfPages(bytes, plan, lib = globalThis.PDFLib) {
     seen.add(source);
     return false;
   })) {
-    throw new Error('The page list is invalid. Keep at least one page and use each page only once.');
+    throw new Error(tx`The page list is invalid. Keep at least one page and use each page only once.`);
   }
   if (isUnchanged(plan, pages.length)) return bytes;
 
@@ -76,7 +77,7 @@ export async function editPdfPages(bytes, plan, lib = globalThis.PDFLib) {
   const special = removed ? ['AcroForm', 'Outlines', 'Names', 'Dests', 'OpenAction', 'Threads'] : [];
   if (((removed || reordered) && ['PageLabels', 'StructTreeRoot'].some(key => pdf.catalog.has(name(key)))) ||
       special.some(key => pdf.catalog.has(name(key)))) {
-    throw new Error('This PDF has forms, bookmarks, page labels or other page references that Work cannot safely update.');
+    throw new Error(tx`This PDF has forms, bookmarks, page labels or other page references that Work cannot safely update.`);
   }
 
   if (removed) {
@@ -86,7 +87,7 @@ export async function editPdfPages(bytes, plan, lib = globalThis.PDFLib) {
       for (let i = 0; i < annotations.size(); i++) {
         const annot = annotations.lookup(i, PDFDict);
         if (annot.has(name('Dest')) || annot.has(name('A')) || annot.has(name('AA'))) {
-          throw new Error('This PDF has links or actions that Work cannot safely update when removing pages.');
+          throw new Error(tx`This PDF has links or actions that Work cannot safely update when removing pages.`);
         }
       }
     }
@@ -119,7 +120,7 @@ export async function editPdfPages(bytes, plan, lib = globalThis.PDFLib) {
     }
   }
   const result = await pdf.save({ updateFieldAppearances: false, addDefaultPage: false, useObjectStreams: false });
-  if (result.byteLength > MAX_PDF_BYTES) throw new Error('The edited PDF would exceed 25 MB.');
+  if (result.byteLength > MAX_PDF_BYTES) throw new Error(tx`The edited PDF would exceed 25 MB.`);
   return result;
 }
 
@@ -152,7 +153,7 @@ export function mountPdfPageEditor(root, { getState, beforeApply, onApply }) {
   issue.setAttribute('role', 'alert');
   issue.hidden = true;
   const pageLabel = make('label', 'pdf-pages-select');
-  pageLabel.append(make('span', '', 'Page'));
+  pageLabel.append(make('span', '', tx`Page`));
   const page = make('select');
   pageLabel.append(page);
   page.addEventListener('change', () => {
@@ -166,10 +167,10 @@ export function mountPdfPageEditor(root, { getState, beforeApply, onApply }) {
     change();
     render();
   }
-  const turnLeft = button('Rotate left', () => stage(() => {
+  const turnLeft = button(tx`Rotate left`, () => stage(() => {
     plan[selected].rotation = rotate(plan[selected].rotation - 90);
   }));
-  const turnRight = button('Rotate right', () => stage(() => {
+  const turnRight = button(tx`Rotate right`, () => stage(() => {
     plan[selected].rotation = rotate(plan[selected].rotation + 90);
   }));
   function move(delta) {
@@ -180,19 +181,19 @@ export function mountPdfPageEditor(root, { getState, beforeApply, onApply }) {
       selected = target;
     });
   }
-  const earlier = button('Move earlier', () => move(-1));
-  const later = button('Move later', () => move(1));
-  const remove = button('Remove page', () => stage(() => {
+  const earlier = button(tx`Move earlier`, () => move(-1));
+  const later = button(tx`Move later`, () => move(1));
+  const remove = button(tx`Remove page`, () => stage(() => {
     if (plan.length < 2) return;
     plan.splice(selected, 1);
     selected = Math.min(selected, plan.length - 1);
   }));
-  const reset = button('Discard changes', () => {
+  const reset = button(tx`Discard changes`, () => {
     if (busy) return;
     base = undefined;
     refresh();
   });
-  const save = button('Save page changes', async () => {
+  const save = button(tx`Save page changes`, async () => {
     if (!hasPending() || busy) return;
     const start = base;
     const nextPage = selected + 1;
@@ -201,15 +202,15 @@ export function mountPdfPageEditor(root, { getState, beforeApply, onApply }) {
     issue.hidden = true;
     render();
     try {
-      if (!sameDocument(start, getState())) throw new Error('This PDF changed. Reopen it before editing its pages.');
+      if (!sameDocument(start, getState())) throw new Error(tx`This PDF changed. Reopen it before editing its pages.`);
       await beforeApply?.(start);
       const bytes = await editPdfPages(start.bytes, draft);
-      if (!sameDocument(start, getState())) throw new Error('This PDF changed. Reopen it before editing its pages.');
+      if (!sameDocument(start, getState())) throw new Error(tx`This PDF changed. Reopen it before editing its pages.`);
       const saved = await onApply(bytes, { page: nextPage, expectedHash: start.hash, id: start.id });
       if (saved === false) return;
       base = undefined;
     } catch (error) {
-      issue.textContent = error?.message ?? String(error);
+      issue.textContent = tr(error?.message ?? String(error));
       issue.hidden = false;
     } finally {
       busy = false;
@@ -230,7 +231,7 @@ export function mountPdfPageEditor(root, { getState, beforeApply, onApply }) {
     const entries = doc.createDocumentFragment();
     plan.forEach(({ source, rotation }, i) => {
       const label = pending
-        ? `${i + 1}. Original page ${source}${rotation ? ` (+${rotation}°)` : ''}`
+        ? tx`${i + 1}. Original page ${source}${rotation ? ` (+${rotation}°)` : ''}`
         : `${source}`;
       entries.append(make('option', '', label));
     });
@@ -243,14 +244,14 @@ export function mountPdfPageEditor(root, { getState, beforeApply, onApply }) {
     remove.disabled = unavailable || plan.length <= 1;
     save.disabled = reset.disabled = unavailable || !pending;
     if (busy) {
-      help.textContent = 'Saving page changes…';
+      help.textContent = tx`Saving page changes…`;
     } else if (pending) {
       const removed = base.pages - plan.length;
       help.textContent = removed
-        ? `Unsaved changes. ${removed} ${removed === 1 ? 'page' : 'pages'} will be removed. This is not redaction.`
-        : 'Unsaved changes. The viewer updates after you save.';
+        ? tx`Unsaved changes. ${removed} ${removed === 1 ? tx`page` : tx`pages`} will be removed. This is not redaction.`
+        : tx`Unsaved changes. The viewer updates after you save.`;
     } else {
-      help.textContent = base ? 'Changes appear in the viewer after you save.' : 'Open a PDF to edit its pages.';
+      help.textContent = base ? tx`Changes appear in the viewer after you save.` : tx`Open a PDF to edit its pages.`;
     }
   }
 

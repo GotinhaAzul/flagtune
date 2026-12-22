@@ -1,5 +1,7 @@
 // Talking to the local model: one streaming call, shared by Chat and Tools.
 
+import { tr, tx } from './i18n.js';
+
 /** Read a text/event-stream body frame by frame; return false from onFrame to stop. */
 export async function readSSE(res, onFrame) {
   const reader = res.body.getReader(), dec = new TextDecoder();
@@ -26,9 +28,9 @@ function plainError(status, raw) {
   let message = raw, kind = '';
   try { const e = JSON.parse(raw).error; message = e?.message || e || raw; kind = e?.type || ''; } catch {}
   message = String(message).slice(0, 300);
-  if (/exceed_context|context size|context length/i.test(kind + message)) return 'That is more text than this model can take in at once. Shorten it, start a new chat, or use Summarize for long documents.';
-  if (/image input is not supported|mmproj/i.test(message)) return 'This model cannot see photos.';
-  return message || `The model answered with an error (HTTP ${status}).`;
+  if (/exceed_context|context size|context length/i.test(kind + message)) return tx`That is more text than this model can take in at once. Shorten it, start a new chat, or use Summarize for long documents.`;
+  if (/image input is not supported|mmproj/i.test(message)) return tx`This model cannot see photos.`;
+  return message || tx`The model answered with an error (HTTP ${status}).`;
 }
 
 /** Some models write their reasoning inside the answer. Split it out, even half-written. */
