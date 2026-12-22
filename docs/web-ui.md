@@ -11,7 +11,7 @@ The llama.cpp folder can also be chosen on the page (it is saved in
 `settings.json` in the flagtune data folder, `POST /api/settings`); a
 `--llama-bin` flag wins over it.
 
-One local page (English, works on a phone, no build step, no CDN), kept as small
+One local page (works on a phone, no build step, no CDN), kept as small
 as the job allows. It has four places, and **Settings** behind the icon at the top right:
 
 - **Chat** (the home view): conversations on the left (search, rename, save as a
@@ -41,7 +41,8 @@ model sheet (`#/profile/tune/<installed id>`; links saved as `#/perfil/...` by 0
 the tune. It resumes after a reload, shows
 only on a first run, and offers **Skip**; skipping never cancels a download.
 
-**Settings** has the theme, text size, answer style, an *About you* note added
+**Settings** has the theme, language (English or Brazilian Portuguese; it follows
+the device until you choose), text size, answer style, an *About you* note added
 to every chat, the agent folder, and export or deletion of all chats.
 
 Reading photos needs a model with vision and its extra file: tick **Can read

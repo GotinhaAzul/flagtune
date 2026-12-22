@@ -4,6 +4,8 @@
 
 <h1 align="center">flagtune</h1>
 
+<p align="center"><b>English</b> · <a href="README.pt-BR.md">Português</a></p>
+
 <p align="center">
   <b>A private AI for everyday things, on your own computer.</b><br>
   Chat, translate, fix your writing, summarize, read photos, work on documents. On your phone too.
@@ -194,7 +196,7 @@ More on the trade-offs: [docs/usage.md#presets](docs/usage.md#presets).
 
 ## Web app
 
-The desktop window and `flagtune ui` show the same local page (English,
+The desktop window and `flagtune ui` show the same local page (English or Brazilian Portuguese,
 phone-friendly, no build step, no CDN) with **Chat**, **Tools**, **Work** and
 **Models**, after a four-step first run. Before any install or tune, one screen
 asks how the model should run: **Speed**, **Balanced** or **Quality**,
@@ -279,8 +281,7 @@ so those installer builds are not verified yet.
 Known limits: llama.cpp only (other engines are ranked, not tuned); single GPU; no
 separate draft-model tuning (n-gram and built-in MTP are tuned); the tier ladder and speed claims were measured on one
 reference machine (RTX 5060 Ti 16 GB, 32 GB RAM); phones use the computer's
-model through a browser, there is no app that runs one on the phone; the
-interface is in English only. The list lives in
+model through a browser, there is no app that runs one on the phone. The list lives in
 [docs/usage.md#limits](docs/usage.md#limits).
 
 ## Documentation

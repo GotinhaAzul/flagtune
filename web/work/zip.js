@@ -1,9 +1,11 @@
 // A small, bounded ZIP reader and writer for Office files. Reading checks
 // every size it is told against what it actually inflates; writing stores
 // parts compressed when the WebView can, and uncompressed otherwise.
+
+import { tx } from '../app/i18n.js';
 const MAX_ENTRIES = 600;
 const MAX_TOTAL = 80 * 1024 * 1024;
-const bad = () => new Error('This file is not a supported Office document.');
+const bad = () => new Error(tx`This file is not a supported Office document.`);
 
 async function inflate(data, size) {
   const out = new Uint8Array(size);
@@ -17,7 +19,7 @@ async function inflate(data, size) {
   try {
     reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   } catch {
-    if (!globalThis.pako?.Inflate) throw new Error('This WebView cannot open compressed Office files.');
+    if (!globalThis.pako?.Inflate) throw new Error(tx`This WebView cannot open compressed Office files.`);
     const inflater = new globalThis.pako.Inflate({ raw: true, chunkSize: 16384 });
     inflater.onData = take;
     if (!inflater.push(data, true) || inflater.err) throw bad();

@@ -2,6 +2,7 @@
 // (tables, images, fields, links, tracked changes, content controls) is shown
 // and written back byte-for-byte as it was. A paragraph you don't touch is
 // never rewritten. Text is rendered with textContent only.
+import { tx } from '../app/i18n.js';
 import { readZip, writeZip } from '/work/zip.js';
 
 export const MAX_DOCX_BYTES = 20 * 1024 * 1024;
@@ -11,7 +12,7 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const STYLE_NAMES = { title: 'title', h1: 'heading 1', h2: 'heading 2', h3: 'heading 3' };
-const STYLE_LABELS = { '': 'Normal text', title: 'Title', h1: 'Heading 1', h2: 'Heading 2', h3: 'Heading 3' };
+const STYLE_LABELS = { '': tx`Normal text`, title: tx`Title`, h1: tx`Heading 1`, h2: tx`Heading 2`, h3: tx`Heading 3` };
 const PARA_PARTS = new Set(['pPr', 'r', 'proofErr', 'bookmarkStart', 'bookmarkEnd', 'permStart', 'permEnd']);
 const RUN_PARTS = new Set(['rPr', 't', 'tab', 'br', 'lastRenderedPageBreak', 'noBreakHyphen', 'softHyphen']);
 const FORMAT = ['b', 'bCs', 'i', 'iCs', 'u'];
@@ -46,18 +47,18 @@ function resolve(base, target) {
 }
 
 export async function openDocx(bytes) {
-  if (bytes.length > MAX_DOCX_BYTES) throw new Error('This preview supports documents up to 20 MB.');
+  if (bytes.length > MAX_DOCX_BYTES) throw new Error(tx`This preview supports documents up to 20 MB.`);
   const parts = await readZip(bytes);
   const text = name => parts.has(name) ? decoder.decode(parts.get(name)) : null;
   const root = text('_rels/.rels');
-  if (!root || !text('[Content_Types].xml')) throw new Error('This file is not a Word document.');
+  if (!root || !text('[Content_Types].xml')) throw new Error(tx`This file is not a Word document.`);
   const officeRel = [...parseXml(root, 'package').getElementsByTagNameNS(PKG_REL, 'Relationship')]
     .find(r => r.getAttribute('Type')?.endsWith('/officeDocument'));
   const path = officeRel ? resolve('', officeRel.getAttribute('Target')) : 'word/document.xml';
-  if (!parts.has(path)) throw new Error('This file is not a Word document.');
+  if (!parts.has(path)) throw new Error(tx`This file is not a Word document.`);
   const xml = parseXml(text(path), 'text');
   const body = xml.getElementsByTagNameNS(W, 'body')[0];
-  if (!body) throw new Error('This Word document has no body.');
+  if (!body) throw new Error(tx`This Word document has no body.`);
   const model = { parts, path, xml, body, dirty: false, draft: null, readOnlyReason: '' };
   model.rels = new Map();
   if (parts.has(relsPath(path))) {
@@ -68,10 +69,10 @@ export async function openDocx(bytes) {
   model.styles = readStyles(model);
   model.lists = readNumbering(model);
   model.blocks = kids(body).map(node => classify(node, model));
-  if (model.blocks.length > MAX_BLOCKS) throw new Error('This document is too long for Work.');
+  if (model.blocks.length > MAX_BLOCKS) throw new Error(tx`This document is too long for Work.`);
   if (xml.getElementsByTagNameNS(W, 'documentProtection').length ||
     (parts.has('word/settings.xml') && /<w:documentProtection\b[^>]*w:enforcement="(1|true|on)"/.test(text('word/settings.xml')))) {
-    model.readOnlyReason = 'This document is protected. You can read it and ask about it, but Work will not save it.';
+    model.readOnlyReason = tx`This document is protected. You can read it and ask about it, but Work will not save it.`;
   }
   return model;
 }
@@ -210,17 +211,17 @@ function renderBlock(block, index, model, urls) {
   }
   if (block.type === 'p') {
     const p = el('p', { ...base, class: 'doc-locked', contenteditable: 'false', 'data-style': block.style, 'data-list': block.list,
-      title: 'Work keeps this paragraph exactly as it is (it has links, fields, images or tracked changes).' });
+      title: tx`Work keeps this paragraph exactly as it is (it has links, fields, images or tracked changes).` });
     p.append(textOf(block.node) || '');
     for (const blip of block.node.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/main', 'blip')) {
       const url = mediaUrl(model, blip.getAttributeNS(REL, 'embed'), urls);
-      if (url) p.append(el('img', { src: url, alt: 'Image in the document' }));
+      if (url) p.append(el('img', { src: url, alt: tx`Image in the document` }));
     }
-    if (!p.textContent && !p.querySelector('img')) p.append(el('span', { class: 'doc-placeholder' }, 'Object Work keeps as is'));
+    if (!p.textContent && !p.querySelector('img')) p.append(el('span', { class: 'doc-placeholder' }, tx`Object Work keeps as is`));
     return p;
   }
   if (block.type === 'table') {
-    const wrap = el('div', { ...base, class: 'doc-table', contenteditable: 'false', title: 'Tables are kept exactly as they are.' });
+    const wrap = el('div', { ...base, class: 'doc-table', contenteditable: 'false', title: tx`Tables are kept exactly as they are.` });
     const table = el('table');
     for (const tr of kids(block.node, 'tr').slice(0, 300)) {
       const row = el('tr');

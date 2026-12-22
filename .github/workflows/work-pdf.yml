@@ -13,6 +13,7 @@ on:
       - 'build.rs'
       - 'tests/work_*'
       - 'tests/app_modules.mjs'
+      - 'tests/i18n.mjs'
       - 'tests/everyday_smoke.py'
       - '.github/workflows/work-pdf.yml'
 
@@ -39,6 +40,7 @@ jobs:
       - run: cargo build --locked --no-default-features
       - run: node tests/work_model_queue.mjs
       - run: node tests/app_modules.mjs
+      - run: node tests/i18n.mjs
       - name: Drive the page and Work in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright

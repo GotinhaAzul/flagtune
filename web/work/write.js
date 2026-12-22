@@ -2,6 +2,7 @@
 // direct children map to document blocks (see docx.js). The local model
 // helps two quiet ways: ghost text after a pause (Tab accepts), and a small
 // bar on selected text that proposes a rewrite you accept or reject.
+import { tr, tx } from '../app/i18n.js';
 import { STYLE_LABELS, documentText, openDocx, renderBlock, serializeDocx, visibleText } from '/work/docx.js';
 import { QUICK, REWRITES, cleanContinuation, cleanReply, continuationMessages, rewriteMessages, wordDiff } from '/work/assist.js';
 import { ModelBusy } from '/work/model.js';
@@ -32,10 +33,10 @@ export function mountWrite(root, options) {
   let undoAvailable = !!options.canUndo;
 
   const wrap = el('div', { class: 'work-write' });
-  const toolbar = el('div', { class: 'write-toolbar', role: 'toolbar', 'aria-label': 'Document formatting' });
-  const status = el('p', { class: 'write-status', role: 'status' }, model.readOnlyReason || (model.dirty ? 'Unsaved changes' : ''));
+  const toolbar = el('div', { class: 'write-toolbar', role: 'toolbar', 'aria-label': tx`Document formatting` });
+  const status = el('p', { class: 'write-status', role: 'status' }, model.readOnlyReason || (model.dirty ? tx`Unsaved changes` : ''));
   const scroller = el('div', { class: 'write-scroll' });
-  const page = el('div', { class: 'write-page', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text', spellcheck: 'true' });
+  const page = el('div', { class: 'write-page', role: 'textbox', 'aria-multiline': 'true', 'aria-label': tx`Document text`, spellcheck: 'true' });
   scroller.append(page);
   wrap.append(toolbar, status, scroller);
 
@@ -47,32 +48,32 @@ export function mountWrite(root, options) {
     toolbar.append(b);
     return b;
   };
-  const report = error => { if (!destroyed && !(error instanceof ModelBusy)) say(error?.message || String(error), true); };
+  const report = error => { if (!destroyed && !(error instanceof ModelBusy)) say(tr(error?.message || String(error)), true); };
   function say(text, bad = false) { status.textContent = text; status.classList.toggle('bad', bad); }
 
-  const saveButton = writable && editableOriginal ? button('Save', () => save(false), { title: 'Save to the original (Ctrl+S)' }) : null;
-  const downloadButton = button('Download', () => save(true));
-  const undoSave = writable && editableOriginal ? button('Undo save', async () => {
+  const saveButton = writable && editableOriginal ? button(tx`Save`, () => save(false), { title: tx`Save to the original (Ctrl+S)` }) : null;
+  const downloadButton = button(tx`Download`, () => save(true));
+  const undoSave = writable && editableOriginal ? button(tx`Undo save`, async () => {
     busy = true; update();
     try { await onUndo?.(); } finally { busy = false; if (!destroyed) update(); }
   }) : null;
   let styleSelect, boldButton, italicButton, underlineButton, bulletButton, numberButton, ghostToggle;
   if (writable) {
     toolbar.append(el('span', { class: 'write-sep', 'aria-hidden': 'true' }));
-    styleSelect = el('select', { 'aria-label': 'Paragraph style' });
+    styleSelect = el('select', { 'aria-label': tx`Paragraph style` });
     for (const [value, label] of Object.entries(STYLE_LABELS)) styleSelect.append(el('option', { value }, label));
     listen(styleSelect, 'change', () => { setBlocks(b => { if (styleSelect.value) b.dataset.style = styleSelect.value; else delete b.dataset.style; }); page.focus(); });
     toolbar.append(styleSelect);
-    boldButton = button('B', () => format('bold'), { 'aria-label': 'Bold', title: 'Bold (Ctrl+B)', class: 'write-b' });
-    italicButton = button('I', () => format('italic'), { 'aria-label': 'Italic', title: 'Italic (Ctrl+I)', class: 'write-i' });
-    underlineButton = button('U', () => format('underline'), { 'aria-label': 'Underline', title: 'Underline (Ctrl+U)', class: 'write-u' });
-    bulletButton = button('• List', () => toggleList('bullet'), { 'aria-label': 'Bulleted list' });
-    numberButton = button('1. List', () => toggleList('number'), { 'aria-label': 'Numbered list' });
+    boldButton = button('B', () => format('bold'), { 'aria-label': tx`Bold`, title: tx`Bold (Ctrl+B)`, class: 'write-b' });
+    italicButton = button('I', () => format('italic'), { 'aria-label': tx`Italic`, title: tx`Italic (Ctrl+I)`, class: 'write-i' });
+    underlineButton = button('U', () => format('underline'), { 'aria-label': tx`Underline`, title: tx`Underline (Ctrl+U)`, class: 'write-u' });
+    bulletButton = button(tx`• List`, () => toggleList('bullet'), { 'aria-label': tx`Bulleted list` });
+    numberButton = button(tx`1. List`, () => toggleList('number'), { 'aria-label': tx`Numbered list` });
     toolbar.append(el('span', { class: 'write-sep', 'aria-hidden': 'true' }));
-    const label = el('label', { class: 'write-ghost-toggle', title: 'After a short pause, the local model suggests how the sentence could go on. Press Tab to accept.' });
+    const label = el('label', { class: 'write-ghost-toggle', title: tx`After a short pause, the local model suggests how the sentence could go on. Press Tab to accept.` });
     ghostToggle = el('input', { type: 'checkbox' });
     ghostToggle.checked = autocomplete;
-    label.append(ghostToggle, document.createTextNode(' Suggest as I type'));
+    label.append(ghostToggle, document.createTextNode(tx` Suggest as I type`));
     listen(ghostToggle, 'change', () => {
       autocomplete = ghostToggle.checked;
       try { localStorage.setItem('work.autocomplete', autocomplete ? 'on' : 'off'); } catch { /* optional */ }
@@ -82,7 +83,7 @@ export function mountWrite(root, options) {
   }
 
   // Floating assistant for selected text.
-  const assist = el('div', { class: 'write-assist', role: 'dialog', 'aria-label': 'Rewrite selected text', hidden: '' });
+  const assist = el('div', { class: 'write-assist', role: 'dialog', 'aria-label': tx`Rewrite selected text`, hidden: '' });
   const assistBar = el('form', { class: 'write-assist-bar' });
   for (const [kind, { label }] of Object.entries(REWRITES)) {
     const b = el('button', { type: 'button', 'data-kind': kind }, label);
@@ -90,16 +91,16 @@ export function mountWrite(root, options) {
     listen(b, 'click', () => void rewrite(kind));
     assistBar.append(b);
   }
-  const ask = el('input', { type: 'text', placeholder: 'Ask…', 'aria-label': 'Instruction for the selected text', maxlength: '300' });
-  const go = el('button', { type: 'submit', class: 'pri', 'aria-label': 'Rewrite with this instruction' }, '↑');
+  const ask = el('input', { type: 'text', placeholder: tx`Ask…`, 'aria-label': tx`Instruction for the selected text`, maxlength: '300' });
+  const go = el('button', { type: 'submit', class: 'pri', 'aria-label': tx`Rewrite with this instruction` }, '↑');
   assistBar.append(ask, go);
   listen(assistBar, 'submit', e => { e.preventDefault(); if (ask.value.trim()) void rewrite('custom', ask.value.trim()); });
   const card = el('div', { class: 'write-suggestion', hidden: '' });
   const diff = el('p', { class: 'write-diff', 'aria-live': 'polite' });
   const actions = el('div', { class: 'write-suggestion-actions' });
-  const accept = el('button', { type: 'button', class: 'pri' }, 'Accept');
-  const reject = el('button', { type: 'button' }, 'Reject');
-  const retry = el('button', { type: 'button' }, 'Try again');
+  const accept = el('button', { type: 'button', class: 'pri' }, tx`Accept`);
+  const reject = el('button', { type: 'button' }, tx`Reject`);
+  const retry = el('button', { type: 'button' }, tx`Try again`);
   actions.append(accept, reject, retry);
   card.append(diff, actions);
   assist.append(assistBar, card);
@@ -141,7 +142,7 @@ export function mountWrite(root, options) {
 
   function markDirty() {
     version++;
-    if (!model.dirty) { model.dirty = true; say('Unsaved changes'); }
+    if (!model.dirty) { model.dirty = true; say(tx`Unsaved changes`); }
     update();
   }
 
@@ -361,28 +362,28 @@ export function mountWrite(root, options) {
     const range = pending?.range && !card.hidden ? pending.range : currentRange();
     if (!range || range.collapsed) return;
     const text = range.toString();
-    if (text.length > MAX_REWRITE) return showCard('Select up to 4,000 characters.', true);
+    if (text.length > MAX_REWRITE) return showCard(tx`Select up to 4,000 characters.`, true);
     const fragment = range.cloneContents();
     if (fragment.querySelector?.('[contenteditable=false]:not(.doc-ghost), .doc-locked, .doc-table')) {
-      return showCard('Select text in ordinary paragraphs. Work keeps tables, links and objects as they are.', true);
+      return showCard(tx`Select text in ordinary paragraphs. Work keeps tables, links and objects as they are.`, true);
     }
     const run = ++assistRun;
     pending = { range: range.cloneRange(), text, kind, instruction, at: version };
-    showCard('Working locally…');
+    showCard(tx`Working locally…`);
     try {
       const reply = await complete(rewriteMessages(kind, text, instruction), { maxTokens: Math.min(900, 60 + Math.ceil(text.length / 2)), params: QUICK.params });
       if (run !== assistRun || destroyed) return;
       const suggestion = cleanReply(reply, text);
-      if (!suggestion) throw new Error('The local model returned no text. Try again.');
+      if (!suggestion) throw new Error(tx`The local model returned no text. Try again.`);
       pending.suggestion = suggestion;
       diff.replaceChildren(...wordDiff(text, suggestion).map(part =>
         part.op === '=' ? document.createTextNode(part.text) : el(part.op === '+' ? 'ins' : 'del', {}, part.text)));
-      if (suggestion === text) diff.prepend(el('strong', {}, 'No change suggested. '));
+      if (suggestion === text) diff.prepend(el('strong', {}, tx`No change suggested. `));
       actions.hidden = false;
       accept.disabled = suggestion === text;
       position(pending.range);
     } catch (error) {
-      if (run === assistRun) showCard(error.message || String(error), true);
+      if (run === assistRun) showCard(tr(error.message || String(error)), true);
     }
   }
   function showCard(message, bad = false) {
@@ -396,7 +397,7 @@ export function mountWrite(root, options) {
   }
   listen(accept, 'click', () => {
     if (!pending?.suggestion) return;
-    if (pending.at !== version) { showCard('The text changed. Select it again.', true); return; }
+    if (pending.at !== version) { showCard(tx`The text changed. Select it again.`, true); return; }
     const selection = getSelection();
     page.focus();
     selection.removeAllRanges();
@@ -408,7 +409,7 @@ export function mountWrite(root, options) {
       document.execCommand('insertText', false, line);
     });
     closeAssist();
-    say('Suggestion applied. Ctrl+Z undoes it.');
+    say(tx`Suggestion applied. Ctrl+Z undoes it.`);
   });
   listen(reject, 'click', () => { closeAssist(); page.focus(); });
   listen(retry, 'click', () => { if (pending) void rewrite(pending.kind, pending.instruction); });
@@ -421,16 +422,16 @@ export function mountWrite(root, options) {
     try {
       if (!writable || (!model.dirty && model.originalBytes)) {
         await onSave(model.originalBytes, { copy: true });
-        say(writable ? 'Document downloaded.' : 'Original document downloaded without changes.');
+        say(writable ? tx`Document downloaded.` : tx`Original document downloaded without changes.`);
         return;
       }
       if (!copy) await beforeSave?.();
       const bytes = await serializeDocx(model, page, snapshots);
-      if (bytes.length > 20 * 1024 * 1024) throw new Error('The edited document exceeds the 20 MB limit.');
+      if (bytes.length > 20 * 1024 * 1024) throw new Error(tx`The edited document exceeds the 20 MB limit.`);
       await openDocx(bytes); // Never write something Work itself cannot read back.
       await onSave(bytes, { copy });
-      if (copy) say('Document downloaded.');
-      else { model.dirty = false; say('Saved to the original document.'); }
+      if (copy) say(tx`Document downloaded.`);
+      else { model.dirty = false; say(tx`Saved to the original document.`); }
     } finally {
       busy = false;
       if (!destroyed) update();

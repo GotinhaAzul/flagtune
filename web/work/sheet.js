@@ -1,5 +1,7 @@
 // XLSX uses the packaged, offline ExcelJS browser build. Formula text is never
 // executed. This small evaluator supports same-sheet arithmetic and aggregates.
+
+import { tr, tx } from '../app/i18n.js';
 export const MAX_XLSX_BYTES = 12 * 1024 * 1024;
 const MAX_XML_BYTES = 40 * 1024 * 1024;
 const MAX_ROWS = 2000;
@@ -9,7 +11,7 @@ const MAX_SHEETS = 24;
 const VIEW_ROWS = 28;
 const VIEW_COLS = 12;
 const MAX_CELL_TEXT = 4096;
-const TOO_LARGE = 'This workbook is too large for Work (2,000 rows, 128 columns, 24 sheets or 60,000 populated cells).';
+const TOO_LARGE = tx`This workbook is too large for Work (2,000 rows, 128 columns, 24 sheets or 60,000 populated cells).`;
 const SIMPLE_PART = /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:app|core)\.xml|xl\/(?:workbook|sharedStrings|styles)\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/theme\/theme\d+\.xml|xl\/worksheets\/sheet\d+\.xml)$/i;
 const WORKSHEET = /(?:^|\/)worksheets\/[^/]+\.xml$/i;
 
@@ -29,7 +31,7 @@ function address(s) {
 
 const label = ({row, col}) => colLabel(col) + row;
 const inside = p => p && p.row >= 1 && p.row <= MAX_ROWS && p.col >= 1 && p.col <= MAX_COLS;
-const zipError = () => new Error('This file is not a supported XLSX workbook.');
+const zipError = () => new Error(tx`This file is not a supported XLSX workbook.`);
 
 async function readZipPart(bytes, entry) {
   if (entry.method === 0) {
@@ -48,7 +50,7 @@ async function readZipPart(bytes, entry) {
     reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   } catch {
     // The pinned offline fallback also bounds output as it is produced.
-    if (!globalThis.pako?.Inflate) throw new Error('This WebView cannot safely open compressed XLSX workbooks.');
+    if (!globalThis.pako?.Inflate) throw new Error(tx`This WebView cannot safely open compressed XLSX workbooks.`);
     const inflater = new globalThis.pako.Inflate({raw:true,chunkSize:16384});
     inflater.onData = collect;
     if (!inflater.push(bytes,true) || !inflater.ended || inflater.err || position !== entry.size) throw zipError();
@@ -96,7 +98,7 @@ async function inspectXlsx(bytes) {
   const names = new Set(), intervals = [];
   let readOnlyReason = '';
   const protect = () => {
-    readOnlyReason ||= 'This workbook contains features Work cannot safely save. You can view it or download the original.';
+    readOnlyReason ||= tx`This workbook contains features Work cannot safely save. You can view it or download the original.`;
   };
   for (let i = 0; i < count; i++) {
     if (offset + 46 > end || u32(offset) !== 0x02014b50) throw zipError();
@@ -163,12 +165,12 @@ const parseCache = new Map();
 const FUNC = new Set(['SUM','AVERAGE','MIN','MAX','COUNT']);
 function parseFormula(formula) {
   if (parseCache.has(formula)) return parseCache.get(formula);
-  if (!formula || formula.length > 512) throw Error('Use a formula of up to 512 characters.');
+  if (!formula || formula.length > 512) throw Error(tx`Use a formula of up to 512 characters.`);
   const tokens = [], lexer = /\s*(\d+(?:\.\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\$?[a-z]+\$?\d+|[a-z]+|[-+*/^(),:%])/iy;
   const source = formula.trim();
   while (lexer.lastIndex < source.length) {
     const match = lexer.exec(source);
-    if (!match || tokens.length >= 256) throw Error('Unsupported formula.');
+    if (!match || tokens.length >= 256) throw Error(tx`Unsupported formula.`);
     tokens.push(match[1].toUpperCase());
   }
   let pos = 0;
@@ -176,7 +178,7 @@ function parseFormula(formula) {
   function atom() {
     if (eat('(')) {
       const a = expression();
-      if (!eat(')')) throw Error('Expected “)”.');
+      if (!eat(')')) throw Error(tx`Expected “)”.`);
       return a;
     }
     const t = tokens[pos++];
@@ -190,15 +192,15 @@ function parseFormula(formula) {
           const a = expression();
           if (a[0] === 'ref' && eat(':')) {
             const b = address(tokens[pos++] ?? '');
-            if (!inside(b)) throw Error('Use a range within the workbook limits.');
+            if (!inside(b)) throw Error(tx`Use a range within the workbook limits.`);
             args.push(['range', a[1], b]);
           } else args.push(a);
         } while (eat(','));
-        if (!eat(')')) throw Error('Expected “)”.');
+        if (!eat(')')) throw Error(tx`Expected “)”.`);
       }
       return ['call', t, args];
     }
-    throw Error('Use cell references, arithmetic, SUM, AVERAGE, MIN, MAX or COUNT.');
+    throw Error(tx`Use cell references, arithmetic, SUM, AVERAGE, MIN, MAX or COUNT.`);
   }
   function unary() {
     if (eat('+')) return ['+', ['num', 0], unary()];
@@ -223,7 +225,7 @@ function parseFormula(formula) {
     return a;
   }
   const ast = expression();
-  if (pos !== tokens.length) throw Error('Unsupported formula.');
+  if (pos !== tokens.length) throw Error(tx`Unsupported formula.`);
   if (parseCache.size >= 1000) parseCache.clear();
   parseCache.set(formula, ast);
   return ast;
@@ -323,7 +325,7 @@ function inputValue(value) {
   return isFormula(value) ? '=' + value.formula : display(value);
 }
 function enteredValue(raw) {
-  if (raw.length > MAX_CELL_TEXT) throw Error('Use 4,096 characters or fewer per cell.');
+  if (raw.length > MAX_CELL_TEXT) throw Error(tx`Use 4,096 characters or fewer per cell.`);
   if (!raw) return null;
   if (raw.startsWith("'")) return raw.slice(1);
   if (raw.startsWith('=')) {
@@ -338,18 +340,18 @@ function enteredValue(raw) {
 }
 
 export async function openSpreadsheet(bytes) {
-  if (!globalThis.ExcelJS) throw Error('The offline workbook reader is not available.');
+  if (!globalThis.ExcelJS) throw Error(tx`The offline workbook reader is not available.`);
   const source = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes).slice();
-  if (source.byteLength > MAX_XLSX_BYTES) throw Error('Choose an XLSX workbook up to 12 MB.');
+  if (source.byteLength > MAX_XLSX_BYTES) throw Error(tx`Choose an XLSX workbook up to 12 MB.`);
   if (source.byteLength < 22) throw zipError();
   let readOnlyReason = await inspectXlsx(source);
   const workbook = new globalThis.ExcelJS.Workbook();
   await workbook.xlsx.load(source);
-  if (!workbook.worksheets.some(sheet => sheet.state === 'visible')) throw Error('No visible worksheets.');
+  if (!workbook.worksheets.some(sheet => sheet.state === 'visible')) throw Error(tx`No visible worksheets.`);
   let populated = 0;
   workbook.eachSheet(sheet => {
     if (sheet.rowCount > MAX_ROWS || sheet.columnCount > MAX_COLS) throw Error(TOO_LARGE);
-    if (sheet.state !== 'visible' || sheet.hasMerges) readOnlyReason ||= 'Hidden sheets and merged ranges are read-only in Work so the original stays intact.';
+    if (sheet.state !== 'visible' || sheet.hasMerges) readOnlyReason ||= tx`Hidden sheets and merged ranges are read-only in Work so the original stays intact.`;
     sheet.eachRow(row => row.eachCell(cell => {
       if (++populated > MAX_CELLS) throw Error(TOO_LARGE);
       const value = cell.value;
@@ -358,7 +360,7 @@ export async function openSpreadsheet(bytes) {
           if (!value.formula || value.shareType || value.ref) throw Error();
           parseFormula(value.formula);
         } catch {
-          readOnlyReason ||= 'This workbook contains formulas Work cannot safely recalculate. You can view it or download the original.';
+          readOnlyReason ||= tx`This workbook contains formulas Work cannot safely recalculate. You can view it or download the original.`;
         }
       }
     }));
@@ -424,7 +426,7 @@ function element(tag, klass, text) {
 }
 const clipboardField = value => /[\t\r\n"]/.test(value) ? '"' + value.replaceAll('"','""') + '"' : value;
 function parseClipboard(data) {
-  if (data.length > 512000) throw Error('Paste a smaller range.');
+  if (data.length > 512000) throw Error(tx`Paste a smaller range.`);
   const rows = [[]];
   let text = '', quoted = false, cells = 1;
   for (let i = 0; i < data.length; i++) {
@@ -437,7 +439,7 @@ function parseClipboard(data) {
     else if (ch === '\t' || ch === '\r' || ch === '\n') {
       rows.at(-1).push(text);
       text = '';
-      if (++cells > MAX_CELLS || rows.at(-1).length > MAX_COLS) throw Error('Paste a smaller range.');
+      if (++cells > MAX_CELLS || rows.at(-1).length > MAX_COLS) throw Error(tx`Paste a smaller range.`);
       if (ch !== '\t') {
         if (ch === '\r' && data[i + 1] === '\n') i++;
         if (i + 1 === data.length) return rows;
@@ -445,7 +447,7 @@ function parseClipboard(data) {
       }
     } else text += ch;
   }
-  if (quoted) throw Error('The pasted text contains an unfinished quoted value.');
+  if (quoted) throw Error(tx`The pasted text contains an unfinished quoted value.`);
   rows.at(-1).push(text);
   return rows;
 }
@@ -461,19 +463,19 @@ export function mountSpreadsheet(root, options) {
   const backups = book.editHistory ||= [];
   const wrap = element('div','work-sheet');
   const toolbar = element('div','work-sheet-toolbar');
-  const status = element('div','work-sheet-status', book.readOnlyReason || (book.dirty ? 'Unsaved changes' : ''));
+  const status = element('div','work-sheet-status', book.readOnlyReason || (book.dirty ? tx`Unsaved changes` : ''));
   status.setAttribute('role','status');
   const tabs = element('div','work-sheet-tabs');
-  tabs.setAttribute('aria-label','Worksheets');
+  tabs.setAttribute('aria-label',tx`Worksheets`);
   const editBar = element('form','work-sheet-formula');
   const nameBox = element('input','work-sheet-address');
-  nameBox.setAttribute('aria-label','Cell or range address');
+  nameBox.setAttribute('aria-label',tx`Cell or range address`);
   nameBox.autocomplete = 'off';
   nameBox.spellcheck = false;
   nameBox.maxLength = 25;
   const field = element('input','work-sheet-input');
-  field.setAttribute('aria-label','Cell value or formula');
-  field.placeholder = 'Value or formula';
+  field.setAttribute('aria-label',tx`Cell value or formula`);
+  field.placeholder = tx`Value or formula`;
   field.autocomplete = 'off';
   field.spellcheck = false;
   field.maxLength = MAX_CELL_TEXT;
@@ -482,7 +484,7 @@ export function mountSpreadsheet(root, options) {
   const grid = element('div','work-sheet-grid');
   grid.tabIndex = 0;
   grid.setAttribute('role','grid');
-  grid.setAttribute('aria-label','Worksheet cells');
+  grid.setAttribute('aria-label',tx`Worksheet cells`);
   const pageLabel = element('span','work-sheet-window');
   function button(parent, caption, action, ariaLabel) {
     const b = element('button','',caption);
@@ -493,7 +495,7 @@ export function mountSpreadsheet(root, options) {
     return b;
   }
   function report(error) {
-    if (!destroyed) status.textContent = error?.message || String(error);
+    if (!destroyed) status.textContent = tr(error?.message || String(error));
   }
   function say(text = book.readOnlyReason) { status.textContent = text; }
   async function save(copy) {
@@ -510,17 +512,17 @@ export function mountSpreadsheet(root, options) {
           ws.eachRow(row => row.eachCell(cell => {
             if (isFormula(cell.value)) results.push([cell, {...cell.value, result: compute.cell(address(cell.address))}]);
           }));
-          if (compute.exhausted()) throw Error('The workbook has too many formula calculations to save safely.');
+          if (compute.exhausted()) throw Error(tx`The workbook has too many formula calculations to save safely.`);
           for (const [cell, value] of results) cell.value = value;
         }
         book.workbook.calcProperties.fullCalcOnLoad = true;
         bytes = new Uint8Array(await book.workbook.xlsx.writeBuffer());
-        if (bytes.length > MAX_XLSX_BYTES) throw Error('The edited workbook exceeds the 12 MB limit.');
+        if (bytes.length > MAX_XLSX_BYTES) throw Error(tx`The edited workbook exceeds the 12 MB limit.`);
         await inspectXlsx(bytes);
       }
       if (copy && onSave) {
         await onSave(bytes,{copy:true});
-        say(writable ? 'Workbook downloaded.' : 'Original workbook downloaded without changes.');
+        say(writable ? tx`Workbook downloaded.` : tx`Original workbook downloaded without changes.`);
       } else if (copy) {
         const url = URL.createObjectURL(new Blob([bytes], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
         const a = element('a');
@@ -528,22 +530,22 @@ export function mountSpreadsheet(root, options) {
         a.download = fileName;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        say(writable ? 'Workbook downloaded.' : 'Original workbook downloaded without changes.');
+        say(writable ? tx`Workbook downloaded.` : tx`Original workbook downloaded without changes.`);
       } else {
         await onSave(bytes,{copy:false});
         book.dirty = false;
         book.originalBytes = bytes;
         backups.length = 0;
-        say('Saved to the original workbook.');
+        say(tx`Saved to the original workbook.`);
       }
     } finally {
       busy = false;
       if (!destroyed) updateButtons();
     }
   }
-  const saveButton = writable && editableOriginal && onSave && button(toolbar, 'Save', () => save(false));
-  const downloadButton = button(toolbar, 'Download', () => save(true));
-  const undoButton = writable && button(toolbar, 'Undo', async () => {
+  const saveButton = writable && editableOriginal && onSave && button(toolbar, tx`Save`, () => save(false));
+  const downloadButton = button(toolbar, tx`Download`, () => save(true));
+  const undoButton = writable && button(toolbar, tx`Undo`, async () => {
     if (busy) return;
     if (backups.length) {
       const frame = backups.pop();
@@ -552,7 +554,7 @@ export function mountSpreadsheet(root, options) {
       book.dirty = frame.dirty;
       book.populated -= frame.delta;
       activate(frame.sheet, frame.anchor, frame.cursor);
-      say('Edit undone.');
+      say(tx`Edit undone.`);
     } else if (undoAvailable) {
       busy = true;
       updateButtons();
@@ -560,18 +562,18 @@ export function mountSpreadsheet(root, options) {
       finally { busy = false; if (!destroyed) updateButtons(); }
     }
   });
-  const clearButton = writable && button(toolbar, 'Clear', () => clearRange());
-  const boldButton = writable && button(toolbar, 'Bold', () => toggleBold(), 'Bold selected cells');
+  const clearButton = writable && button(toolbar, tx`Clear`, () => clearRange());
+  const boldButton = writable && button(toolbar, tx`Bold`, () => toggleBold(), tx`Bold selected cells`);
   if (globalThis.navigator?.clipboard?.writeText) {
-    button(toolbar, 'Copy', () => navigator.clipboard.writeText(clipboardText()), 'Copy selected values');
+    button(toolbar, tx`Copy`, () => navigator.clipboard.writeText(clipboardText()), tx`Copy selected values`);
   }
   if (writable && globalThis.navigator?.clipboard?.readText) {
-    button(toolbar, 'Paste', async () => pasteValues(await navigator.clipboard.readText()), 'Paste clipboard values');
+    button(toolbar, tx`Paste`, async () => pasteValues(await navigator.clipboard.readText()), tx`Paste clipboard values`);
   }
-  button(nav, '←', () => page(0,-VIEW_COLS), 'Previous columns');
-  button(nav, '→', () => page(0,VIEW_COLS), 'Next columns');
-  button(nav, '↑', () => page(-VIEW_ROWS,0), 'Previous rows');
-  button(nav, '↓', () => page(VIEW_ROWS,0), 'Next rows');
+  button(nav, '←', () => page(0,-VIEW_COLS), tx`Previous columns`);
+  button(nav, '→', () => page(0,VIEW_COLS), tx`Next columns`);
+  button(nav, '↑', () => page(-VIEW_ROWS,0), tx`Previous rows`);
+  button(nav, '↓', () => page(VIEW_ROWS,0), tx`Next rows`);
   nav.append(pageLabel);
   editBar.append(nameBox, field);
   wrap.append(toolbar, status, tabs, editBar, nav, grid);
@@ -607,7 +609,7 @@ export function mountSpreadsheet(root, options) {
     book.populated += delta;
     book.dirty = true;
     recalc();
-    say('Unsaved changes');
+    say(tx`Unsaved changes`);
   }
   function clearRange() {
     const changes = [];
@@ -631,7 +633,7 @@ export function mountSpreadsheet(root, options) {
     if (backups.length > 30) backups.shift();
     book.dirty = true;
     recalc();
-    say('Unsaved changes');
+    say(tx`Unsaved changes`);
     grid.focus({preventScroll:true});
   }
   function activate(nextSheet, a = {row:1,col:1}, b = a) {
@@ -734,7 +736,7 @@ export function mountSpreadsheet(root, options) {
     e.preventDefault();
     const refs = nameBox.value.trim().split(':');
     const a = address(refs[0]), b = refs.length === 2 ? address(refs[1]) : a;
-    if (refs.length > 2 || !inside(a) || !inside(b)) { say('Enter a cell or range, such as B2:D6.'); return; }
+    if (refs.length > 2 || !inside(a) || !inside(b)) { say(tx`Enter a cell or range, such as B2:D6.`); return; }
     activate(sheet,a,b);
     grid.focus();
   });
@@ -811,7 +813,7 @@ export function mountSpreadsheet(root, options) {
         const string = display(value);
         const safe = typeof value === 'string' && /^[\s]*['=+\-@]/.test(string) ? "'" + string : string;
         const piece = clipboardField(safe);
-        if ((length += piece.length + 1) > 512000) throw Error('Copy a smaller range.');
+        if ((length += piece.length + 1) > 512000) throw Error(tx`Copy a smaller range.`);
         cols.push(piece);
       }
       rows.push(cols.join('\t'));
@@ -825,7 +827,7 @@ export function mountSpreadsheet(root, options) {
     const {top,left} = bounds(anchor,cursor);
     for (const [r, values] of rows.entries()) for (const [c, value] of values.entries()) {
       const p = {row:top+r,col:left+c};
-      if (!inside(p)) throw Error('The pasted range does not fit within the workbook limits.');
+      if (!inside(p)) throw Error(tx`The pasted range does not fit within the workbook limits.`);
       // Clipboard data is inert. Users can author formulas in the cell bar.
       changes.push([p, value.startsWith('=') ? enteredValue("'" + value) : enteredValue(value)]);
     }

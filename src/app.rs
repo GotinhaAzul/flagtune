@@ -1346,7 +1346,7 @@ impl App {
         if o.b("start") {
             return self.start_after(job, &spec.ident);
         }
-        job.update(json!({"stage": "done", "message": format!("Instalado{}.", if do_tune { " e ajustado" } else { "" })}));
+        job.update(json!({"stage": "done", "message": if do_tune { "Installed and tuned." } else { "Installed." }}));
         Ok(())
     }
 
@@ -1472,7 +1472,7 @@ impl App {
         if o.b("start") {
             return self.start_after(job, &entry.s("id"));
         }
-        job.update(json!({"stage": "done", "message": format!("Na biblioteca{}.", if o.b("tune") { " e medido" } else { "" })}));
+        job.update(json!({"stage": "done", "message": if o.b("tune") { "In the library, tuned." } else { "In the library." }}));
         Ok(())
     }
 
