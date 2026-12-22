@@ -4,6 +4,7 @@
 pub mod agent;
 pub mod app;
 pub mod catalog;
+pub mod chats;
 pub mod clean;
 pub mod cli;
 pub mod context;
@@ -18,6 +19,7 @@ pub mod library;
 pub mod llama;
 pub mod local;
 pub mod paths;
+pub mod phone;
 pub mod placement;
 pub mod planner;
 pub mod presets;

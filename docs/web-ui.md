@@ -12,11 +12,17 @@ The llama.cpp folder can also be chosen on the page (it is saved in
 `--llama-bin` flag wins over it.
 
 One local page (English, works on a phone, no build step, no CDN), kept as small
-as the job allows. It has two tabs:
+as the job allows. It has four places, and **Settings** behind the icon at the top right:
 
-- **Chat** (the home view): the chat with the running model, plus an
-  **Agent** switch (see below). The gear opens temperature, max tokens, the
-  system prompt and the agent folder.
+- **Chat** (the home view): conversations on the left (search, rename, save as a
+  file, delete with undo), the open one on the right. Attach photos, PDFs, Word
+  files or text by button, paste or drop; edit an earlier message; retry, copy
+  or listen to an answer. If no model is running, sending a message loads the
+  last one used. `/?q=text` prefills a message and never sends it.
+- **Tools** (`#/tools/<id>`): `translate`, `write`, `summarize`, `reply`,
+  `explain` and `photo`. Text longer than the model's memory is handled in parts.
+  Any result can continue in Chat.
+- **Work**: documents, sheets, PDFs and designs; see [work.md](work.md).
 - **Models**: the pixel tuner with live status, the recommended model while it
   is not installed (one button), **Your models**, and **Others that fit**
   (catalog models that fit).
@@ -35,10 +41,17 @@ model sheet (`#/profile/tune/<installed id>`; links saved as `#/perfil/...` by 0
 the tune. It resumes after a reload, shows
 only on a first run, and offers **Skip**; skipping never cancels a download.
 
+**Settings** has the theme, text size, answer style, an *About you* note added
+to every chat, the agent folder, and export or deletion of all chats.
+
+Reading photos needs a model with vision and its extra file: tick **Can read
+photos** when installing. Reading aloud uses only voices installed on the
+device.
+
 Two doors stay out of the way: **Add a GGUF** (`#/models/add`, a link at
 the foot of Models and in the wizard) takes a file path, which is linked in
 place, or an `owner/name` Hugging Face repo, which lists its quants; and the
-plug icon in the top bar opens **Use in other apps** (`#/connect`): the `/v1`
+link beside it opens **Use in other apps** (`#/connect`): the `/v1`
 base URL, model ids and copy-paste snippets.
 
 The look is built on the Lively UI kit (`web/lively/`: `kit.css`,
@@ -54,6 +67,33 @@ command, `run.sh`, `Modelfile`, the whole model as `.tar`; see
 [library.md](library.md)) and **Delete** (for a linked model, **Remove from the
 list**: the original file is never touched).
 
+## Where conversations live
+
+Each chat is one JSON file in `chats/` inside the flagtune state folder, readable
+only by your user, and shared by every paired device. `GET /api/chats[?q=words]`
+lists them, `GET /api/chats/<id>` reads one, `POST /api/chats/<id>` saves,
+`POST /api/chats/<id>/delete` and `POST /api/chats/delete-all` remove. A save
+carries the `rev` it started from; an older copy gets a 409 instead of replacing
+a newer one, and the page keeps it as a second chat.
+
+## On your phone
+
+**Use on your phone** (`#/phone`) opens a second listener on the network (port
+8190, or the next free one, remembered afterwards) and shows a QR code. The code
+works for one device and ten minutes. The device then keeps a secret in an
+HttpOnly cookie; `devices.json` in the state folder holds only its hash. Remove a
+device there to end its access, or turn the whole thing off to close the port.
+
+`flagtune ui --host ADDRESS` asks for the same pairing: any browser that is not on
+this computer needs it, and the terminal prints the link. This also covers a
+reverse proxy (including `tailscale serve`), because the page is then opened under another
+name. The page itself loads without pairing; everything under `/api/` and Work
+does not. `/v1` keeps its own rule: open on `--host` unless you set
+`--api-key`, and closed on the phone listener without one.
+
+The connection is plain HTTP. That is acceptable on a home network, not on public
+Wi-Fi; Tailscale encrypts it.
+
 ## Agent mode (Totality)
 
 Start a model in Chat and switch on **Agent**. The local
@@ -67,8 +107,8 @@ work. By default it uses `<data dir>/workspace`.
   change files in that folder, so use a dedicated folder with only the files
   it should access. It cannot run shell commands, use network tools, or load project
   hooks or MCP servers. This is not an OS sandbox.
-- Agent mode is off when flagtune is bound to a LAN address. Normal chat is
-  still available there.
+- Agent mode is off when flagtune is bound to a LAN address, and on paired
+  devices. Normal chat is still available there.
 - Supported desktop installers and Linux CLI archives include the native
   companion. Source builds can use a compatible local executable by setting
   `FLAGTUNE_TOTALITY` to its absolute path. Flagtune does not search `PATH` or

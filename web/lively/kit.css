@@ -168,6 +168,7 @@ canvas.px, .px canvas { image-rendering: pixelated; image-rendering: crisp-edges
   padding: 10px 16px 10px 14px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; max-width: 92vw; box-shadow: var(--shadow); display: flex; gap: 10px; align-items: center;
   transition: opacity .18s var(--ease), transform .28s var(--spring); }
 .toast::before { content: ""; width: 8px; height: 8px; background: var(--sig); flex: none; }
+.toast button { height: 28px; margin: -4px -6px -4px 4px; padding: 0 10px; background: none; border-color: color-mix(in srgb, var(--btn-ink) 35%, transparent); color: inherit; box-shadow: none; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 @media (max-width: 720px) {
   .sheet { padding: 0; align-items: flex-end; }

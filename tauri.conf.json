@@ -15,9 +15,9 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "rpm", "appimage", "nsis", "msi", "app", "dmg"],
-    "category": "DeveloperTool",
-    "shortDescription": "Pick, download, tune and chat with a local AI model",
-    "longDescription": "flagtune picks the local model that fits your machine, downloads it, measures the fastest llama.cpp flags for it, and serves it with a chat and an OpenAI-compatible API.",
+    "category": "Productivity",
+    "shortDescription": "A private AI for everyday things, on your own computer",
+    "longDescription": "Chat, translate, fix your writing, summarize and work on documents with an AI that runs on your own computer, and use it from your phone. flagtune picks the local model that fits your machine, downloads it, measures the fastest llama.cpp flags for it, and serves it with a chat and an OpenAI-compatible API.",
     "license": "MIT",
     "icon": [
       "icons/32x32.png",

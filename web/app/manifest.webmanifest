@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "flagtune",
+  "short_name": "flagtune",
+  "description": "Your private AI: chat, translate, write and work with documents on your own computer.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f0d19",
+  "theme_color": "#0f0d19",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/app/icon-128.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "/app/icon-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/app/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New chat", "url": "/#/chat/new" },
+    { "name": "Translate", "url": "/#/tools/translate" },
+    { "name": "Fix my writing", "url": "/#/tools/write" },
+    { "name": "Summarize", "url": "/#/tools/summarize" }
+  ],
+  "share_target": { "action": "/", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
+}

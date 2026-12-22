@@ -3,6 +3,8 @@
 Work is a local workspace for DOCX documents, designs, PDFs and XLSX workbooks. Up to four files can stay open at once.
 
 1. Open **Work** and choose a work folder. The folder home lists its files by kind; open one, or make a new one with **New design**, **New document** or **New spreadsheet**. A new file is written into the folder right away (Work asks for write access first and never replaces an existing file). Without folder write access, a new file can only be downloaded. Work does not load a model or read document contents from the folder just to list filenames.
+   **Choose files** opens single files instead, which is the way in on phones and
+   in browsers without a folder picker; saving then downloads a copy.
 2. Open the **Chat** tab to ask a question. Mention one or more files from the folder
    by name, for example `Compare @results with @planning2027`. Type `@`
    to search by approximate filename, even for a file that isn't open yet. Enter picks a match without sending the message. For a large
